@@ -34,6 +34,10 @@ class InboxStore {
     this.accept(await commands.setPrHidden(prId, hidden));
   }
 
+  async setRepoShown(repo: string, shown: boolean): Promise<void> {
+    this.accept(await commands.setRepoShown(repo, shown));
+  }
+
   async listen(): Promise<() => void> {
     return events.inboxUpdated.listen(() => void this.load());
   }

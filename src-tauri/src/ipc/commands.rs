@@ -12,7 +12,9 @@ use pr_zero_core::app::restart_run::restart_run as restart_run_use_case;
 use pr_zero_core::app::review_options::{review_options as review_options_use_case, ReviewOptions};
 use pr_zero_core::app::settings;
 use pr_zero_core::app::start_review::{start_review as start_review_use_case, StartReviewInput};
-use pr_zero_core::app::sync_inbox::{current_inbox, set_hidden};
+use pr_zero_core::app::sync_inbox::{
+    current_inbox, set_hidden, set_repo_shown as set_repo_shown_use_case,
+};
 use pr_zero_core::app::trial_launch::{trial_launch, TrialLaunchError};
 use pr_zero_core::app::update_compose::update_compose as update_compose_use_case;
 use pr_zero_core::domain::compose::{ComposeChange, Drift};
@@ -181,6 +183,21 @@ pub async fn set_pr_hidden(
 ) -> Result<Inbox, AppError> {
     let deps = state.deps().await?;
     let inbox = set_hidden(&deps, &pr_id, hidden)?;
+    background::publish_inbox(&app, &inbox, &deps.config);
+    Ok(inbox)
+}
+
+/// Shows a repository in the inbox, or puts it aside; the count everywhere follows.
+#[tauri::command]
+#[specta::specta]
+pub async fn set_repo_shown(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    repo: String,
+    shown: bool,
+) -> Result<Inbox, AppError> {
+    let deps = state.deps().await?;
+    let inbox = set_repo_shown_use_case(&deps, &repo, shown)?;
     background::publish_inbox(&app, &inbox, &deps.config);
     Ok(inbox)
 }

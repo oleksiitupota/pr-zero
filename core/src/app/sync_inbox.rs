@@ -77,11 +77,15 @@ pub async fn sync_inbox(deps: &Deps) -> Result<Synced, InboxError> {
             .unwrap_or_else(PoisonError::into_inner);
         let mut document = load(deps)?;
         inbox::prune_hidden(&mut document.hidden, &snapshot);
-        let inbox = build(deps, &snapshot, &document.hidden, &runs, options);
-        let events = notify_diff::events(&snapshot, &inbox);
+        let muted = &settings.muted_repos;
+        // Events of muted repositories are remembered too, so un-muting does not replay them.
+        let everything = build(deps, &snapshot, &document.hidden, &runs, options, &[]);
+        let events = notify_diff::events(&snapshot, &everything);
+        let inbox = build(deps, &snapshot, &document.hidden, &runs, options, muted);
         let news: Vec<_> = events
             .iter()
             .filter(|event| document.seeded && !document.notified.contains(&event.id))
+            .filter(|event| !muted.contains(&event.pr.slug()))
             .cloned()
             .collect();
         let ids = events.into_iter().map(|event| event.id);
@@ -121,6 +125,7 @@ pub fn current_inbox(deps: &Deps) -> Result<Option<Inbox>, InboxError> {
         &document.hidden,
         &runs,
         options,
+        &settings.muted_repos,
     )))
 }
 
@@ -153,6 +158,12 @@ pub fn set_hidden(deps: &Deps, pr_id: &str, hidden: bool) -> Result<Inbox, Inbox
     current_inbox(deps)?.ok_or(InboxError::UnknownPullRequest)
 }
 
+/// Shows a repository in the inbox again, or puts it aside for now.
+pub fn set_repo_shown(deps: &Deps, repo: &str, shown: bool) -> Result<Inbox, InboxError> {
+    settings::update(deps, |settings| settings.show_repo(repo, shown))?;
+    current_inbox(deps)?.ok_or(InboxError::UnknownPullRequest)
+}
+
 /// The classified inbox with whatever details are already loaded.
 fn build(
     deps: &Deps,
@@ -160,13 +171,17 @@ fn build(
     hidden: &BTreeMap<String, HiddenMark>,
     runs: &[Run],
     options: InboxOptions,
+    muted: &[String],
 ) -> Inbox {
-    let mut inbox = inbox::classify(snapshot, hidden, runs, options);
+    let shown = inbox::without_repos(snapshot, muted);
+    let mut inbox = inbox::classify(&shown, hidden, runs, options);
     let details = deps
         .details_cache
         .lock()
         .unwrap_or_else(PoisonError::into_inner);
-    inbox::enrich(&mut inbox, snapshot, &details, &deps.config);
+    inbox::enrich(&mut inbox, &shown, &details, &deps.config);
+    // The picker lists every repository, muted ones included.
+    inbox.repos = inbox::repo_choices(snapshot, muted);
     inbox
 }
 
@@ -332,6 +347,39 @@ mod tests {
         h.git_host.set_inbox(next);
         sync(&h);
         assert_eq!(announced(&h).len(), 2, "each event is announced once");
+    }
+
+    #[test]
+    fn a_muted_repository_is_not_shown_counted_or_announced() {
+        let h = harness();
+        let mut seen = snapshot();
+        let mut elsewhere = pr("elsewhere", 90, "h1");
+        elsewhere.pr.repo = "api".into();
+        seen.requested.push(elsewhere);
+        h.git_host.set_inbox(seen.clone());
+        assert_eq!(sync(&h).badge, 3);
+
+        let muted = set_repo_shown(&h.deps, "acme/api", false).expect("muted");
+        assert_eq!((muted.items.len(), muted.badge), (2, 2));
+        assert_eq!(muted.repos.len(), 2, "the muted one stays in the picker");
+        assert!(muted
+            .repos
+            .iter()
+            .any(|repo| repo.repo == "acme/api" && !repo.shown && repo.count == 1));
+
+        // News in the muted repository stays silent, also after it is shown again.
+        let mut another = pr("another", 91, "h1");
+        another.pr.repo = "api".into();
+        seen.requested.push(another);
+        seen.requested.push(pr("loud", 2, "h1"));
+        h.git_host.set_inbox(seen.clone());
+        assert_eq!(sync(&h).badge, 3);
+        assert_eq!(announced(&h), vec![(NotifyKind::ReviewRequested, 2)]);
+
+        let back = set_repo_shown(&h.deps, "acme/api", true).expect("shown");
+        assert_eq!(back.badge, 5);
+        sync(&h);
+        assert_eq!(announced(&h).len(), 1, "old events are not replayed");
     }
 
     #[test]

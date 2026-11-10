@@ -181,6 +181,9 @@ export const en = {
   ssoAuthorize: 'Open the single sign-on page of',
   ssoHidden:
     'organizations hide their pull requests: the GitHub CLI token is not authorized for their single sign-on. Run `gh auth refresh` in a terminal and authorize them in the browser.',
+  reposTitle: 'Repositories',
+  repoShown: 'shown',
+  repoMuted: 'put aside',
   inboxStale: 'Not updated',
   inboxStaleSince: 'Not updated since',
   outputChangedTitle: 'The agent rewrote the review after your decisions',

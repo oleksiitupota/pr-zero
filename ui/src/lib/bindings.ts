@@ -30,6 +30,8 @@ export const commands = {
 	inboxStatus: () => __TAURI_INVOKE<InboxStatus_Serialize>("inbox_status"),
 	/**  Hides a pull request until it changes, or shows it again. */
 	setPrHidden: (prId: string, hidden: boolean) => typedError<Inbox_Serialize, AppError_Serialize>(__TAURI_INVOKE("set_pr_hidden", { prId, hidden })),
+	/**  Shows a repository in the inbox, or puts it aside; the count everywhere follows. */
+	setRepoShown: (repo: string, shown: boolean) => typedError<Inbox_Serialize, AppError_Serialize>(__TAURI_INVOKE("set_repo_shown", { repo, shown })),
 	/**  Opens a pull request page in the system browser; nothing but the host's https pages. */
 	openInBrowser: (url: string) => typedError<null, AppError_Serialize>(__TAURI_INVOKE("open_in_browser", { url })),
 	/**  What the last clicked notification was about; handed over once. */
@@ -340,6 +342,8 @@ export type Inbox_Deserialize = {
 	notShown: number,
 	/**  Organizations whose pull requests are missing until the token is authorized for them. */
 	ssoHiddenOrgs: number,
+	/**  Every repository the poll saw, for choosing which ones to look at now. */
+	repos: RepoChoice[],
 };
 
 export type Inbox_Serialize = {
@@ -350,6 +354,8 @@ export type Inbox_Serialize = {
 	notShown: number,
 	/**  Organizations whose pull requests are missing until the token is authorized for them. */
 	ssoHiddenOrgs: number,
+	/**  Every repository the poll saw, for choosing which ones to look at now. */
+	repos: RepoChoice[],
 };
 
 export type InvalidReason = "notJson" | "notAnObject" | "findingsNotArray" | "runIdMismatch" | "headShaMismatch";
@@ -491,6 +497,15 @@ export type RejectedFinding_Serialize = {
 	title: string | null,
 	file: string | null,
 	reason: RejectReason,
+};
+
+/**  One repository in the picker above the lists. */
+export type RepoChoice = {
+	/**  "owner/repo". */
+	repo: string,
+	/**  Open pull requests of mine or for me in it. */
+	count: number,
+	shown: boolean,
 };
 
 export type ReviewOptions = ReviewOptions_Serialize | ReviewOptions_Deserialize;
@@ -728,6 +743,8 @@ export type Settings_Deserialize = {
 	/**  Where git and the host's command line tool are, when not on the search path. */
 	gitPath?: string | null,
 	ghPath?: string | null,
+	/**  Repositories put aside for now: polled, but not shown, counted or announced. */
+	mutedRepos?: string[],
 };
 
 export type Settings_Serialize = {
@@ -748,6 +765,8 @@ export type Settings_Serialize = {
 	/**  Where git and the host's command line tool are, when not on the search path. */
 	gitPath: string | null,
 	ghPath: string | null,
+	/**  Repositories put aside for now: polled, but not shown, counted or announced. */
+	mutedRepos: string[],
 };
 
 /**  Ordered from least to most severe. */

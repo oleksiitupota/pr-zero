@@ -224,6 +224,60 @@ pub struct Inbox {
     pub not_shown: u32,
     /// Organizations whose pull requests are missing until the token is authorized for them.
     pub sso_hidden_orgs: u32,
+    /// Every repository the poll saw, for choosing which ones to look at now.
+    pub repos: Vec<RepoChoice>,
+}
+
+/// One repository in the picker above the lists.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RepoChoice {
+    /// "owner/repo".
+    pub repo: String,
+    /// Open pull requests of mine or for me in it.
+    pub count: u32,
+    pub shown: bool,
+}
+
+/// The repositories of a poll with their pull request counts; muted ones stay listed even when empty.
+pub fn repo_choices(snapshot: &InboxSnapshot, muted: &[String]) -> Vec<RepoChoice> {
+    let mut ids: BTreeMap<String, BTreeSet<&str>> = BTreeMap::new();
+    for repo in muted {
+        ids.entry(repo.clone()).or_default();
+    }
+    let all = snapshot
+        .requested
+        .iter()
+        .chain(&snapshot.reviewed)
+        .chain(&snapshot.mine);
+    for pr in all {
+        ids.entry(pr.pr.slug()).or_default().insert(&pr.id);
+    }
+    ids.into_iter()
+        .map(|(repo, prs)| RepoChoice {
+            shown: !muted.contains(&repo),
+            count: u32::try_from(prs.len()).unwrap_or(u32::MAX),
+            repo,
+        })
+        .collect()
+}
+
+/// The poll without the pull requests of muted repositories.
+pub fn without_repos(snapshot: &InboxSnapshot, muted: &[String]) -> InboxSnapshot {
+    let keep = |prs: &[InboxPr]| -> Vec<InboxPr> {
+        prs.iter()
+            .filter(|pr| !muted.contains(&pr.pr.slug()))
+            .cloned()
+            .collect()
+    };
+    InboxSnapshot {
+        viewer: snapshot.viewer.clone(),
+        requested: keep(&snapshot.requested),
+        reviewed: keep(&snapshot.reviewed),
+        mine: keep(&snapshot.mine),
+        not_shown: snapshot.not_shown,
+        sso_hidden_orgs: snapshot.sso_hidden_orgs,
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -421,6 +475,7 @@ pub fn classify(
         badge: u32::try_from(badge).unwrap_or(u32::MAX),
         not_shown: snapshot.not_shown,
         sso_hidden_orgs: snapshot.sso_hidden_orgs,
+        repos: repo_choices(snapshot, &[]),
     }
 }
 
@@ -698,6 +753,38 @@ pub(crate) mod tests {
             vec!["updated"],
             "a finished run is not a draft any more"
         );
+    }
+
+    #[test]
+    fn muted_repositories_leave_the_poll_but_stay_in_the_picker() {
+        let mut snapshot = snapshot();
+        let mut elsewhere = pr("elsewhere", 90, "h1");
+        elsewhere.pr.repo = "api".into();
+        snapshot.requested.push(elsewhere);
+        let total = |snapshot: &InboxSnapshot| {
+            snapshot.requested.len() + snapshot.reviewed.len() + snapshot.mine.len()
+        };
+        let muted = vec!["acme/api".to_owned(), "acme/gone".to_owned()];
+
+        let choices = repo_choices(&snapshot, &muted);
+        let view: Vec<_> = choices
+            .iter()
+            .map(|choice| (choice.repo.as_str(), choice.count > 0, choice.shown))
+            .collect();
+        assert_eq!(
+            view,
+            vec![
+                ("acme/api", true, false),
+                ("acme/gone", false, false),
+                ("acme/web", true, true)
+            ]
+        );
+        assert_eq!(choices[0].count, 1);
+
+        let left = without_repos(&snapshot, &muted);
+        assert_eq!(total(&left), total(&snapshot) - 1);
+        assert!(left.requested.iter().all(|pr| pr.pr.repo == "web"));
+        assert_eq!(without_repos(&snapshot, &[]), snapshot);
     }
 
     #[test]

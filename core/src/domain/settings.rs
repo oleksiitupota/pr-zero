@@ -8,8 +8,8 @@ use super::config::Config;
 use super::run::AgentSpec;
 
 /// Version 2 added the inbox options, version 3 tool paths, the clone folder and the repository
-/// filter; older documents get the defaults.
-pub const SETTINGS_SCHEMA_VERSION: u32 = 3;
+/// filter, version 4 the muted repositories; older documents get the defaults.
+pub const SETTINGS_SCHEMA_VERSION: u32 = 4;
 pub const OLDEST_READABLE_SETTINGS_VERSION: u32 = 1;
 const DEFAULT_POLL_INTERVAL_SECS: u64 = 120;
 
@@ -41,6 +41,9 @@ pub struct Settings {
     pub git_path: Option<String>,
     #[serde(default)]
     pub gh_path: Option<String>,
+    /// Repositories put aside for now: polled, but not shown, counted or announced.
+    #[serde(default)]
+    pub muted_repos: Vec<String>,
 }
 
 fn default_poll_interval() -> u64 {
@@ -61,6 +64,7 @@ impl Default for Settings {
             repo_filter: Vec::new(),
             git_path: None,
             gh_path: None,
+            muted_repos: Vec::new(),
         }
     }
 }
@@ -110,6 +114,15 @@ pub fn normalize_filter(entries: Vec<String>) -> Vec<String> {
 }
 
 impl Settings {
+    /// Shows a repository in the inbox again, or puts it aside.
+    pub fn show_repo(&mut self, repo: &str, shown: bool) {
+        self.muted_repos.retain(|muted| muted != repo);
+        if !shown {
+            self.muted_repos.push(repo.to_owned());
+            self.muted_repos.sort();
+        }
+    }
+
     /// Applies a change, keeping values inside what the app can work with.
     pub fn apply(&mut self, patch: SettingsPatch, config: &Config) {
         if let Some(show_drafts) = patch.show_drafts {
@@ -208,6 +221,13 @@ mod tests {
             "an empty language is ignored"
         );
         assert!(settings.show_drafts, "absent fields stay");
+
+        settings.show_repo("b/two", false);
+        settings.show_repo("a/one", false);
+        settings.show_repo("b/two", false);
+        assert_eq!(settings.muted_repos, vec!["a/one", "b/two"]);
+        settings.show_repo("a/one", true);
+        assert_eq!(settings.muted_repos, vec!["b/two"]);
         assert_eq!(settings.agents[0].bin, AgentSpec::claude().bin);
         assert_eq!(settings.git_path.as_deref(), Some("/opt/git"));
     }

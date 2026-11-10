@@ -64,6 +64,23 @@
     </button>
   </header>
 
+  {#if inbox.inbox && inbox.inbox.repos.length > 1}
+    <div class="repos" role="group" aria-label={t('reposTitle')}>
+      {#each inbox.inbox.repos as choice (choice.repo)}
+        <button
+          type="button"
+          class="repo"
+          aria-pressed={choice.shown}
+          title={choice.shown ? t('repoShown') : t('repoMuted')}
+          onclick={() => inbox.setRepoShown(choice.repo, !choice.shown)}
+        >
+          {choice.repo}
+          <span class="count">{choice.count}</span>
+        </button>
+      {/each}
+    </div>
+  {/if}
+
   <div class="tabs" role="tablist">
     {#each LISTS as list (list)}
       <button type="button" role="tab" aria-selected={active === list} onclick={() => (active = list)}>
@@ -111,6 +128,23 @@
 </section>
 
 <style>
+  .repos {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .repo {
+    border-radius: 12px;
+    padding: 2px 10px;
+    font-size: 12px;
+  }
+
+  .repo[aria-pressed='false'] {
+    opacity: 0.5;
+    text-decoration: line-through;
+  }
+
   section {
     display: grid;
     gap: 10px;
