@@ -1,0 +1,558 @@
+//! The agent's output file: its schema, and validation that repairs what it mechanically can.
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use super::config::Config;
+use super::pr::{RunId, Sha};
+
+pub const SCHEMA_VERSION: u32 = 1;
+const DEFAULT_ROLE: &str = "general";
+
+/// Shape the agent is asked to write. Only used to generate the JSON Schema; reading is lenient.
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentReview {
+    pub schema_version: u32,
+    pub run_id: RunId,
+    pub pr: AgentPrRef,
+    pub mode: Mode,
+    pub roles: Vec<String>,
+    pub summary: String,
+    pub findings: Vec<AgentFinding>,
+}
+
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentPrRef {
+    /// "owner/name"
+    pub repo: String,
+    pub number: u32,
+    pub head_sha: Sha,
+}
+
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentFinding {
+    pub role: String,
+    pub severity: Severity,
+    /// Path from the repository root.
+    pub file: String,
+    /// Lines of the new version of the file.
+    pub start_line: u32,
+    pub end_line: u32,
+    pub title: String,
+    /// Markdown: the mechanism of the problem.
+    pub body: String,
+    pub suggested_fix: Option<String>,
+}
+
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema, specta::Type,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum Mode {
+    Quick,
+    Standard,
+    Deep,
+    ReReview,
+}
+
+impl Mode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Quick => "quick",
+            Self::Standard => "standard",
+            Self::Deep => "deep",
+            Self::ReReview => "re-review",
+        }
+    }
+}
+
+/// Ordered from least to most severe.
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    Serialize,
+    Deserialize,
+    JsonSchema,
+    specta::Type,
+)]
+#[serde(rename_all = "UPPERCASE")]
+pub enum Severity {
+    Suggestion,
+    Warning,
+    Critical,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]
+#[serde(transparent)]
+pub struct FindingId(String);
+
+impl FindingId {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// A finding that passed validation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct Finding {
+    pub id: FindingId,
+    pub roles: Vec<String>,
+    pub severity: Severity,
+    pub file: String,
+    pub start_line: u32,
+    pub end_line: u32,
+    pub title: String,
+    pub body: String,
+    pub suggested_fix: Option<String>,
+    /// Another finding touches the same lines; the human decides whether they overlap.
+    pub same_place: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase", tag = "kind", content = "field")]
+pub enum RejectReason {
+    /// The named field is missing or has an unusable value.
+    InvalidField(String),
+    FileNotInDiff,
+    /// The file has no lines of the new version (deleted, binary, renamed without changes).
+    NoCommentableLines,
+    LinesOutsideDiff,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RejectedFinding {
+    pub title: Option<String>,
+    pub file: Option<String>,
+    pub reason: RejectReason,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ValidReview {
+    pub summary: String,
+    pub findings: Vec<Finding>,
+    pub rejected: Vec<RejectedFinding>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type, thiserror::Error)]
+#[serde(rename_all = "camelCase")]
+pub enum InvalidReason {
+    #[error("the file is not JSON")]
+    NotJson,
+    #[error("the top level is not an object")]
+    NotAnObject,
+    #[error("`findings` is not an array")]
+    FindingsNotArray,
+    #[error("`runId` does not match this run")]
+    RunIdMismatch,
+    #[error("`pr.headSha` does not match the reviewed commit")]
+    HeadShaMismatch,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("review file is invalid")]
+pub struct InvalidReview {
+    pub reasons: Vec<InvalidReason>,
+}
+
+/// What the output must say about the run it belongs to.
+#[derive(Debug, Clone, Copy)]
+pub struct Expected<'a> {
+    pub run_id: &'a RunId,
+    pub head_sha: &'a Sha,
+}
+
+pub fn schema_json() -> String {
+    let schema = schemars::schema_for!(AgentReview);
+    // A schema value always serializes.
+    serde_json::to_string_pretty(&schema).unwrap_or_default()
+}
+
+/// Invalid only for what cannot be repaired; a broken finding is rejected on its own.
+pub fn validate(
+    raw: &str,
+    expected: Expected<'_>,
+    config: &Config,
+) -> Result<ValidReview, InvalidReview> {
+    let invalid = |reason| InvalidReview {
+        reasons: vec![reason],
+    };
+    let value = extract_json(raw).ok_or_else(|| invalid(InvalidReason::NotJson))?;
+    let object = value
+        .as_object()
+        .ok_or_else(|| invalid(InvalidReason::NotAnObject))?;
+
+    let mut reasons = Vec::new();
+    if object.get("runId").and_then(Value::as_str) != Some(expected.run_id.as_str()) {
+        reasons.push(InvalidReason::RunIdMismatch);
+    }
+    let head_sha = object
+        .get("pr")
+        .and_then(|pr| pr.get("headSha"))
+        .and_then(Value::as_str);
+    if head_sha != Some(expected.head_sha.as_str()) {
+        reasons.push(InvalidReason::HeadShaMismatch);
+    }
+    let items = object.get("findings").and_then(Value::as_array);
+    if items.is_none() {
+        reasons.push(InvalidReason::FindingsNotArray);
+    }
+    let Some(items) = items.filter(|_| reasons.is_empty()) else {
+        return Err(InvalidReview { reasons });
+    };
+
+    let mut findings = Vec::new();
+    let mut rejected = Vec::new();
+    for item in items {
+        match read_finding(item, config) {
+            Ok(finding) => findings.push(finding),
+            Err(field) => rejected.push(RejectedFinding {
+                title: text(item, "title"),
+                file: text(item, "file"),
+                reason: RejectReason::InvalidField(field.to_owned()),
+            }),
+        }
+    }
+    Ok(ValidReview {
+        summary: text(&value, "summary").unwrap_or_default(),
+        findings,
+        rejected,
+    })
+}
+
+/// Stable across re-reads of the same file, so user decisions stay attached.
+pub fn finding_id(file: &str, start_line: u32, end_line: u32, title: &str) -> FindingId {
+    let key = format!(
+        "{file}\0{start_line}\0{end_line}\0{}",
+        normalize_title(title)
+    );
+    // FNV-1a, 64 bit: deterministic across runs and platforms, unlike the std hasher.
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in key.bytes() {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    FindingId(format!("{hash:016x}"))
+}
+
+/// Case and spacing do not make two titles different.
+pub fn normalize_title(title: &str) -> String {
+    title
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
+}
+
+/// Agents sometimes wrap the JSON in a code fence or add a sentence around it.
+fn extract_json(raw: &str) -> Option<Value> {
+    let trimmed = raw.trim();
+    if let Ok(value) = serde_json::from_str(trimmed) {
+        return Some(value);
+    }
+    let fenced = trimmed.split_once("```").and_then(|(_, rest)| {
+        let body = rest.rsplit_once("```")?.0;
+        // Drop the language tag on the opening fence.
+        Some(body.split_once('\n').map_or(body, |(_, after)| after))
+    });
+    if let Some(value) = fenced.and_then(|body| serde_json::from_str(body.trim()).ok()) {
+        return Some(value);
+    }
+    let start = trimmed.find('{')?;
+    let end = trimmed.rfind('}')?;
+    serde_json::from_str(trimmed.get(start..=end)?).ok()
+}
+
+/// Returns the name of the first unusable field.
+fn read_finding(item: &Value, config: &Config) -> Result<Finding, &'static str> {
+    if !item.is_object() {
+        return Err("finding");
+    }
+    let severity = text(item, "severity")
+        .and_then(|raw| parse_severity(&raw))
+        .ok_or("severity")?;
+    let file = text(item, "file")
+        .map(|raw| clean_path(&raw))
+        .filter(|path| !path.is_empty())
+        .ok_or("file")?;
+    let start = line_number(item.get("startLine")).ok_or("startLine")?;
+    let end = match item.get("endLine") {
+        None | Some(Value::Null) => start,
+        other => line_number(other).ok_or("endLine")?,
+    };
+    let (start_line, end_line) = (start.min(end), start.max(end));
+    let title = text(item, "title")
+        .map(|raw| truncate(&raw, config.max_title_chars))
+        .ok_or("title")?;
+    let body = text(item, "body").ok_or("body")?;
+    Ok(Finding {
+        id: finding_id(&file, start_line, end_line, &title),
+        roles: vec![text(item, "role").unwrap_or_else(|| DEFAULT_ROLE.to_owned())],
+        severity,
+        file,
+        start_line,
+        end_line,
+        title,
+        body,
+        suggested_fix: text(item, "suggestedFix"),
+        same_place: false,
+    })
+}
+
+/// A non-empty, trimmed string field.
+fn text(item: &Value, field: &str) -> Option<String> {
+    let value = item.get(field)?.as_str()?.trim();
+    (!value.is_empty()).then(|| value.to_owned())
+}
+
+fn parse_severity(raw: &str) -> Option<Severity> {
+    match raw.to_ascii_uppercase().as_str() {
+        "CRITICAL" => Some(Severity::Critical),
+        "WARNING" => Some(Severity::Warning),
+        "SUGGESTION" => Some(Severity::Suggestion),
+        _ => None,
+    }
+}
+
+/// A positive whole number, also when written as a string.
+fn line_number(value: Option<&Value>) -> Option<u32> {
+    let number = match value? {
+        Value::Number(number) => number.as_u64()?,
+        Value::String(raw) => raw.trim().parse().ok()?,
+        _ => return None,
+    };
+    u32::try_from(number).ok().filter(|line| *line >= 1)
+}
+
+fn clean_path(raw: &str) -> String {
+    raw.trim_start_matches("./")
+        .trim_start_matches('/')
+        .replace('\\', "/")
+}
+
+fn truncate(raw: &str, max_chars: usize) -> String {
+    if raw.chars().count() <= max_chars {
+        return raw.to_owned();
+    }
+    let mut short: String = raw.chars().take(max_chars.saturating_sub(1)).collect();
+    short.push('…');
+    short
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn expected<'a>(run_id: &'a RunId, head_sha: &'a Sha) -> Expected<'a> {
+        Expected { run_id, head_sha }
+    }
+
+    fn check(raw: &str) -> Result<ValidReview, InvalidReview> {
+        let (run_id, head_sha) = (RunId::new("r1"), Sha::new("abc"));
+        validate(raw, expected(&run_id, &head_sha), &Config::default())
+    }
+
+    const HEADER: &str = r#""schemaVersion":1,"runId":"r1","pr":{"repo":"a/b","number":1,"headSha":"abc"},"mode":"standard","roles":["general"],"summary":"ok""#;
+
+    fn review(findings: &str) -> String {
+        format!("{{{HEADER},\"findings\":[{findings}]}}")
+    }
+
+    const GOOD: &str = r#"{"role":"security","severity":"CRITICAL","file":"src/a.ts","startLine":4,"endLine":6,"title":"SQL injection","body":"Mechanism.","suggestedFix":"Use params."}"#;
+
+    #[test]
+    fn reads_a_well_formed_review() {
+        let valid = check(&review(GOOD)).expect("valid");
+        assert_eq!(valid.summary, "ok");
+        assert!(valid.rejected.is_empty());
+        let finding = &valid.findings[0];
+        assert_eq!(finding.roles, vec!["security"]);
+        assert_eq!(finding.severity, Severity::Critical);
+        assert_eq!((finding.start_line, finding.end_line), (4, 6));
+        assert_eq!(finding.suggested_fix.as_deref(), Some("Use params."));
+    }
+
+    #[test]
+    fn extracts_json_from_wrappers() {
+        let plain = review(GOOD);
+        let wrapped = [
+            format!("```json\n{plain}\n```"),
+            format!("```\n{plain}\n```\n"),
+            format!("Here is the review:\n{plain}\nDone."),
+            format!("\n\n  {plain}  \n"),
+        ];
+        for raw in wrapped {
+            assert_eq!(check(&raw).expect("valid").findings.len(), 1, "{raw}");
+        }
+    }
+
+    #[test]
+    fn repairs_findings() {
+        let long_title = "t".repeat(200);
+        let cases = [
+            // lower-case severity, string line numbers, swapped range, "./" path, unknown field
+            r#"{"severity":"warning","file":"./src/a.ts","startLine":"9","endLine":7,"title":" T ","body":"b","extra":1}"#.to_owned(),
+            // no end line, null fix
+            r#"{"role":"general","severity":"SUGGESTION","file":"/src/a.ts","startLine":7,"title":"T","body":"b","suggestedFix":null}"#.to_owned(),
+            format!(r#"{{"severity":"CRITICAL","file":"src/a.ts","startLine":7,"endLine":9,"title":"{long_title}","body":"b"}}"#),
+        ];
+        let valid = check(&review(&cases.join(","))).expect("valid");
+        assert!(valid.rejected.is_empty(), "{:?}", valid.rejected);
+        let [first, second, third] = &valid.findings[..] else {
+            panic!("three findings expected");
+        };
+        assert_eq!(
+            (first.severity, first.file.as_str()),
+            (Severity::Warning, "src/a.ts")
+        );
+        assert_eq!(
+            (first.start_line, first.end_line, first.title.as_str()),
+            (7, 9, "T")
+        );
+        assert_eq!(first.roles, vec!["general"]);
+        assert_eq!(
+            (
+                second.start_line,
+                second.end_line,
+                second.suggested_fix.clone()
+            ),
+            (7, 7, None)
+        );
+        assert_eq!(second.file, "src/a.ts");
+        assert_eq!(third.title.chars().count(), 120);
+        assert!(third.title.ends_with('…'));
+    }
+
+    #[test]
+    fn rejects_only_the_broken_finding() {
+        let broken = [
+            (
+                r#"{"severity":"BLOCKER","file":"a","startLine":1,"title":"t","body":"b"}"#,
+                "severity",
+            ),
+            (
+                r#"{"severity":"WARNING","file":" ","startLine":1,"title":"t","body":"b"}"#,
+                "file",
+            ),
+            (
+                r#"{"severity":"WARNING","file":"a","startLine":0,"title":"t","body":"b"}"#,
+                "startLine",
+            ),
+            (
+                r#"{"severity":"WARNING","file":"a","startLine":1.5,"title":"t","body":"b"}"#,
+                "startLine",
+            ),
+            (
+                r#"{"severity":"WARNING","file":"a","startLine":1,"endLine":"x","title":"t","body":"b"}"#,
+                "endLine",
+            ),
+            (
+                r#"{"severity":"WARNING","file":"a","startLine":1,"body":"b"}"#,
+                "title",
+            ),
+            (
+                r#"{"severity":"WARNING","file":"a","startLine":1,"title":"t","body":""}"#,
+                "body",
+            ),
+            (r#""not an object""#, "finding"),
+        ];
+        for (item, field) in broken {
+            let valid = check(&review(&format!("{GOOD},{item}"))).expect("valid");
+            assert_eq!(valid.findings.len(), 1, "{item}");
+            assert_eq!(valid.rejected.len(), 1, "{item}");
+            assert_eq!(
+                valid.rejected[0].reason,
+                RejectReason::InvalidField(field.into()),
+                "{item}"
+            );
+        }
+    }
+
+    #[test]
+    fn invalid_only_when_unrepairable() {
+        let cases = [
+            ("not json at all", vec![InvalidReason::NotJson]),
+            ("{ \"runId\": ", vec![InvalidReason::NotJson]),
+            ("[1,2]", vec![InvalidReason::NotAnObject]),
+            (
+                r#"{"runId":"other","pr":{"headSha":"abc"},"findings":[]}"#,
+                vec![InvalidReason::RunIdMismatch],
+            ),
+            (
+                r#"{"runId":"r1","pr":{"headSha":"zzz"},"findings":[]}"#,
+                vec![InvalidReason::HeadShaMismatch],
+            ),
+            (
+                r#"{"runId":"r1","pr":{"headSha":"abc"},"findings":{}}"#,
+                vec![InvalidReason::FindingsNotArray],
+            ),
+            (
+                r#"{"findings":"none"}"#,
+                vec![
+                    InvalidReason::RunIdMismatch,
+                    InvalidReason::HeadShaMismatch,
+                    InvalidReason::FindingsNotArray,
+                ],
+            ),
+        ];
+        for (raw, reasons) in cases {
+            assert_eq!(check(raw), Err(InvalidReview { reasons }), "{raw}");
+        }
+    }
+
+    #[test]
+    fn zero_findings_and_missing_summary_are_valid() {
+        let valid = check(r#"{"runId":"r1","pr":{"headSha":"abc"},"findings":[]}"#).expect("valid");
+        assert_eq!((valid.summary.as_str(), valid.findings.len()), ("", 0));
+    }
+
+    #[test]
+    fn finding_id_is_stable_and_ignores_title_spacing() {
+        let id = finding_id("src/a.ts", 4, 6, "SQL injection");
+        assert_eq!(
+            id.as_str(),
+            finding_id("src/a.ts", 4, 6, "  sql   INJECTION ").as_str()
+        );
+        assert_eq!(id.as_str().len(), 16);
+        assert_ne!(id, finding_id("src/a.ts", 4, 7, "SQL injection"));
+        assert_ne!(id, finding_id("src/b.ts", 4, 6, "SQL injection"));
+    }
+
+    #[test]
+    fn schema_names_the_required_fields() {
+        let schema: Value = serde_json::from_str(&schema_json()).expect("schema is JSON");
+        let required = schema["required"].as_array().expect("required list");
+        for field in [
+            "schemaVersion",
+            "runId",
+            "pr",
+            "mode",
+            "roles",
+            "summary",
+            "findings",
+        ] {
+            assert!(required.iter().any(|name| name == field), "{field}");
+        }
+        let text = schema.to_string();
+        for needle in [
+            "CRITICAL",
+            "re-review",
+            "startLine",
+            "suggestedFix",
+            "headSha",
+        ] {
+            assert!(text.contains(needle), "{needle}");
+        }
+    }
+}

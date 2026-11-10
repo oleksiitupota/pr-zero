@@ -232,7 +232,8 @@ pr-zero/
   package.json  vite.config.ts  svelte.config.js  tsconfig.json   # UI-інструменти в корені, код UI — в ui/
   core/src/
     domain/  {pr.rs, inbox.rs, smart_diff.rs, roles.rs, modes.rs, review.rs, grounding.rs, dedupe.rs, verdict.rs,
-              delta.rs, prompt.rs, session_settings.rs, notify_diff.rs, run_state.rs, config.rs, diff_parser.rs}
+              delta.rs, prompt.rs, session_settings.rs, run_folder.rs, notify_diff.rs, run_state.rs, config.rs,
+              diff_parser.rs}
     ports/   {git_host.rs, vcs.rs, terminal.rs, run_files.rs, role_catalog.rs, store.rs, notifier.rs, clock.rs}
     app/     {sync_inbox.rs, start_review.rs, ingest_review.rs, post_review.rs, abandon_run.rs, cleanup.rs,
               settings.rs}
@@ -305,8 +306,8 @@ trait Clock { fn now(&self) -> Timestamp; }
 | `Preparing` | файли готові, термінал відкрито | `Running` |
 | `Preparing` | помилка підготовки (git, диск) | `Abandoned` (з причиною) |
 | `Running` | `DONE` + валідний `review.json` | `Ready` |
-| `Running` / `Invalid` | `DONE` + невалідний `review.json` | `Invalid` |
-| `Invalid` | `DONE` + валідний `review.json` | `Ready` |
+| `Running` / `Invalid` / `Ready` | `DONE` + невалідний `review.json` | `Invalid` |
+| `Invalid` / `Ready` | `DONE` + валідний `review.json` | `Ready` |
 | `Ready` | рев'ю опубліковано | `Posted` |
 | `Running` | таймаут (за замовчуванням 2 год) | `Abandoned` |
 | `Preparing` / `Running` / `Ready` / `Invalid` | користувач: «Позначити невдалим» | `Abandoned` |
