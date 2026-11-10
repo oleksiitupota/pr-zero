@@ -33,6 +33,10 @@ pub struct Config {
     pub retention_days: u32,
     /// Pull requests whose details are asked for in one request.
     pub details_batch: usize,
+    /// Pull requests listed in the tray menu.
+    pub tray_menu_prs: usize,
+    /// Longest label of a pull request in the tray menu, in characters.
+    pub tray_label_chars: usize,
 }
 
 impl Default for Config {
@@ -55,6 +59,8 @@ impl Default for Config {
             run_timeout_mins: 120,
             retention_days: 7,
             details_batch: 20,
+            tray_menu_prs: 5,
+            tray_label_chars: 60,
         }
     }
 }

@@ -240,7 +240,7 @@ export type FocusTarget =
 /**  Open this run's review screen. */
 { kind: "run"; runId: RunId } | 
 /**  Show this pull request in the inbox. */
-{ kind: "pullRequest"; pr: PrRef };
+{ kind: "pullRequest"; pr: PrRef } | { kind: "settings" };
 
 export type Inbox = Inbox_Serialize | Inbox_Deserialize;
 

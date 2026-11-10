@@ -276,6 +276,47 @@ fn own_list(pr: &InboxPr) -> Option<InboxList> {
     }
 }
 
+/// Counted by the badge: someone waits for my review, and I have not put it aside.
+fn waits_for_me(item: &InboxItem) -> bool {
+    !item.hidden
+        && matches!(
+            item.list,
+            InboxList::NeedsMyReview | InboxList::UpdatedAfterMyReview
+        )
+}
+
+/// A pull request as one line of the tray menu.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MenuEntry {
+    pub pr: PrRef,
+    pub label: String,
+}
+
+/// The first pull requests the badge counts, new requests before updated ones.
+pub fn menu_entries(inbox: &Inbox, config: &Config) -> Vec<MenuEntry> {
+    let of = |list: InboxList| {
+        inbox
+            .items
+            .iter()
+            .filter(move |item| item.list == list && waits_for_me(item))
+    };
+    of(InboxList::NeedsMyReview)
+        .chain(of(InboxList::UpdatedAfterMyReview))
+        .take(config.tray_menu_prs)
+        .map(|item| {
+            let full = format!("{} #{} — {}", item.pr.repo, item.pr.number, item.title);
+            let mut label: String = full.chars().take(config.tray_label_chars).collect();
+            if label.len() < full.len() {
+                label.push('…');
+            }
+            MenuEntry {
+                pr: item.pr.clone(),
+                label,
+            }
+        })
+        .collect()
+}
+
 pub fn classify(
     snapshot: &InboxSnapshot,
     hidden: &BTreeMap<String, HiddenMark>,
@@ -345,16 +386,7 @@ pub fn classify(
         }
     }
 
-    let badge = items
-        .iter()
-        .filter(|item| !item.hidden)
-        .filter(|item| {
-            matches!(
-                item.list,
-                InboxList::NeedsMyReview | InboxList::UpdatedAfterMyReview
-            )
-        })
-        .count();
+    let badge = items.iter().filter(|item| waits_for_me(item)).count();
     Inbox {
         viewer: snapshot.viewer.clone(),
         items,
@@ -636,6 +668,30 @@ pub(crate) mod tests {
             vec!["updated"],
             "a finished run is not a draft any more"
         );
+    }
+
+    #[test]
+    fn the_tray_menu_lists_what_the_badge_counts() {
+        let inbox = classify(&snapshot(), &BTreeMap::new(), &[], OPTIONS);
+        let config = Config {
+            tray_menu_prs: 2,
+            tray_label_chars: 12,
+            ..Config::default()
+        };
+        let entries = menu_entries(&inbox, &config);
+        assert_eq!(entries.len(), 2);
+        let first = inbox
+            .items
+            .iter()
+            .find(|item| item.list == InboxList::NeedsMyReview)
+            .expect("a request");
+        assert_eq!(entries[0].pr, first.pr);
+        assert!(entries
+            .iter()
+            .all(|entry| entry.label.chars().count() <= 13 && entry.label.ends_with('…')));
+
+        let all = menu_entries(&inbox, &Config::default());
+        assert_eq!(u32::try_from(all.len()).expect("small"), inbox.badge.min(5));
     }
 
     #[test]

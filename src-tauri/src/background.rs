@@ -9,7 +9,8 @@ use pr_zero_core::app::housekeeping::{housekeeping, Housekeeping};
 use pr_zero_core::app::ingest_review::{ingest_review, IngestOutcome};
 use pr_zero_core::app::sync_inbox::sync_inbox;
 use pr_zero_core::app::{runs, settings, Deps};
-use pr_zero_core::domain::inbox::Inbox;
+use pr_zero_core::domain::config::Config;
+use pr_zero_core::domain::inbox::{menu_entries, Inbox};
 use pr_zero_core::domain::notify_diff::{Notification, NotifyKind};
 use pr_zero_core::domain::pr::RunId;
 use tauri::{AppHandle, Manager};
@@ -121,12 +122,13 @@ pub async fn refresh_inbox(app: &AppHandle) -> Result<Inbox, AppError> {
     let state = app.state::<AppState>();
     let deps: Arc<Deps> = state.deps().await?;
     let inbox = sync_inbox(&deps).await?;
-    publish_inbox(app, &inbox);
+    publish_inbox(app, &inbox, &deps.config);
     Ok(inbox)
 }
 
 /// Shows the count everywhere it is visible and tells an open window to redraw.
-pub fn publish_inbox(app: &AppHandle, inbox: &Inbox) {
+pub fn publish_inbox(app: &AppHandle, inbox: &Inbox, config: &Config) {
+    tray::set_entries(app, &menu_entries(inbox, config));
     app.state::<AppState>()
         .badge
         .store(inbox.badge, Ordering::Relaxed);

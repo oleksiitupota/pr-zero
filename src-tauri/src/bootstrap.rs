@@ -11,7 +11,6 @@ use pr_zero_core::domain::run::DataLayout;
 use pr_zero_core::ports::notifier::Notifier;
 use tauri::{AppHandle, Manager, RunEvent};
 use tauri_plugin_notification::NotificationExt;
-use tauri_specta::Event;
 use tokio::sync::OnceCell;
 
 use crate::adapters::clock::SystemClock;
@@ -26,7 +25,6 @@ use crate::adapters::shell_env;
 use crate::adapters::terminal::PlatformTerminal;
 use crate::focus::PendingFocus;
 use crate::ipc::error::AppError;
-use crate::ipc::events::FocusRequested;
 use crate::{background, ipc, tray, window};
 
 /// Passed by autostart so a login launch stays in the tray.
@@ -171,20 +169,7 @@ pub fn run() -> Result<(), StartupError> {
             {
                 let handle = app.handle().clone();
                 crate::adapters::notifier_macos::on_notification_click(move |subject| {
-                    let target = crate::focus::FocusTarget::decode(&subject);
-                    handle.state::<AppState>().focus.request(target);
-                    let window_handle = handle.clone();
-                    // The system may call from any thread; windows belong to the main one.
-                    let scheduled = handle.run_on_main_thread(move || {
-                        window::open_main_or_report(&window_handle);
-                        // An already open window learns about the target right away.
-                        if let Err(error) = FocusRequested.emit(&window_handle) {
-                            tracing::warn!("focus request was not delivered: {error}");
-                        }
-                    });
-                    if let Err(error) = scheduled {
-                        tracing::warn!("notification click was not handled: {error}");
-                    }
+                    crate::focus::go(&handle, crate::focus::FocusTarget::decode(&subject));
                 });
             }
             #[cfg(target_os = "macos")]

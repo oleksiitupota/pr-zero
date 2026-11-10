@@ -159,7 +159,7 @@ pub async fn set_pr_hidden(
 ) -> Result<Inbox, AppError> {
     let deps = state.deps().await?;
     let inbox = set_hidden(&deps, &pr_id, hidden)?;
-    background::publish_inbox(&app, &inbox);
+    background::publish_inbox(&app, &inbox, &deps.config);
     Ok(inbox)
 }
 

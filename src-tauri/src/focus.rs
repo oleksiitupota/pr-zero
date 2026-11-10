@@ -9,20 +9,47 @@ use serde::Serialize;
 const READY_PREFIX: &str = "ready:";
 const RUN_TAG: &str = "run:";
 const PR_TAG: &str = "pr:";
+const SETTINGS_TAG: &str = "settings";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase", tag = "kind")]
 pub enum FocusTarget {
     /// Open this run's review screen.
     #[serde(rename_all = "camelCase")]
-    Run { run_id: RunId },
+    Run {
+        run_id: RunId,
+    },
     /// Show this pull request in the inbox.
-    PullRequest { pr: PrRef },
+    PullRequest {
+        pr: PrRef,
+    },
+    Settings,
 }
 
-// Only the macOS notifier carries targets in its notifications so far.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+/// Brings the window up on the target; safe to call from any thread.
+pub fn go(app: &tauri::AppHandle, target: Option<FocusTarget>) {
+    use tauri::Manager;
+    use tauri_specta::Event;
+    app.state::<crate::bootstrap::AppState>()
+        .focus
+        .request(target);
+    let handle = app.clone();
+    // Windows belong to the main thread.
+    let scheduled = app.run_on_main_thread(move || {
+        crate::window::open_main_or_report(&handle);
+        // An already open window learns about the target right away.
+        if let Err(error) = crate::ipc::events::FocusRequested.emit(&handle) {
+            tracing::warn!("focus request was not delivered: {error}");
+        }
+    });
+    if let Err(error) = scheduled {
+        tracing::warn!("the window was not brought up: {error}");
+    }
+}
+
 impl FocusTarget {
+    // Only the macOS notifier builds targets from notifications so far.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub fn of(notification: &Notification) -> Self {
         match (
             notification.kind,
@@ -42,10 +69,14 @@ impl FocusTarget {
         match self {
             Self::Run { run_id } => format!("{RUN_TAG}{}", run_id.as_str()),
             Self::PullRequest { pr } => format!("{PR_TAG}{}#{}", pr.slug(), pr.number),
+            Self::Settings => SETTINGS_TAG.to_owned(),
         }
     }
 
     pub fn decode(text: &str) -> Option<Self> {
+        if text == SETTINGS_TAG {
+            return Some(Self::Settings);
+        }
         if let Some(run) = text.strip_prefix(RUN_TAG).filter(|run| !run.is_empty()) {
             return Some(Self::Run {
                 run_id: RunId::new(run),
@@ -68,8 +99,6 @@ impl FocusTarget {
 pub struct PendingFocus(Mutex<Option<FocusTarget>>);
 
 impl PendingFocus {
-    // Only the macOS notifier reports clicks with a target so far.
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub fn request(&self, target: Option<FocusTarget>) {
         *self.0.lock().unwrap_or_else(PoisonError::into_inner) = target;
     }
@@ -112,6 +141,8 @@ mod tests {
         ));
         assert_eq!(updated.encode(), "pr:acme/web.app#7");
         assert_eq!(FocusTarget::decode("pr:acme/web.app#7"), Some(updated));
+        let settings = FocusTarget::Settings;
+        assert_eq!(FocusTarget::decode(&settings.encode()), Some(settings));
 
         for junk in [
             "",

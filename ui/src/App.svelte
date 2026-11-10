@@ -26,7 +26,10 @@
       open(target.runId);
     } else if (target?.kind === 'pullRequest') {
       openRunId = null;
+      showSettings = false;
       focusPr = target.pr;
+    } else if (target?.kind === 'settings') {
+      showSettings = true;
     }
   }
 
