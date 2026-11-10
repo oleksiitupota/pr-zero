@@ -17,7 +17,7 @@ use crate::adapters::clock::SystemClock;
 use crate::adapters::git_cli::GitCli;
 use crate::adapters::github::GitHubHost;
 use crate::adapters::json_store::JsonStore;
-use crate::adapters::role_catalog::BundledCatalog;
+use crate::adapters::role_catalog::FileCatalog;
 use crate::adapters::run_files::FsRunFiles;
 use crate::adapters::run_ids::RandomRunIds;
 use crate::adapters::terminal::PlatformTerminal;
@@ -76,7 +76,7 @@ async fn build_deps(data_root: PathBuf, config_dir: PathBuf) -> Result<Arc<Deps>
         vcs: Arc::new(GitCli::new(git, gh, path_env, &config)),
         terminal: Arc::new(PlatformTerminal),
         run_files: Arc::new(FsRunFiles::new(layout.clone())),
-        roles: Arc::new(BundledCatalog),
+        roles: Arc::new(FileCatalog::new(config_dir.clone())),
         store: Arc::new(JsonStore::new(config_dir)),
         clock: Arc::new(SystemClock),
         run_ids: Arc::new(RandomRunIds),

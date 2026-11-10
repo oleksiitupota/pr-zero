@@ -2,23 +2,31 @@
   import { commands } from '../../lib/bindings';
   import { t } from '../../lib/i18n';
   import type { MessageKey } from '../../lib/i18n/en';
-  import type { AppError, PrLookup, PullRequest, RunId } from '../../lib/types';
+  import { modeKey } from '../../lib/i18n/labels';
+  import type { AppError, Mode, PrLookup, PullRequest, ReviewOptions, RoleLayer, RunId } from '../../lib/types';
   import ErrorNotice from '../../shared/components/ErrorNotice.svelte';
 
   type Props = { onopen: (runId: RunId) => void };
   const { onopen }: Props = $props();
+  type Busy = 'lookup' | 'options' | 'start' | null;
 
   const stateKey: Record<PullRequest['state'], MessageKey> = {
     open: 'prStateOpen',
     closed: 'prStateClosed',
     merged: 'prStateMerged',
   };
+  const layerKey: Partial<Record<RoleLayer, MessageKey>> = {
+    repo: 'roleLayerRepo',
+    personal: 'roleLayerPersonal',
+  };
 
   let url = $state('');
   let lookup = $state<PrLookup | null>(null);
+  let options = $state<ReviewOptions | null>(null);
   let clonePath = $state('');
+  let mode = $state<Mode>('standard');
   let selectedRoles = $state<string[]>([]);
-  let busy = $state<'lookup' | 'start' | null>(null);
+  let busy = $state<Busy>(null);
   let error = $state<AppError | null>(null);
 
   async function find(event: SubmitEvent) {
@@ -26,6 +34,7 @@
     busy = 'lookup';
     error = null;
     lookup = null;
+    options = null;
     const result = await commands.lookupPr(url);
     busy = null;
     if (result.status === 'error') {
@@ -34,7 +43,42 @@
     }
     lookup = result.data;
     clonePath = result.data.clonePath ?? '';
-    selectedRoles = result.data.roles.map((role) => role.id);
+    // With a remembered clone there is nothing to ask: go straight to the options.
+    if (result.data.clonePath && !result.data.activeRun) {
+      await loadOptions(null);
+    }
+  }
+
+  async function loadOptions(path: string | null) {
+    if (!lookup) {
+      return;
+    }
+    busy = 'options';
+    error = null;
+    const result = await commands.reviewOptions(lookup.pullRequest.pr, path);
+    busy = null;
+    if (result.status === 'error') {
+      error = result.error;
+      return;
+    }
+    options = result.data;
+    chooseMode(result.data.suggestedMode);
+  }
+
+  function roleHint(role: ReviewOptions['roles'][number]): string {
+    const parts = [role.description];
+    if (role.matches > 0) {
+      parts.push(`${role.matches} ${t('roleMatches')}`);
+    }
+    if (!role.available) {
+      parts.push(t('roleUnavailable'));
+    }
+    return parts.join(' · ');
+  }
+
+  function chooseMode(next: Mode) {
+    mode = next;
+    selectedRoles = options?.presets.find((preset) => preset.mode === next)?.roleIds ?? [];
   }
 
   async function start() {
@@ -45,9 +89,9 @@
     error = null;
     const result = await commands.startReview({
       pr: lookup.pullRequest.pr,
-      mode: 'standard',
+      mode,
       roleIds: selectedRoles,
-      clonePath: clonePath.trim() === '' ? null : clonePath.trim(),
+      clonePath: null,
     });
     busy = null;
     if (result.status === 'ok') {
@@ -90,33 +134,63 @@
 
       {#if lookup.activeRun}
         {@const activeRun = lookup.activeRun}
-        <p class="notice">{t('activeRunNotice')}</p>
+        <p class="hint">{t('activeRunNotice')}</p>
         <button type="button" onclick={() => onopen(activeRun.id)}>{t('openRun')}</button>
-      {:else}
-        <label>
-          <span>{t('cloneLabel')}</span>
-          <input type="text" bind:value={clonePath} placeholder={t('clonePlaceholder')} spellcheck="false" />
-        </label>
-        <p class="hint">{t('cloneHint')}</p>
+      {:else if options}
+        {@const diff = options.smartDiff}
+        <p class="meta">
+          {t('diffCore')}
+          {diff.core} · {t('diffWiring')}
+          {diff.wiring} · {t('diffBoilerplate')}
+          {diff.boilerplate}
+          {#if diff.large}· <strong>{t('diffLarge')}</strong>{/if}
+        </p>
 
-        <fieldset>
-          <legend>{t('rolesLabel')}</legend>
-          {#each lookup.roles as role (role.id)}
-            <label class="role">
-              <input type="checkbox" value={role.id} bind:group={selectedRoles} />
-              <span>{role.title}</span>
-              <span class="hint">{role.description}</span>
+        <fieldset class="modes">
+          <legend>{t('modeLabel')}</legend>
+          {#each options.presets as preset (preset.mode)}
+            {@const key = modeKey[preset.mode]}
+            <label class="option">
+              <input type="radio" name="mode" checked={mode === preset.mode} onchange={() => chooseMode(preset.mode)} />
+              <span>{key ? t(key) : preset.mode}</span>
+              {#if options.suggestedMode === preset.mode}<span class="hint">({t('modeSuggested')})</span>{/if}
             </label>
           {/each}
         </fieldset>
 
+        <fieldset>
+          <legend>{t('rolesLabel')} · {selectedRoles.length} {t('passes')}</legend>
+          {#each options.roles as role (role.id)}
+            {@const layer = layerKey[role.layer]}
+            <label class="option">
+              <input type="checkbox" value={role.id} bind:group={selectedRoles} disabled={!role.available} />
+              <span>{role.title}</span>
+              {#if layer}<span class="tag">{t(layer)}</span>{/if}
+              <span class="hint">{roleHint(role)}</span>
+            </label>
+          {/each}
+        </fieldset>
+
+        {#if options.skippedRoleFiles.length > 0}
+          <p class="hint">{t('skippedRoleFiles')} {options.skippedRoleFiles.join(', ')}</p>
+        {/if}
+
+        <button type="button" class="primary" onclick={start} disabled={busy !== null || selectedRoles.length === 0}>
+          {busy === 'start' ? t('starting') : t('startReview')}
+        </button>
+      {:else}
+        <label class="field">
+          <span>{t('cloneLabel')}</span>
+          <input type="text" bind:value={clonePath} placeholder={t('clonePlaceholder')} spellcheck="false" />
+        </label>
+        <p class="hint">{t('cloneHint')}</p>
         <button
           type="button"
           class="primary"
-          onclick={start}
-          disabled={busy !== null || selectedRoles.length === 0 || clonePath.trim() === ''}
+          onclick={() => loadOptions(clonePath.trim())}
+          disabled={busy !== null || clonePath.trim() === ''}
         >
-          {busy === 'start' ? t('starting') : t('startReview')}
+          {busy === 'options' ? t('cloneChecking') : t('cloneContinue')}
         </button>
       {/if}
     </div>
@@ -146,7 +220,7 @@
 
   .card {
     display: grid;
-    gap: 8px;
+    gap: 10px;
     border: 1px solid var(--border);
     border-radius: 8px;
     padding: 12px;
@@ -158,14 +232,13 @@
   }
 
   .meta,
-  .hint,
-  .notice {
+  .hint {
     margin: 0;
     color: var(--muted);
     font-size: 12px;
   }
 
-  label {
+  .field {
     display: grid;
     gap: 4px;
   }
@@ -178,15 +251,29 @@
     gap: 4px;
   }
 
+  .modes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 14px;
+  }
+
   legend {
     padding: 0;
     margin-bottom: 4px;
+    font-weight: 600;
   }
 
-  .role {
+  .option {
     display: flex;
     align-items: baseline;
     gap: 6px;
+  }
+
+  .tag {
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 0 6px;
+    font-size: 11px;
   }
 
   .primary {

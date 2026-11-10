@@ -5,11 +5,12 @@ use pr_zero_core::app::ingest_review::ingest_review;
 use pr_zero_core::app::load_review::{load_review as load_review_use_case, ReviewView};
 use pr_zero_core::app::lookup_pr::{lookup_pr as lookup_pr_use_case, PrLookup};
 use pr_zero_core::app::post_review::post_review as post_review_use_case;
+use pr_zero_core::app::review_options::{review_options as review_options_use_case, ReviewOptions};
 use pr_zero_core::app::runs;
 use pr_zero_core::app::start_review::{start_review as start_review_use_case, StartReviewInput};
 use pr_zero_core::app::update_compose::update_compose as update_compose_use_case;
 use pr_zero_core::domain::compose::ComposeChange;
-use pr_zero_core::domain::pr::RunId;
+use pr_zero_core::domain::pr::{PrRef, RunId};
 use pr_zero_core::domain::run::Run;
 use tauri::State;
 
@@ -30,6 +31,18 @@ pub fn app_info(app: tauri::AppHandle) -> AppInfo {
 pub async fn lookup_pr(state: State<'_, AppState>, url: String) -> Result<PrLookup, AppError> {
     let deps = state.deps().await?;
     Ok(lookup_pr_use_case(&deps, &url).await?)
+}
+
+/// Fetches the pull request into the local clone and says which roles and mode fit it.
+#[tauri::command]
+#[specta::specta]
+pub async fn review_options(
+    state: State<'_, AppState>,
+    pr: PrRef,
+    clone_path: Option<String>,
+) -> Result<ReviewOptions, AppError> {
+    let deps = state.deps().await?;
+    Ok(review_options_use_case(&deps, &pr, clone_path.as_deref()).await?)
 }
 
 #[tauri::command]

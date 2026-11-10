@@ -12,6 +12,7 @@ pub fn builder() -> Builder<tauri::Wry> {
         .commands(collect_commands![
             commands::app_info,
             commands::lookup_pr,
+            commands::review_options,
             commands::start_review,
             commands::list_runs,
             commands::load_review,

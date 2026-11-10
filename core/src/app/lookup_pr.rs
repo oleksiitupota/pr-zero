@@ -1,21 +1,12 @@
-//! Resolves a pasted pull request link into what the start dialog needs.
+//! Resolves a pasted pull request link into what the start dialog shows first.
 
 use serde::Serialize;
 
 use super::runs::{self, StateError};
 use super::{settings, Deps};
 use crate::domain::pr::{PrRef, PrUrlError, PullRequest};
-use crate::domain::roles;
 use crate::domain::run::Run;
 use crate::ports::git_host::GitHostError;
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub struct RoleInfo {
-    pub id: String,
-    pub title: String,
-    pub description: String,
-}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -25,7 +16,6 @@ pub struct PrLookup {
     pub clone_path: Option<String>,
     /// A run that must be opened or abandoned before another one can start.
     pub active_run: Option<Run>,
-    pub roles: Vec<RoleInfo>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -36,8 +26,6 @@ pub enum LookupError {
     GitHost(#[from] GitHostError),
     #[error(transparent)]
     State(#[from] StateError),
-    #[error("review roles cannot be loaded: {0}")]
-    RolesUnavailable(String),
 }
 
 pub async fn lookup_pr(deps: &Deps, url: &str) -> Result<PrLookup, LookupError> {
@@ -47,25 +35,10 @@ pub async fn lookup_pr(deps: &Deps, url: &str) -> Result<PrLookup, LookupError> 
     let active_run = runs::all(deps)?
         .into_iter()
         .find(|run| run.pr == pr && run.status.is_active());
-    let sources = deps
-        .roles
-        .role_sources()
-        .map_err(|error| LookupError::RolesUnavailable(error.to_string()))?;
-    let (available, _warnings) =
-        roles::resolve(sources.iter().map(|s| (s.name.as_str(), s.text.as_str())));
-    let roles = available
-        .into_iter()
-        .map(|role| RoleInfo {
-            id: role.id,
-            title: role.title,
-            description: role.description,
-        })
-        .collect();
     Ok(PrLookup {
         pull_request,
         clone_path,
         active_run,
-        roles,
     })
 }
 
@@ -85,8 +58,6 @@ mod tests {
         let fresh = block_on(lookup_pr(&h.deps, URL)).expect("lookup");
         assert_eq!(fresh.pull_request.title, "Add user delete");
         assert_eq!((fresh.clone_path, fresh.active_run), (None, None));
-        let ids: Vec<_> = fresh.roles.iter().map(|role| role.id.as_str()).collect();
-        assert_eq!(ids, vec!["general"]);
 
         let input = StartReviewInput {
             pr: sample_pr(),

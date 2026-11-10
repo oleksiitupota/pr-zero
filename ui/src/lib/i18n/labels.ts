@@ -1,5 +1,5 @@
 // Maps backend enum values to message keys, so screens stay free of string switches.
-import type { ErrorKind, InvalidReason, RejectReason, RunStatus, Severity, Verdict } from '../types';
+import type { ErrorKind, InvalidReason, Mode, RejectReason, RunStatus, Severity, Verdict } from '../types';
 import type { MessageKey } from './en';
 
 export const statusKey: Record<RunStatus, MessageKey> = {
@@ -32,6 +32,13 @@ export const errorKey: Record<ErrorKind, MessageKey> = {
   emptySummary: 'errorEmptySummary',
   invalidInput: 'errorInvalidInput',
   internal: 'errorInternal',
+};
+
+/** Modes the start dialog can offer; a re-review has no entry because it is started elsewhere. */
+export const modeKey: Partial<Record<Mode, MessageKey>> = {
+  quick: 'modeQuick',
+  standard: 'modeStandard',
+  deep: 'modeDeep',
 };
 
 export const verdictKey: Record<Verdict, MessageKey> = {

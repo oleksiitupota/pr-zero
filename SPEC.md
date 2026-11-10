@@ -231,13 +231,14 @@ pr-zero/
   Cargo.toml                       # workspace: core + src-tauri
   package.json  vite.config.ts  svelte.config.js  tsconfig.json   # UI-інструменти в корені, код UI — в ui/
   core/src/
-    domain/  {pr.rs, inbox.rs, smart_diff.rs, roles.rs, modes.rs, review.rs, ingest.rs, grounding.rs, dedupe.rs,
-              verdict.rs, snippet.rs, delta.rs, prompt.rs, session_settings.rs, run_folder.rs, run.rs, settings.rs,
+    domain/  {pr.rs, inbox.rs, smart_diff.rs, roles.rs, glob.rs, modes.rs, review.rs, ingest.rs, compose.rs,
+              grounding.rs, dedupe.rs, verdict.rs, snippet.rs, delta.rs, prompt.rs, session_settings.rs, run_folder.rs, run.rs, settings.rs,
               notify_diff.rs, run_state.rs, config.rs, diff_parser.rs}
     ports/   {git_host.rs, vcs.rs, terminal.rs, run_files.rs, role_catalog.rs, store.rs, notifier.rs, clock.rs,
               run_ids.rs}
-    app/     {sync_inbox.rs, start_review.rs, ingest_review.rs, load_review.rs, post_review.rs, abandon_run.rs,
-              cleanup.rs, settings.rs, runs.rs}
+    app/     {sync_inbox.rs, lookup_pr.rs, review_options.rs, review_context.rs, start_review.rs,
+              ingest_review.rs, load_review.rs, update_compose.rs, post_review.rs, abandon_run.rs, cleanup.rs,
+              settings.rs, runs.rs}
     fakes/   # cfg(test): фейки портів
   src-tauri/src/
     main.rs  bootstrap.rs (composition root)  tray.rs  window.rs  app_menu.rs (macOS)
@@ -855,6 +856,17 @@ Claude Code 2.1.322, тестовий «код PR» з хуком, skill і `CLA
 - Хук з PR не виконався (файл-маркер не зʼявився); skill з PR недоступний; `CLAUDE.md` з PR не вплинув.
 - `deny: ["Bash"]` перекриває вужчий `allow: ["Bash(echo *)"]` — перевірено правилом у тому ж файлі налаштувань,
   не в `~/.claude/settings.json`.
+
+Перевірено 2026-11-10, **ролі й режими** (кроки 6–7 без Re-review) — живий прогін діалогу на `dev-digest#2`:
+бейдж Smart Diff (`core 41 · wiring 7 · boilerplate 3 · large`), підказаний режим Deep, ролі проставлені за
+кількістю збігів шляхів, роль правил недоступна без файлів правил у base. Тестами покрито: 5 вбудованих ролей,
+три шари (особисті файли в `<config>/roles/`, командні з `.review/roles/` на **base-коміті** — тест, де PR
+підміняє роль, читає стару версію), правила з `.claude/rules/` і `.review/rules/` потрапляють у папку запуску
+лише разом з роллю правил.
+- Відкладено: режим Re-review (піде разом зі списком «Оновлено після мого рев'ю»); `modes.yaml` у шарах —
+  пороги поки лише в `config.rs`; сам запуск з кількома ролями вживу не проганявся (перевірено на кроці 0).
+- Діалог запуску тепер у два кроки: посилання → (шлях до клону, якщо невідомий) → fetch і варіанти → Start.
+  Автовибір рахується з локального диффу, а не зі списку файлів API, тому він точний і для PR понад 100 файлів.
 
 Перевірено 2026-11-10, **Compose і публікація** (macOS) — живий прогін на власному PR `dev-digest#3`
 (агента зупинено одразу, `review.json` підкладено вручну, щоб не витрачати ліміт на великий PR):

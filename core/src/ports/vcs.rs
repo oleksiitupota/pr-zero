@@ -18,7 +18,16 @@ pub enum VcsError {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FetchedPr {
     pub head: Sha,
+    /// Tip of the base branch: roles and rules are read here, never from the head.
+    pub base: Sha,
     pub merge_base: Sha,
+}
+
+/// A text file read from a commit, without checking anything out.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RepoFile {
+    pub name: String,
+    pub text: String,
 }
 
 #[async_trait]
@@ -32,5 +41,12 @@ pub trait Vcs: Send + Sync {
     async fn add_worktree(&self, clone: &Path, at: &Sha, path: &Path) -> Result<(), VcsError>;
     /// Raw unified diff; parsing belongs to the domain.
     async fn diff(&self, clone: &Path, from: &Sha, to: &Sha) -> Result<String, VcsError>;
+    /// Markdown files directly inside a folder at a commit; a missing folder gives none.
+    async fn read_dir_at(
+        &self,
+        clone: &Path,
+        at: &Sha,
+        dir: &str,
+    ) -> Result<Vec<RepoFile>, VcsError>;
     async fn remove_worktree(&self, clone: &Path, path: &Path) -> Result<(), VcsError>;
 }

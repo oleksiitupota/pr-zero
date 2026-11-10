@@ -7,6 +7,8 @@ import * as __TAURI_EVENT from "@tauri-apps/api/event";
 export const commands = {
 	appInfo: () => __TAURI_INVOKE<AppInfo>("app_info"),
 	lookupPr: (url: string) => typedError<PrLookup_Serialize, AppError_Serialize>(__TAURI_INVOKE("lookup_pr", { url })),
+	/**  Fetches the pull request into the local clone and says which roles and mode fit it. */
+	reviewOptions: (pr: PrRef, clonePath: string | null) => typedError<ReviewOptions, AppError_Serialize>(__TAURI_INVOKE("review_options", { pr, clonePath })),
 	startReview: (request: StartReviewRequest_Deserialize) => typedError<Run_Serialize, AppError_Serialize>(__TAURI_INVOKE("start_review", { request })),
 	listRuns: () => typedError<Run_Serialize[], AppError_Serialize>(__TAURI_INVOKE("list_runs")),
 	/**  Checks for output first, so the view is right even if a file event was missed. */
@@ -140,6 +142,12 @@ export type InvalidReason = "notJson" | "notAnObject" | "findingsNotArray" | "ru
 
 export type Mode = "quick" | "standard" | "deep" | "re-review";
 
+export type ModePreset = {
+	mode: Mode,
+	/**  Roles ticked by default when this mode is chosen. */
+	roleIds: string[],
+};
+
 export type PrLookup = PrLookup_Serialize | PrLookup_Deserialize;
 
 export type PrLookup_Deserialize = {
@@ -148,7 +156,6 @@ export type PrLookup_Deserialize = {
 	clonePath?: string | null,
 	/**  A run that must be opened or abandoned before another one can start. */
 	activeRun?: Run_Deserialize | null,
-	roles: RoleInfo[],
 };
 
 export type PrLookup_Serialize = {
@@ -157,7 +164,6 @@ export type PrLookup_Serialize = {
 	clonePath: string | null,
 	/**  A run that must be opened or abandoned before another one can start. */
 	activeRun: Run_Serialize | null,
-	roles: RoleInfo[],
 };
 
 export type PrRef = {
@@ -206,6 +212,17 @@ export type RejectedFinding_Serialize = {
 	title: string | null,
 	file: string | null,
 	reason: RejectReason,
+};
+
+export type ReviewOptions = {
+	roles: RoleOption[],
+	presets: ModePreset[],
+	suggestedMode: Mode,
+	smartDiff: SmartDiffSummary,
+	/**  The base branch has rule files, so the rules role can be used. */
+	rulesPresent: boolean,
+	/**  Role files that could not be read and were left out. */
+	skippedRoleFiles: string[],
 };
 
 export type ReviewView = ReviewView_Serialize | ReviewView_Deserialize;
@@ -260,10 +277,20 @@ export type ReviewView_Serialize = {
 	repairMessage: string | null,
 };
 
-export type RoleInfo = {
+/**  Where a role comes from; a later layer overrides an earlier one with the same id. */
+export type RoleLayer = "builtIn" | 
+/**  The repository's own roles, read from the base branch. */
+"repo" | "personal";
+
+export type RoleOption = {
 	id: string,
 	title: string,
 	description: string,
+	layer: RoleLayer,
+	/**  Changed files that match the role's path globs. */
+	matches: number,
+	/**  False when the role has nothing to work with (the rules role without rule files). */
+	available: boolean,
 };
 
 export type Run = Run_Serialize | Run_Deserialize;
@@ -325,6 +352,13 @@ export type Run_Serialize = {
 export type Severity = "SUGGESTION" | "WARNING" | "CRITICAL";
 
 export type Sha = string;
+
+export type SmartDiffSummary = {
+	core: number,
+	wiring: number,
+	boilerplate: number,
+	large: boolean,
+};
 
 export type SnippetLine = SnippetLine_Serialize | SnippetLine_Deserialize;
 

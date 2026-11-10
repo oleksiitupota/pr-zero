@@ -1,0 +1,304 @@
+//! What the start dialog offers for a pull request: roles, the suggested mode, preselected roles.
+
+use std::path::Path;
+
+use serde::Serialize;
+
+use super::review_context::gather;
+use super::runs::StateError;
+use super::{settings, Deps};
+use crate::domain::modes::{self, ModeFacts};
+use crate::domain::pr::PrRef;
+use crate::domain::review::Mode;
+use crate::domain::roles::{self, Role, RoleLayer, GENERAL, RULES_COMPLIANCE, SECURITY};
+use crate::domain::smart_diff::{self, FileChange, FileClass, SmartDiffSummary};
+use crate::ports::git_host::GitHostError;
+
+/// Modes the dialog offers; a re-review is started from a reviewed pull request instead.
+const OFFERED_MODES: [Mode; 3] = [Mode::Quick, Mode::Standard, Mode::Deep];
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RoleOption {
+    pub id: String,
+    pub title: String,
+    pub description: String,
+    pub layer: RoleLayer,
+    /// Changed files that match the role's path globs.
+    pub matches: u32,
+    /// False when the role has nothing to work with (the rules role without rule files).
+    pub available: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ModePreset {
+    pub mode: Mode,
+    /// Roles ticked by default when this mode is chosen.
+    pub role_ids: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewOptions {
+    pub roles: Vec<RoleOption>,
+    pub presets: Vec<ModePreset>,
+    pub suggested_mode: Mode,
+    pub smart_diff: SmartDiffSummary,
+    /// The base branch has rule files, so the rules role can be used.
+    pub rules_present: bool,
+    /// Role files that could not be read and were left out.
+    pub skipped_role_files: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum ReviewOptionsError {
+    #[error("no local clone is known for this repository")]
+    NoClone,
+    #[error(transparent)]
+    GitHost(#[from] GitHostError),
+    #[error("reading the pull request from the local clone failed: {0}")]
+    Failed(String),
+    #[error(transparent)]
+    State(#[from] StateError),
+}
+
+pub async fn review_options(
+    deps: &Deps,
+    pr: &PrRef,
+    clone_path: Option<&str>,
+) -> Result<ReviewOptions, ReviewOptionsError> {
+    if let Some(path) = clone_path.map(str::trim).filter(|path| !path.is_empty()) {
+        settings::set_clone(deps, pr, path)?;
+    }
+    let settings = settings::load(deps)?;
+    let clone = settings
+        .clones
+        .get(&pr.slug())
+        .ok_or(ReviewOptionsError::NoClone)?;
+    let pull_request = deps.git_host.pr(pr).await?;
+    let context = gather(deps, pr, &pull_request.base_ref, Path::new(clone))
+        .await
+        .map_err(ReviewOptionsError::Failed)?;
+
+    let paths = context.changed_paths();
+    let changes: Vec<FileChange<'_>> = context
+        .diff
+        .files
+        .iter()
+        .map(|file| FileChange {
+            path: &file.path,
+            additions: file.additions,
+            deletions: file.deletions,
+        })
+        .collect();
+    let smart_diff = smart_diff::summarize(&changes, &deps.config);
+    let core_lines = changes
+        .iter()
+        .filter(|file| smart_diff::classify(file.path) == FileClass::Core)
+        .map(|file| file.additions + file.deletions)
+        .sum();
+    let security_matches = context
+        .roles
+        .iter()
+        .find(|role| role.id == SECURITY)
+        .map_or(0, |role| roles::match_count(role, &paths));
+    let facts = ModeFacts {
+        core_lines,
+        large: smart_diff.large,
+        security_matches,
+    };
+    let rules_present = !context.rules.is_empty();
+
+    // The general role first, then the most relevant ones, the rules role last.
+    let mut listed: Vec<&Role> = context.roles.iter().collect();
+    listed.sort_by_key(|role| {
+        let group = match role.id.as_str() {
+            GENERAL => 0,
+            RULES_COMPLIANCE => 2,
+            _ => 1,
+        };
+        (
+            group,
+            std::cmp::Reverse(roles::match_count(role, &paths)),
+            role.id.clone(),
+        )
+    });
+
+    Ok(ReviewOptions {
+        roles: listed
+            .into_iter()
+            .map(|role| RoleOption {
+                id: role.id.clone(),
+                title: role.title.clone(),
+                description: role.description.clone(),
+                layer: role.layer,
+                matches: roles::match_count(role, &paths),
+                available: rules_present || role.id != RULES_COMPLIANCE,
+            })
+            .collect(),
+        presets: OFFERED_MODES
+            .iter()
+            .map(|mode| ModePreset {
+                mode: *mode,
+                role_ids: roles::autoselect(
+                    &context.roles,
+                    &paths,
+                    *mode,
+                    rules_present,
+                    &deps.config,
+                ),
+            })
+            .collect(),
+        suggested_mode: modes::suggest(facts, &deps.config),
+        smart_diff,
+        rules_present,
+        skipped_role_files: context
+            .role_warnings
+            .into_iter()
+            .map(|warning| warning.name)
+            .collect(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fakes::{harness, sample_pr};
+    use crate::ports::vcs::RepoFile;
+    use pollster::block_on;
+
+    fn file(name: &str, text: &str) -> RepoFile {
+        RepoFile {
+            name: name.into(),
+            text: text.into(),
+        }
+    }
+
+    #[test]
+    fn needs_a_clone_and_remembers_it() {
+        let h = harness();
+        assert_eq!(
+            block_on(review_options(&h.deps, &sample_pr(), None)),
+            Err(ReviewOptionsError::NoClone)
+        );
+        block_on(review_options(&h.deps, &sample_pr(), Some(" /code/web "))).expect("options");
+        block_on(review_options(&h.deps, &sample_pr(), None)).expect("the clone is remembered");
+        assert!(h
+            .vcs
+            .calls
+            .lock()
+            .expect("lock")
+            .iter()
+            .all(|call| !call.starts_with("worktree")));
+    }
+
+    #[test]
+    fn offers_built_in_roles_and_suggests_a_mode() {
+        let h = harness();
+        let options =
+            block_on(review_options(&h.deps, &sample_pr(), Some("/code/web"))).expect("options");
+
+        let ids: Vec<_> = options.roles.iter().map(|role| role.id.as_str()).collect();
+        assert_eq!(
+            ids,
+            vec![
+                "general",
+                "api-contract",
+                "performance",
+                "security",
+                "rules-compliance"
+            ]
+        );
+        assert!(options
+            .roles
+            .iter()
+            .all(|role| role.layer == RoleLayer::BuiltIn));
+        // The fixture touches "src/users/routes handler.ts": one match for the contract role.
+        let matches: Vec<_> = options.roles.iter().map(|role| role.matches).collect();
+        assert_eq!(matches, vec![0, 1, 0, 0, 0]);
+
+        assert_eq!(
+            options.suggested_mode,
+            Mode::Quick,
+            "a small change with no security files"
+        );
+        assert!(!options.rules_present);
+        let unavailable: Vec<_> = options
+            .roles
+            .iter()
+            .filter(|r| !r.available)
+            .map(|r| r.id.as_str())
+            .collect();
+        assert_eq!(unavailable, vec!["rules-compliance"]);
+        assert_eq!(
+            (
+                options.smart_diff.core,
+                options.smart_diff.wiring,
+                options.smart_diff.boilerplate
+            ),
+            (5, 1, 1)
+        );
+        let presets: Vec<_> = options
+            .presets
+            .iter()
+            .map(|p| (p.mode, p.role_ids.join(",")))
+            .collect();
+        assert_eq!(
+            presets,
+            vec![
+                (Mode::Quick, "general".to_owned()),
+                (Mode::Standard, "general,api-contract".to_owned()),
+                (Mode::Deep, "general,api-contract".to_owned()),
+            ]
+        );
+    }
+
+    #[test]
+    fn reads_team_roles_and_rules_from_the_base_branch() {
+        let h = harness();
+        h.vcs.put_dir(
+            ".review/roles",
+            vec![
+                file("security.md", "---\nid: security\ntitle: Team security\npaths:\n  - \"**/users/**\"\n---\nteam"),
+                file("broken.md", "no header"),
+            ],
+        );
+        h.vcs
+            .put_dir(".claude/rules", vec![file("style.md", "# Style")]);
+        let options =
+            block_on(review_options(&h.deps, &sample_pr(), Some("/code/web"))).expect("options");
+
+        let security = options
+            .roles
+            .iter()
+            .find(|role| role.id == "security")
+            .expect("security role");
+        assert_eq!(
+            (security.title.as_str(), security.layer),
+            ("Team security", RoleLayer::Repo)
+        );
+        assert_eq!(security.matches, 3, "the team's own globs are used");
+        assert_eq!(options.skipped_role_files, vec![".review/roles/broken.md"]);
+        assert!(options.rules_present);
+        assert_eq!(
+            options.suggested_mode,
+            Mode::Deep,
+            "three security-sensitive files"
+        );
+        let standard = &options.presets[1];
+        assert_eq!(
+            standard.role_ids,
+            vec!["general", "security", "api-contract", "rules-compliance"]
+        );
+
+        let calls = h.vcs.calls.lock().expect("lock");
+        assert!(
+            calls
+                .iter()
+                .filter(|call| call.starts_with("read-dir"))
+                .all(|call| call.contains("base-tip")),
+            "roles and rules come from the base commit: {calls:?}"
+        );
+    }
+}

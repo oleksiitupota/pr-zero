@@ -2,13 +2,13 @@
 
 use std::path::Path;
 
+use super::review_context::gather;
 use super::runs::{self, StateError};
 use super::{settings, Deps};
-use crate::domain::diff_parser;
 use crate::domain::pr::{PrRef, PullRequest, RunId, Sha};
 use crate::domain::prompt::PromptInput;
 use crate::domain::review::Mode;
-use crate::domain::roles::{self, Role};
+use crate::domain::roles::{Role, RULES_COMPLIANCE};
 use crate::domain::run::{self, Run};
 use crate::domain::run_folder::{self, RunFolderInput};
 use crate::domain::run_state::{RunEvent, RunStatus};
@@ -32,12 +32,8 @@ pub enum StartReviewError {
     NoClone,
     #[error("no review role selected")]
     NoRoles,
-    #[error("unknown review role `{0}`")]
-    UnknownRole(String),
     #[error("no agent is configured")]
     NoAgent,
-    #[error("review roles cannot be loaded: {0}")]
-    RolesUnavailable(String),
     #[error(transparent)]
     GitHost(#[from] GitHostError),
     #[error("preparing the review failed: {message}")]
@@ -61,7 +57,9 @@ pub async fn start_review(deps: &Deps, input: StartReviewInput) -> Result<Run, S
         .get(&input.pr.slug())
         .cloned()
         .ok_or(StartReviewError::NoClone)?;
-    let roles = select_roles(deps, &input.role_ids)?;
+    if input.role_ids.is_empty() {
+        return Err(StartReviewError::NoRoles);
+    }
     if settings.agents.is_empty() {
         return Err(StartReviewError::NoAgent);
     }
@@ -69,16 +67,7 @@ pub async fn start_review(deps: &Deps, input: StartReviewInput) -> Result<Run, S
     let pull_request = deps.git_host.pr(&input.pr).await?;
     let run = register(deps, &input, &pull_request)?;
 
-    match prepare(
-        deps,
-        &run,
-        &pull_request,
-        &roles,
-        &settings,
-        Path::new(&clone),
-    )
-    .await
-    {
+    match prepare(deps, &run, &pull_request, &settings, Path::new(&clone)).await {
         Ok(prepared) => Ok(runs::apply_event(
             deps,
             &run.id,
@@ -98,28 +87,6 @@ pub async fn start_review(deps: &Deps, input: StartReviewInput) -> Result<Run, S
             })
         }
     }
-}
-
-fn select_roles(deps: &Deps, role_ids: &[String]) -> Result<Vec<Role>, StartReviewError> {
-    if role_ids.is_empty() {
-        return Err(StartReviewError::NoRoles);
-    }
-    let sources = deps
-        .roles
-        .role_sources()
-        .map_err(|error| StartReviewError::RolesUnavailable(error.to_string()))?;
-    let (available, _warnings) =
-        roles::resolve(sources.iter().map(|s| (s.name.as_str(), s.text.as_str())));
-    role_ids
-        .iter()
-        .map(|id| {
-            available
-                .iter()
-                .find(|role| role.id == *id)
-                .cloned()
-                .ok_or_else(|| StartReviewError::UnknownRole(id.clone()))
-        })
-        .collect()
 }
 
 /// Checks "one active run per pull request" and stores the new run in the same write.
@@ -165,27 +132,28 @@ async fn prepare(
     deps: &Deps,
     run: &Run,
     pull_request: &PullRequest,
-    roles: &[Role],
     settings: &Settings,
     clone: &Path,
 ) -> Result<Prepared, String> {
     let agent = settings.agents.first().ok_or("no agent is configured")?;
-    let fetched = deps
-        .vcs
-        .fetch_pr(clone, &run.pr, &pull_request.base_ref)
-        .await
-        .map_err(|error| error.to_string())?;
+    let context = gather(deps, &run.pr, &pull_request.base_ref, clone).await?;
+    let roles = select_roles(&context.roles, &run.role_ids)?;
+    // Rule files are only handed over when the role that reads them takes part.
+    let wants_rules = run.role_ids.iter().any(|id| id == RULES_COMPLIANCE);
+    if wants_rules && context.rules.is_empty() {
+        return Err("the base branch has no rule files for the rules role".to_owned());
+    }
+    let rules = if wants_rules {
+        context.rules.as_slice()
+    } else {
+        &[]
+    };
+
     let worktree = deps.layout.worktree(&run.id);
     deps.vcs
-        .add_worktree(clone, &fetched.head, &worktree)
+        .add_worktree(clone, &context.fetched.head, &worktree)
         .await
         .map_err(|error| error.to_string())?;
-    let diff_text = deps
-        .vcs
-        .diff(clone, &fetched.merge_base, &fetched.head)
-        .await
-        .map_err(|error| error.to_string())?;
-    let diff = diff_parser::parse(&diff_text);
     let template = deps
         .roles
         .session_settings_template()
@@ -201,7 +169,7 @@ async fn prepare(
                 description: &pull_request.description,
                 head_ref: &pull_request.head_ref,
                 base_ref: &pull_request.base_ref,
-                head_sha: &fetched.head,
+                head_sha: &context.fetched.head,
                 mode: run.mode,
                 role_ids: &run.role_ids,
                 run_id: &run.id,
@@ -209,8 +177,9 @@ async fn prepare(
                 worktree: &worktree_text,
                 review_language: &settings.review_language,
             },
-            roles,
-            diff: &diff,
+            roles: &roles,
+            rules,
+            diff: &context.diff,
             settings_template: &template,
         },
         &deps.config,
@@ -223,9 +192,22 @@ async fn prepare(
         .open(&run::launch(agent, &deps.layout, &run.id))
         .map_err(|error| error.to_string())?;
     Ok(Prepared {
-        head_sha: fetched.head,
-        merge_base: fetched.merge_base,
+        head_sha: context.fetched.head,
+        merge_base: context.fetched.merge_base,
     })
+}
+
+fn select_roles(available: &[Role], role_ids: &[String]) -> Result<Vec<Role>, String> {
+    role_ids
+        .iter()
+        .map(|id| {
+            available
+                .iter()
+                .find(|role| role.id == *id)
+                .cloned()
+                .ok_or_else(|| format!("unknown review role `{id}`"))
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -271,8 +253,11 @@ mod tests {
             calls,
             vec![
                 "fetch /code/web #42 main".to_owned(),
-                format!("worktree {FETCHED_HEAD} /data/.pr-zero/wt/run00001"),
                 format!("diff {MERGE_BASE}..{FETCHED_HEAD}"),
+                "read-dir base-tip .review/roles".to_owned(),
+                "read-dir base-tip .claude/rules".to_owned(),
+                "read-dir base-tip .review/rules".to_owned(),
+                format!("worktree {FETCHED_HEAD} /data/.pr-zero/wt/run00001"),
             ]
         );
 
@@ -337,13 +322,6 @@ mod tests {
             Err(StartReviewError::NoRoles)
         );
 
-        let mut unknown = input(Some("/code/web"));
-        unknown.role_ids = vec!["general".into(), "astrology".into()];
-        assert_eq!(
-            block_on(start_review(&h.deps, unknown)),
-            Err(StartReviewError::UnknownRole("astrology".into()))
-        );
-
         *h.git_host.response.lock().expect("lock") = Err(GitHostError::NotFound);
         assert_eq!(
             start(&h),
@@ -382,6 +360,92 @@ mod tests {
                 runs::all(&h.deps).expect("runs").len(),
                 2,
                 "{step}: a failed run does not block a retry"
+            );
+        }
+    }
+
+    #[test]
+    fn roles_and_rules_come_from_the_base_branch() {
+        use crate::ports::vcs::RepoFile;
+        let file = |name: &str, text: &str| RepoFile {
+            name: name.into(),
+            text: text.into(),
+        };
+        let h = harness();
+        h.vcs.put_dir(
+            ".review/roles",
+            vec![file("general.md", "---\nid: general\n---\nTEAM GENERAL")],
+        );
+        h.vcs
+            .put_dir(".claude/rules", vec![file("style.md", "# Style rule")]);
+        h.vcs
+            .put_dir(".review/rules", vec![file("style.md", "# Review rule")]);
+
+        let mut with_rules = input(Some("/code/web"));
+        with_rules.role_ids = vec!["general".into(), "rules-compliance".into()];
+        let run = block_on(start_review(&h.deps, with_rules)).expect("started");
+
+        let written = h.run_files.written.lock().expect("lock");
+        let files = written.get(run.id.as_str()).expect("run files");
+        let content = |path: &str| {
+            files
+                .iter()
+                .find(|f| f.path == path)
+                .map(|f| f.content.as_str())
+        };
+        assert_eq!(
+            content("roles/general.md"),
+            Some("TEAM GENERAL"),
+            "the team's role overrides the built-in"
+        );
+        assert!(content("roles/rules-compliance.md").is_some());
+        assert_eq!(content("rules/claude-rules/style.md"), Some("# Style rule"));
+        assert_eq!(
+            content("rules/review-rules/style.md"),
+            Some("# Review rule")
+        );
+    }
+
+    #[test]
+    fn rule_files_stay_out_when_the_rules_role_is_not_selected() {
+        use crate::ports::vcs::RepoFile;
+        let h = harness();
+        h.vcs.put_dir(
+            ".claude/rules",
+            vec![RepoFile {
+                name: "style.md".into(),
+                text: "# Style".into(),
+            }],
+        );
+        let run = start(&h).expect("started");
+        let written = h.run_files.written.lock().expect("lock");
+        let files = written.get(run.id.as_str()).expect("run files");
+        assert!(files.iter().all(|f| !f.path.starts_with("rules/")));
+    }
+
+    #[test]
+    fn unusable_role_choices_abandon_the_run() {
+        let cases = [
+            ("astrology", "unknown review role"),
+            ("rules-compliance", "no rule files"),
+        ];
+        for (role, reason) in cases {
+            let h = harness();
+            let mut bad = input(Some("/code/web"));
+            bad.role_ids = vec!["general".into(), role.into()];
+            let Err(StartReviewError::PrepareFailed { run, message }) =
+                block_on(start_review(&h.deps, bad))
+            else {
+                panic!("{role}: expected a preparation failure");
+            };
+            assert!(message.contains(reason), "{role}: {message}");
+            assert_eq!(
+                runs::get(&h.deps, &run).expect("stored").status,
+                RunStatus::Abandoned
+            );
+            assert!(
+                h.terminal.launches.lock().expect("lock").is_empty(),
+                "{role}"
             );
         }
     }

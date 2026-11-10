@@ -11,21 +11,23 @@ use crate::app::Deps;
 use crate::domain::compose::OutgoingReview;
 use crate::domain::config::Config;
 use crate::domain::pr::{PrRef, PrState, PullRequest, RunId, Sha, Timestamp};
+use crate::domain::roles::{RoleLayer, RoleSource};
 use crate::domain::run::{DataLayout, Launch};
 use crate::domain::run_folder::RunFile;
 use crate::ports::clock::Clock;
 use crate::ports::git_host::{GitHost, GitHostError, PostedReview};
-use crate::ports::role_catalog::{RoleCatalog, RoleCatalogError, RoleSource};
+use crate::ports::role_catalog::{RoleCatalog, RoleCatalogError};
 use crate::ports::run_files::{AgentOutput, RunFiles, RunFilesError};
 use crate::ports::run_ids::RunIds;
 use crate::ports::store::{Store, StoreError};
 use crate::ports::terminal::{TerminalError, TerminalLauncher};
-use crate::ports::vcs::{FetchedPr, Vcs, VcsError};
+use crate::ports::vcs::{FetchedPr, RepoFile, Vcs, VcsError};
 
 pub const PATCH: &str = include_str!("../../tests/fixtures/pr-basic.patch");
 pub const REVIEW: &str = include_str!("../../tests/fixtures/review-basic.json");
 pub const FETCHED_HEAD: &str = "a7a304b0c1";
 pub const MERGE_BASE: &str = "9c48aa6000";
+pub const BASE_TIP: &str = "base-tip";
 
 pub fn sample_pr() -> PrRef {
     PrRef {
@@ -134,9 +136,18 @@ impl GitHost for FakeGitHost {
 pub struct FakeVcs {
     pub calls: Mutex<Vec<String>>,
     pub fail_at: FailAt,
+    /// Folders that exist at the base commit.
+    dirs: Mutex<BTreeMap<String, Vec<RepoFile>>>,
 }
 
 impl FakeVcs {
+    pub fn put_dir(&self, dir: &str, files: Vec<RepoFile>) {
+        self.dirs
+            .lock()
+            .expect("lock")
+            .insert(dir.to_owned(), files);
+    }
+
     fn record(&self, step: &str, detail: String) -> Result<(), VcsError> {
         self.calls
             .lock()
@@ -163,6 +174,7 @@ impl Vcs for FakeVcs {
         )?;
         Ok(FetchedPr {
             head: Sha::new(FETCHED_HEAD),
+            base: Sha::new(BASE_TIP),
             merge_base: Sha::new(MERGE_BASE),
         })
     }
@@ -174,6 +186,22 @@ impl Vcs for FakeVcs {
     async fn diff(&self, _clone: &Path, from: &Sha, to: &Sha) -> Result<String, VcsError> {
         self.record("diff", format!("{}..{}", from.as_str(), to.as_str()))?;
         Ok(PATCH.to_owned())
+    }
+
+    async fn read_dir_at(
+        &self,
+        _clone: &Path,
+        at: &Sha,
+        dir: &str,
+    ) -> Result<Vec<RepoFile>, VcsError> {
+        self.record("read-dir", format!("{} {dir}", at.as_str()))?;
+        Ok(self
+            .dirs
+            .lock()
+            .expect("lock")
+            .get(dir)
+            .cloned()
+            .unwrap_or_default())
     }
 
     async fn remove_worktree(&self, _clone: &Path, path: &Path) -> Result<(), VcsError> {
@@ -254,10 +282,33 @@ pub struct FakeCatalog;
 
 impl RoleCatalog for FakeCatalog {
     fn role_sources(&self) -> Result<Vec<RoleSource>, RoleCatalogError> {
-        Ok(vec![RoleSource {
-            name: "built-in/general.md".into(),
-            text: include_str!("../../../assets/roles/general.md").into(),
-        }])
+        let built_in = [
+            ("general", include_str!("../../../assets/roles/general.md")),
+            (
+                "security",
+                include_str!("../../../assets/roles/security.md"),
+            ),
+            (
+                "performance",
+                include_str!("../../../assets/roles/performance.md"),
+            ),
+            (
+                "api-contract",
+                include_str!("../../../assets/roles/api-contract.md"),
+            ),
+            (
+                "rules-compliance",
+                include_str!("../../../assets/roles/rules-compliance.md"),
+            ),
+        ];
+        Ok(built_in
+            .iter()
+            .map(|(name, text)| RoleSource {
+                layer: RoleLayer::BuiltIn,
+                name: format!("built-in/{name}.md"),
+                text: (*text).to_owned(),
+            })
+            .collect())
     }
 
     fn session_settings_template(&self) -> Result<String, RoleCatalogError> {

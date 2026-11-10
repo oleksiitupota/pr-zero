@@ -4,6 +4,7 @@ use pr_zero_core::app::ingest_review::IngestError;
 use pr_zero_core::app::load_review::LoadReviewError;
 use pr_zero_core::app::lookup_pr::LookupError;
 use pr_zero_core::app::post_review::PostReviewError;
+use pr_zero_core::app::review_options::ReviewOptionsError;
 use pr_zero_core::app::runs::StateError;
 use pr_zero_core::app::start_review::StartReviewError;
 use pr_zero_core::domain::compose::ComposeError;
@@ -88,7 +89,6 @@ impl From<LookupError> for AppError {
             LookupError::Url(url) => Self::new(ErrorKind::InvalidUrl, url),
             LookupError::GitHost(host) => host.into(),
             LookupError::State(state) => state.into(),
-            LookupError::RolesUnavailable(_) => Self::internal(error),
         }
     }
 }
@@ -106,14 +106,10 @@ impl From<StartReviewError> for AppError {
                 ..Self::new(ErrorKind::PrepareFailed, message)
             },
             StartReviewError::NoClone => Self::new(ErrorKind::NoClone, message),
-            StartReviewError::NoRoles | StartReviewError::UnknownRole(_) => {
-                Self::new(ErrorKind::InvalidInput, message)
-            }
+            StartReviewError::NoRoles => Self::new(ErrorKind::InvalidInput, message),
             StartReviewError::GitHost(host) => host.into(),
             StartReviewError::State(state) => state.into(),
-            StartReviewError::NoAgent | StartReviewError::RolesUnavailable(_) => {
-                Self::internal(message)
-            }
+            StartReviewError::NoAgent => Self::internal(message),
         }
     }
 }
@@ -152,6 +148,18 @@ impl From<PostReviewError> for AppError {
             PostReviewError::Compose(ComposeError::EmptySummary) => {
                 Self::new(ErrorKind::EmptySummary, message)
             }
+        }
+    }
+}
+
+impl From<ReviewOptionsError> for AppError {
+    fn from(error: ReviewOptionsError) -> Self {
+        let message = error.to_string();
+        match error {
+            ReviewOptionsError::NoClone => Self::new(ErrorKind::NoClone, message),
+            ReviewOptionsError::GitHost(host) => host.into(),
+            ReviewOptionsError::State(state) => state.into(),
+            ReviewOptionsError::Failed(_) => Self::new(ErrorKind::PrepareFailed, message),
         }
     }
 }

@@ -5,6 +5,8 @@ pub mod ingest_review;
 pub mod load_review;
 pub mod lookup_pr;
 pub mod post_review;
+pub(crate) mod review_context;
+pub mod review_options;
 pub mod runs;
 pub mod settings;
 pub mod start_review;

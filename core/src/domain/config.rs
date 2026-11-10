@@ -14,6 +14,15 @@ pub struct Config {
     pub git_timeout_secs: u64,
     /// Retries when another git process holds the repository lock.
     pub git_lock_retries: u32,
+    /// A quick review is suggested up to this many changed lines in core files.
+    pub quick_max_core_lines: u32,
+    /// A deep review is suggested from this many security-sensitive files.
+    pub deep_min_security_matches: u32,
+    /// Roles a standard review preselects besides the general one.
+    pub standard_extra_roles: usize,
+    /// Role and rule files read from the base branch: how many, and how large each may be.
+    pub max_repo_files: usize,
+    pub max_repo_file_bytes: usize,
 }
 
 impl Default for Config {
@@ -26,6 +35,11 @@ impl Default for Config {
             snippet_context_lines: 3,
             git_timeout_secs: 120,
             git_lock_retries: 3,
+            quick_max_core_lines: 200,
+            deep_min_security_matches: 2,
+            standard_extra_roles: 2,
+            max_repo_files: 50,
+            max_repo_file_bytes: 64 * 1024,
         }
     }
 }

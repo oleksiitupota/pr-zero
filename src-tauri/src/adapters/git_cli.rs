@@ -7,7 +7,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use pr_zero_core::domain::config::Config;
 use pr_zero_core::domain::pr::{is_safe_branch_name, PrRef, Sha};
-use pr_zero_core::ports::vcs::{FetchedPr, Vcs, VcsError};
+use pr_zero_core::ports::vcs::{FetchedPr, RepoFile, Vcs, VcsError};
 use tokio::process::Command;
 
 use super::quoting::sh_quote;
@@ -23,6 +23,8 @@ pub struct GitCli {
     remote_base: String,
     timeout: Duration,
     lock_retries: u32,
+    max_repo_files: usize,
+    max_repo_file_bytes: usize,
 }
 
 impl GitCli {
@@ -34,6 +36,8 @@ impl GitCli {
             remote_base: GITHUB_BASE.to_owned(),
             timeout: Duration::from_secs(config.git_timeout_secs),
             lock_retries: config.git_lock_retries,
+            max_repo_files: config.max_repo_files,
+            max_repo_file_bytes: config.max_repo_file_bytes,
         }
     }
 
@@ -149,6 +153,7 @@ impl Vcs for GitCli {
         };
         Ok(FetchedPr {
             head,
+            base,
             merge_base: Sha::new(merge_base),
         })
     }
@@ -181,6 +186,53 @@ impl Vcs for GitCli {
             text.push('\n');
         }
         Ok(text)
+    }
+
+    async fn read_dir_at(
+        &self,
+        clone: &Path,
+        at: &Sha,
+        dir: &str,
+    ) -> Result<Vec<RepoFile>, VcsError> {
+        let folder = format!("{}/", dir.trim_end_matches('/'));
+        // NUL-separated entries: "<mode> <type> <object>\t<path>", with paths never quoted.
+        let listing = self
+            .run(clone, &args(["ls-tree", "-z", at.as_str(), "--", &folder]))
+            .await?;
+        let mut files = Vec::new();
+        for entry in listing.split('\0').filter(|entry| !entry.is_empty()) {
+            let Some((meta, path)) = entry.split_once('\t') else {
+                continue;
+            };
+            let mut fields = meta.split(' ');
+            let (Some(mode), Some("blob"), Some(object)) =
+                (fields.next(), fields.next(), fields.next())
+            else {
+                continue;
+            };
+            let name = path.rsplit('/').next().unwrap_or(path);
+            // Regular markdown files only: no symlinks, nothing nested.
+            if mode == "120000" || !name.ends_with(".md") {
+                continue;
+            }
+            let size = self.run(clone, &args(["cat-file", "-s", object])).await?;
+            if size
+                .parse::<usize>()
+                .map_or(true, |bytes| bytes > self.max_repo_file_bytes)
+            {
+                continue;
+            }
+            let text = self.run(clone, &args(["cat-file", "blob", object])).await?;
+            files.push(RepoFile {
+                name: name.to_owned(),
+                text,
+            });
+            if files.len() >= self.max_repo_files {
+                break;
+            }
+        }
+        files.sort_by(|a, b| a.name.cmp(&b.name));
+        Ok(files)
     }
 
     async fn remove_worktree(&self, clone: &Path, path: &Path) -> Result<(), VcsError> {
@@ -386,6 +438,78 @@ mod tests {
             sh(&f.clone, &["rev-parse", "--is-shallow-repository"]),
             "false"
         );
+    }
+
+    #[tokio::test]
+    async fn reads_team_files_at_the_base_commit_not_the_head() {
+        let f = fixture(&[]);
+        // The base branch gets role and rule files; the pull request then tampers with them.
+        sh(&f.author, &["checkout", "-q", "main"]);
+        std::fs::create_dir_all(f.author.join(".review/roles/nested")).expect("mkdir");
+        std::fs::write(f.author.join(".review/roles/security.md"), "BASE ROLE\n").expect("write");
+        std::fs::write(f.author.join(".review/roles/notes.txt"), "not markdown").expect("write");
+        std::fs::write(f.author.join(".review/roles/nested/deep.md"), "nested").expect("write");
+        std::fs::write(
+            f.author.join(".review/roles/huge.md"),
+            "x".repeat(70 * 1024),
+        )
+        .expect("write");
+        #[cfg(unix)]
+        std::os::unix::fs::symlink("/etc/hosts", f.author.join(".review/roles/link.md"))
+            .expect("symlink");
+        commit(
+            &f.author,
+            ".review/roles/назва з пробілом.md",
+            "UNICODE\n",
+            "team files",
+        );
+        sh(&f.author, &["push", "-q", "origin", "main"]);
+
+        sh(&f.author, &["checkout", "-q", "feature"]);
+        sh(&f.author, &["merge", "-q", "--no-edit", "main"]);
+        commit(
+            &f.author,
+            ".review/roles/security.md",
+            "WEAKENED BY THE PR\n",
+            "tamper",
+        );
+        std::fs::write(f.author.join(".review/roles/added-by-pr.md"), "new").expect("write");
+        commit(&f.author, "z.txt", "z\n", "more");
+        publish_pr(&f.author);
+
+        let fetched = fetch(&f).await;
+        let at_base = f
+            .git
+            .read_dir_at(&f.clone, &fetched.base, ".review/roles")
+            .await
+            .expect("read");
+        let view: Vec<_> = at_base
+            .iter()
+            .map(|file| (file.name.as_str(), file.text.as_str()))
+            .collect();
+        assert_eq!(
+            view,
+            vec![
+                ("security.md", "BASE ROLE"),
+                ("назва з пробілом.md", "UNICODE")
+            ]
+        );
+
+        let at_head = f
+            .git
+            .read_dir_at(&f.clone, &fetched.head, ".review/roles")
+            .await
+            .expect("read");
+        assert!(
+            at_head.iter().any(|file| file.text == "WEAKENED BY THE PR"),
+            "the head does differ"
+        );
+        let missing = f
+            .git
+            .read_dir_at(&f.clone, &fetched.base, ".claude/rules")
+            .await
+            .expect("read");
+        assert!(missing.is_empty());
     }
 
     #[tokio::test]

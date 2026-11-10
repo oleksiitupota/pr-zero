@@ -1,7 +1,27 @@
 //! Review roles: a markdown prompt with a small frontmatter header.
 
+use super::config::Config;
+use super::glob;
+use super::review::Mode;
+use super::smart_diff::FileClass;
+
+pub const GENERAL: &str = "general";
+pub const SECURITY: &str = "security";
+pub const RULES_COMPLIANCE: &str = "rules-compliance";
+
+/// Where a role comes from; a later layer overrides an earlier one with the same id.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum RoleLayer {
+    BuiltIn,
+    /// The repository's own roles, read from the base branch.
+    Repo,
+    Personal,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Role {
+    pub layer: RoleLayer,
     pub id: String,
     pub title: String,
     pub description: String,
@@ -19,7 +39,7 @@ pub enum RoleParseError {
     BadId,
 }
 
-pub fn parse(text: &str) -> Result<Role, RoleParseError> {
+pub fn parse(layer: RoleLayer, text: &str) -> Result<Role, RoleParseError> {
     let rest = text
         .strip_prefix("---")
         .ok_or(RoleParseError::MissingFrontmatter)?;
@@ -27,6 +47,7 @@ pub fn parse(text: &str) -> Result<Role, RoleParseError> {
         .split_once("\n---")
         .ok_or(RoleParseError::MissingFrontmatter)?;
     let mut role = Role {
+        layer,
         id: String::new(),
         title: String::new(),
         description: String::new(),
@@ -58,6 +79,14 @@ pub fn parse(text: &str) -> Result<Role, RoleParseError> {
     Ok(role)
 }
 
+/// A role file as found, before parsing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RoleSource {
+    pub layer: RoleLayer,
+    pub name: String,
+    pub text: String,
+}
+
 /// A role file that could not be used; the review goes on without it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RoleWarning {
@@ -65,24 +94,87 @@ pub struct RoleWarning {
     pub error: RoleParseError,
 }
 
-/// Later sources override earlier ones with the same id; the result is ordered by id.
-pub fn resolve<'a>(
-    sources: impl IntoIterator<Item = (&'a str, &'a str)>,
-) -> (Vec<Role>, Vec<RoleWarning>) {
+/// Higher layers override lower ones with the same id; the result is ordered by id.
+pub fn resolve(sources: &[RoleSource]) -> (Vec<Role>, Vec<RoleWarning>) {
+    let mut ordered: Vec<&RoleSource> = sources.iter().collect();
+    ordered.sort_by_key(|source| source.layer);
     let mut roles = std::collections::BTreeMap::new();
     let mut warnings = Vec::new();
-    for (name, text) in sources {
-        match parse(text) {
+    for source in ordered {
+        match parse(source.layer, &source.text) {
             Ok(role) => {
                 roles.insert(role.id.clone(), role);
             }
             Err(error) => warnings.push(RoleWarning {
-                name: name.to_owned(),
+                name: source.name.clone(),
                 error,
             }),
         }
     }
     (roles.into_values().collect(), warnings)
+}
+
+/// A changed file as role preselection sees it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ChangedPath<'a> {
+    pub path: &'a str,
+    pub class: FileClass,
+}
+
+/// How many reviewable changed files (not boilerplate) match the role's path globs.
+pub fn match_count(role: &Role, files: &[ChangedPath<'_>]) -> u32 {
+    let hits = files
+        .iter()
+        .filter(|file| file.class != FileClass::Boilerplate)
+        .filter(|file| {
+            role.paths
+                .iter()
+                .any(|pattern| glob::matches(pattern, file.path))
+        })
+        .count();
+    u32::try_from(hits).unwrap_or(u32::MAX)
+}
+
+/// The roles ticked by default for a mode; the human can always change them.
+pub fn autoselect(
+    roles: &[Role],
+    files: &[ChangedPath<'_>],
+    mode: Mode,
+    rules_present: bool,
+    config: &Config,
+) -> Vec<String> {
+    let has = |id: &str| roles.iter().any(|role| role.id == id);
+    let mut selected = Vec::new();
+    if has(GENERAL) {
+        selected.push(GENERAL.to_owned());
+    }
+    if mode == Mode::Quick {
+        return selected;
+    }
+    let mut relevant: Vec<(u32, &str)> = roles
+        .iter()
+        .filter(|role| role.id != GENERAL && role.id != RULES_COMPLIANCE)
+        .map(|role| (match_count(role, files), role.id.as_str()))
+        .filter(|(count, _)| *count > 0)
+        .collect();
+    // Most matches first; the id keeps the order stable between equal counts.
+    relevant.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(b.1)));
+    let limit = if mode == Mode::Deep {
+        relevant.len()
+    } else {
+        config.standard_extra_roles
+    };
+    selected.extend(
+        relevant
+            .into_iter()
+            .take(limit)
+            .map(|(_, id)| id.to_owned()),
+    );
+    // Team rules do not compete with other roles for a place.
+    if rules_present && has(RULES_COMPLIANCE) {
+        selected.push(RULES_COMPLIANCE.to_owned());
+    }
+    selected
 }
 
 /// The id becomes a file name in the run folder.
@@ -110,10 +202,14 @@ fn unquote(raw: &str) -> String {
 mod tests {
     use super::*;
 
+    fn built_in(text: &str) -> Result<Role, RoleParseError> {
+        parse(RoleLayer::BuiltIn, text)
+    }
+
     #[test]
     fn parses_header_and_body() {
         let text = "---\nid: security\ntitle: Security\ndescription: \"OWASP, authz: secrets\"\npaths:            # for autoselect\n  - \"**/*auth*/**\"\n  - '**/.env*'\n---\n\n# Role\nLook for injection.\n";
-        let role = parse(text).expect("role");
+        let role = built_in(text).expect("role");
         assert_eq!(role.id, "security");
         assert_eq!(role.title, "Security");
         assert_eq!(role.description, "OWASP, authz: secrets");
@@ -123,7 +219,7 @@ mod tests {
 
     #[test]
     fn title_defaults_to_id() {
-        let role = parse("---\nid: api-contract\n---\nbody").expect("role");
+        let role = built_in("---\nid: api-contract\n---\nbody").expect("role");
         assert_eq!(
             (role.title.as_str(), role.body.as_str()),
             ("api-contract", "body")
@@ -140,45 +236,170 @@ mod tests {
             ("---\nid: Has Space\n---\nbody", RoleParseError::BadId),
         ];
         for (text, error) in cases {
-            assert_eq!(parse(text), Err(error), "{text}");
+            assert_eq!(built_in(text), Err(error), "{text}");
+        }
+    }
+
+    fn source(layer: RoleLayer, name: &str, text: &str) -> RoleSource {
+        RoleSource {
+            layer,
+            name: name.into(),
+            text: text.into(),
         }
     }
 
     #[test]
-    fn higher_layers_override_and_bad_files_are_skipped() {
+    fn higher_layers_override_whatever_the_order_and_bad_files_are_skipped() {
         let sources = [
-            (
+            source(
+                RoleLayer::Personal,
+                "personal/general.md",
+                "---\nid: general\ntitle: Mine\n---\nmine",
+            ),
+            source(
+                RoleLayer::BuiltIn,
                 "built-in/general.md",
                 "---\nid: general\ntitle: Built-in\n---\nbase",
             ),
-            ("built-in/security.md", "---\nid: security\n---\nsec"),
-            ("personal/broken.md", "no header"),
-            (
-                "personal/general.md",
-                "---\nid: general\ntitle: Mine\n---\noverride",
+            source(
+                RoleLayer::Repo,
+                "repo/general.md",
+                "---\nid: general\ntitle: Team\n---\nteam",
             ),
+            source(
+                RoleLayer::Repo,
+                "repo/security.md",
+                "---\nid: security\ntitle: Team security\n---\nteam sec",
+            ),
+            source(
+                RoleLayer::BuiltIn,
+                "built-in/security.md",
+                "---\nid: security\n---\nsec",
+            ),
+            source(RoleLayer::Personal, "personal/broken.md", "no header"),
         ];
-        let (roles, warnings) = resolve(sources);
+        let (roles, warnings) = resolve(&sources);
         let view: Vec<_> = roles
             .iter()
-            .map(|r| (r.id.as_str(), r.title.as_str(), r.body.as_str()))
+            .map(|r| (r.id.as_str(), r.title.as_str(), r.layer))
             .collect();
         assert_eq!(
             view,
             vec![
-                ("general", "Mine", "override"),
-                ("security", "security", "sec")
+                ("general", "Mine", RoleLayer::Personal),
+                ("security", "Team security", RoleLayer::Repo)
             ]
         );
         assert_eq!(warnings.len(), 1);
         assert_eq!(warnings[0].name, "personal/broken.md");
     }
 
+    const BUILT_IN: [&str; 5] = [
+        include_str!("../../../assets/roles/general.md"),
+        include_str!("../../../assets/roles/security.md"),
+        include_str!("../../../assets/roles/performance.md"),
+        include_str!("../../../assets/roles/api-contract.md"),
+        include_str!("../../../assets/roles/rules-compliance.md"),
+    ];
+
+    fn built_in_roles() -> Vec<Role> {
+        BUILT_IN
+            .iter()
+            .map(|text| built_in(text).expect("built-in role parses"))
+            .collect()
+    }
+
     #[test]
-    fn built_in_general_role_parses() {
-        let role = parse(include_str!("../../../assets/roles/general.md")).expect("built-in role");
-        assert_eq!(role.id, "general");
-        assert!(role.paths.is_empty());
-        assert!(role.body.starts_with("# Role"));
+    fn built_in_roles_parse() {
+        let roles = built_in_roles();
+        let ids: Vec<_> = roles.iter().map(|role| role.id.as_str()).collect();
+        assert_eq!(
+            ids,
+            vec![
+                "general",
+                "security",
+                "performance",
+                "api-contract",
+                "rules-compliance"
+            ]
+        );
+        assert!(roles
+            .iter()
+            .all(|role| role.body.starts_with("# Role") && !role.description.is_empty()));
+        assert!(roles[0].paths.is_empty() && roles[4].paths.is_empty());
+    }
+
+    fn changed<'a>(paths: &[&'a str]) -> Vec<ChangedPath<'a>> {
+        paths
+            .iter()
+            .map(|path| ChangedPath {
+                path,
+                class: crate::domain::smart_diff::classify(path),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn counts_matches_on_reviewable_files_only() {
+        let roles = built_in_roles();
+        let files = changed(&[
+            "src/auth/login.ts",
+            "src/auth/session.ts",
+            "dist/auth/bundle.js",
+            "src/users/list.ts",
+        ]);
+        assert_eq!(
+            match_count(&roles[1], &files),
+            2,
+            "generated files do not count"
+        );
+        assert_eq!(match_count(&roles[0], &files), 0, "no path globs");
+    }
+
+    #[test]
+    fn preselects_roles_by_mode() {
+        let roles = built_in_roles();
+        let config = Config::default();
+        // security: 2 files, api-contract: 3, performance: 1
+        let files = changed(&[
+            "src/auth/login.ts",
+            "src/auth/token.ts",
+            "src/api/users.ts",
+            "src/routes/users.ts",
+            "src/users/user.dto.ts",
+            "src/db/users.ts",
+            "README.md",
+        ]);
+        let pick = |mode, rules| autoselect(&roles, &files, mode, rules, &config);
+        assert_eq!(pick(Mode::Quick, true), vec!["general"]);
+        assert_eq!(
+            pick(Mode::Standard, false),
+            vec!["general", "api-contract", "security"]
+        );
+        assert_eq!(
+            pick(Mode::Standard, true),
+            vec!["general", "api-contract", "security", "rules-compliance"],
+            "rules do not take a slot"
+        );
+        assert_eq!(
+            pick(Mode::Deep, true),
+            vec![
+                "general",
+                "api-contract",
+                "security",
+                "performance",
+                "rules-compliance"
+            ]
+        );
+
+        let plain = changed(&["README.md", "src/users/list.ts"]);
+        assert_eq!(
+            autoselect(&roles, &plain, Mode::Deep, false, &config),
+            vec!["general"]
+        );
+        assert_eq!(
+            autoselect(&roles, &plain, Mode::Standard, true, &config),
+            vec!["general", "rules-compliance"]
+        );
     }
 }

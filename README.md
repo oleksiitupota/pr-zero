@@ -5,7 +5,8 @@ Claude Code terminal session to review them. Scope, architecture and decisions: 
 
 Status: v1 in progress. Done: step 0, step 1 (app skeleton), and the review-by-URL slice end to end: paste a PR
 link → fetch → run folder → agent in a terminal → validated findings → accept/dismiss/edit → publish to GitHub.
-Not yet: the inbox, modes, more roles, onboarding, cleanup. See `SPEC.md §16`.
+Five built-in roles, Quick / Standard / Deep modes with a suggestion, team roles and rules from the base branch.
+Not yet: the inbox, re-review, onboarding, cleanup. See `SPEC.md §16`.
 
 ## Prerequisites
 
@@ -40,6 +41,12 @@ Not yet: the inbox, modes, more roles, onboarding, cleanup. See `SPEC.md §16`.
 - PR checkouts are git worktrees of your clone: they show up in `git worktree list`. PR Zero fetches into its own
   refs (`refs/pr-zero/...`) and never touches your branches or working tree.
 - Settings and the list of runs: the app config folder (`~/Library/Application Support/dev.przero.app/` on macOS).
+
+## Roles and rules
+
+- Built-in roles: `assets/roles/*.md`. Your own: `<app config folder>/roles/*.md` (same id overrides a built-in).
+- A repository's own roles: `.review/roles/*.md`; its rules: `.claude/rules/*.md` and `.review/rules/*.md`.
+  Both are read from the **base branch**, so a pull request cannot weaken its own review.
 
 ## macOS folder access
 

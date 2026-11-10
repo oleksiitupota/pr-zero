@@ -14,6 +14,13 @@ pub const SCHEMA_FILE: &str = "review.schema.json";
 pub const REVIEW_FILE: &str = "review.json";
 pub const DONE_FILE: &str = "DONE";
 
+/// A team rule file from the base branch; the path is relative to the rules folder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RuleFile {
+    pub path: String,
+    pub text: String,
+}
+
 /// A file to create in the run folder; the path is relative and uses forward slashes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunFile {
@@ -25,6 +32,7 @@ pub struct RunFile {
 pub struct RunFolderInput<'a> {
     pub prompt: PromptInput<'a>,
     pub roles: &'a [Role],
+    pub rules: &'a [RuleFile],
     pub diff: &'a ParsedDiff,
     pub settings_template: &'a str,
 }
@@ -48,6 +56,9 @@ pub fn plan(input: &RunFolderInput<'_>, config: &Config) -> Result<Vec<RunFile>,
     ];
     for role in input.roles {
         files.push(file(&format!("roles/{}.md", role.id), role.body.clone()));
+    }
+    for rule in input.rules {
+        files.push(file(&format!("rules/{}", rule.path), rule.text.clone()));
     }
     files.extend(diff_files(input.diff));
     Ok(files)
@@ -141,12 +152,17 @@ mod tests {
 
     fn planned() -> Vec<RunFile> {
         let (pr, head_sha, run_id) = (sample_pr(), Sha::new("a7a304b0c1"), RunId::new("ab12cd34"));
-        let role = roles::parse(include_str!("../../../assets/roles/general.md")).expect("role");
+        let role = roles::parse(
+            roles::RoleLayer::BuiltIn,
+            include_str!("../../../assets/roles/general.md"),
+        )
+        .expect("role");
         let role_ids = vec![role.id.clone()];
         let diff = parse(PATCH);
         let input = RunFolderInput {
             prompt: sample_input(&pr, &head_sha, &run_id, &role_ids),
             roles: std::slice::from_ref(&role),
+            rules: &[],
             diff: &diff,
             settings_template: TEMPLATE,
         };
