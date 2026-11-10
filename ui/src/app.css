@@ -3,7 +3,15 @@
   --bg: #ffffff;
   --fg: #1c2030;
   --muted: #6b7280;
-  --border: #e5e7eb;
+  --border: #e2e5ea;
+  --accent: #2563eb;
+  --ok: #15803d;
+  --warn: #b45309;
+  --danger: #b91c1c;
+  --code-bg: #f3f4f6;
+  --added-bg: #e6f6ea;
+  --removed-bg: #fdeaea;
+  --mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
   font-size: 14px;
 }
@@ -14,6 +22,13 @@
     --fg: #e6e8ee;
     --muted: #9aa1b0;
     --border: #2b3140;
+    --accent: #7aa7ff;
+    --ok: #5fd08a;
+    --warn: #f0b860;
+    --danger: #ff8080;
+    --code-bg: #232836;
+    --added-bg: #17341f;
+    --removed-bg: #3d1c1f;
   }
 }
 
@@ -27,4 +42,35 @@ body,
 body {
   background: var(--bg);
   color: var(--fg);
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 10px;
+  background: var(--bg);
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--bg);
+  font-weight: 600;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }

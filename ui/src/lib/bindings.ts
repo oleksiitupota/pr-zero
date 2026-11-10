@@ -167,6 +167,8 @@ export type ReviewView = ReviewView_Serialize | ReviewView_Deserialize;
 
 export type ReviewView_Deserialize = {
 	run: Run_Deserialize,
+	/**  The run can still be marked as failed. */
+	active: boolean,
 	summary: string,
 	findings: FindingView_Deserialize[],
 	rejected: RejectedFinding_Deserialize[],
@@ -174,10 +176,14 @@ export type ReviewView_Deserialize = {
 	invalid: InvalidReason[],
 	/**  The agent has signalled completion. */
 	finished: boolean,
+	/**  What to paste into the agent's terminal when the output is unusable. */
+	repairMessage?: string | null,
 };
 
 export type ReviewView_Serialize = {
 	run: Run_Serialize,
+	/**  The run can still be marked as failed. */
+	active: boolean,
 	summary: string,
 	findings: FindingView_Serialize[],
 	rejected: RejectedFinding_Serialize[],
@@ -185,6 +191,8 @@ export type ReviewView_Serialize = {
 	invalid: InvalidReason[],
 	/**  The agent has signalled completion. */
 	finished: boolean,
+	/**  What to paste into the agent's terminal when the output is unusable. */
+	repairMessage: string | null,
 };
 
 export type RoleInfo = {

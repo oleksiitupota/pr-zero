@@ -166,6 +166,16 @@ pub struct InvalidReview {
     pub reasons: Vec<InvalidReason>,
 }
 
+/// Text the user pastes into the agent's terminal; the app itself never types there.
+pub fn repair_message(reasons: &[InvalidReason]) -> String {
+    let errors = reasons
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join("; ");
+    format!("review.json is invalid: {errors}. Fix it, then rewrite DONE.")
+}
+
 /// What the output must say about the run it belongs to.
 #[derive(Debug, Clone, Copy)]
 pub struct Expected<'a> {
@@ -509,6 +519,18 @@ mod tests {
         for (raw, reasons) in cases {
             assert_eq!(check(raw), Err(InvalidReview { reasons }), "{raw}");
         }
+    }
+
+    #[test]
+    fn repair_message_lists_the_problems() {
+        assert_eq!(
+            repair_message(&[
+                InvalidReason::RunIdMismatch,
+                InvalidReason::FindingsNotArray
+            ]),
+            "review.json is invalid: `runId` does not match this run; `findings` is not an array. \
+             Fix it, then rewrite DONE."
+        );
     }
 
     #[test]

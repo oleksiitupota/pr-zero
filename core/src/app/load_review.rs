@@ -9,7 +9,7 @@ use super::{settings, Deps};
 use crate::domain::diff_parser::{self, ParsedDiff};
 use crate::domain::ingest::{self, ProcessedReview};
 use crate::domain::pr::RunId;
-use crate::domain::review::{Expected, Finding, InvalidReason, RejectedFinding};
+use crate::domain::review::{self, Expected, Finding, InvalidReason, RejectedFinding};
 use crate::domain::run::Run;
 use crate::domain::snippet::{self, SnippetLine};
 
@@ -24,6 +24,8 @@ pub struct FindingView {
 #[serde(rename_all = "camelCase")]
 pub struct ReviewView {
     pub run: Run,
+    /// The run can still be marked as failed.
+    pub active: bool,
     pub summary: String,
     pub findings: Vec<FindingView>,
     pub rejected: Vec<RejectedFinding>,
@@ -31,6 +33,8 @@ pub struct ReviewView {
     pub invalid: Vec<InvalidReason>,
     /// The agent has signalled completion.
     pub finished: bool,
+    /// What to paste into the agent's terminal when the output is unusable.
+    pub repair_message: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -44,12 +48,14 @@ pub enum LoadReviewError {
 pub async fn load_review(deps: &Deps, run_id: &RunId) -> Result<ReviewView, LoadReviewError> {
     let run = runs::get(deps, run_id)?;
     let mut view = ReviewView {
+        active: run.status.is_active(),
         run: run.clone(),
         summary: String::new(),
         findings: Vec::new(),
         rejected: Vec::new(),
         invalid: Vec::new(),
         finished: false,
+        repair_message: None,
     };
     let Some(merge_base) = &run.merge_base else {
         return Ok(view);
@@ -63,8 +69,7 @@ pub async fn load_review(deps: &Deps, run_id: &RunId) -> Result<ReviewView, Load
         return Ok(view);
     }
     let Some(raw) = output.review else {
-        view.invalid = vec![InvalidReason::NotJson];
-        return Ok(view);
+        return Ok(unusable(view, vec![InvalidReason::NotJson]));
     };
 
     let settings = settings::load(deps)?;
@@ -94,9 +99,15 @@ pub async fn load_review(deps: &Deps, run_id: &RunId) -> Result<ReviewView, Load
                 .map(|finding| with_snippet(finding, &diff, deps.config.snippet_context_lines))
                 .collect();
         }
-        Err(invalid) => view.invalid = invalid.reasons,
+        Err(invalid) => return Ok(unusable(view, invalid.reasons)),
     }
     Ok(view)
+}
+
+fn unusable(mut view: ReviewView, reasons: Vec<InvalidReason>) -> ReviewView {
+    view.repair_message = Some(review::repair_message(&reasons));
+    view.invalid = reasons;
+    view
 }
 
 fn with_snippet(finding: Finding, diff: &ParsedDiff, context: u32) -> FindingView {
@@ -132,7 +143,7 @@ mod tests {
         let h = harness();
         let run = running(&h);
         let view = block_on(load_review(&h.deps, &run)).expect("view");
-        assert!(!view.finished);
+        assert!(!view.finished && view.active);
         assert!(view.findings.is_empty() && view.invalid.is_empty());
     }
 
@@ -168,6 +179,10 @@ mod tests {
         let view = block_on(load_review(&h.deps, &run)).expect("view");
         assert_eq!(view.invalid, vec![InvalidReason::RunIdMismatch]);
         assert!(view.findings.is_empty());
+        assert!(view
+            .repair_message
+            .as_deref()
+            .is_some_and(|text| text.contains("`runId` does not match")));
 
         h.run_files.agent_writes(&run, None, true);
         let view = block_on(load_review(&h.deps, &run)).expect("view");

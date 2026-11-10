@@ -1,0 +1,233 @@
+<script lang="ts">
+  import { commands } from '../../lib/bindings';
+  import { formatElapsed, formatTime, shortSha } from '../../lib/format';
+  import { t } from '../../lib/i18n';
+  import { invalidKey, rejectKey, statusKey } from '../../lib/i18n/labels';
+  import { runs } from '../../lib/stores/runs.svelte';
+  import type { AppError, ReviewView, RunId } from '../../lib/types';
+  import ErrorNotice from '../../shared/components/ErrorNotice.svelte';
+  import SafeMarkdown from '../../shared/components/SafeMarkdown.svelte';
+  import FindingCard from '../compose-review/FindingCard.svelte';
+
+  type Props = { runId: RunId; onback: () => void };
+  const { runId, onback }: Props = $props();
+
+  const CLOCK_TICK_MS = 30_000;
+
+  let view = $state<ReviewView | null>(null);
+  let error = $state<AppError | null>(null);
+  let copied = $state(false);
+  let now = $state(Date.now());
+
+  async function load() {
+    const result = await commands.loadReview(runId);
+    if (result.status === 'ok') {
+      view = result.data;
+      error = null;
+    } else {
+      error = result.error;
+    }
+  }
+
+  // Reload when the run changes in the background.
+  $effect(() => {
+    void runs.revision;
+    void load();
+  });
+
+  $effect(() => {
+    const timer = setInterval(() => (now = Date.now()), CLOCK_TICK_MS);
+    return () => clearInterval(timer);
+  });
+
+  async function markFailed() {
+    const result = await commands.abandonRun(runId);
+    if (result.status === 'error') {
+      error = result.error;
+    }
+    await Promise.all([load(), runs.refresh()]);
+  }
+
+  async function copyRepairMessage(message: string) {
+    await navigator.clipboard.writeText(message);
+    copied = true;
+  }
+</script>
+
+<section>
+  <button type="button" class="back" onclick={onback}>← {t('back')}</button>
+
+  {#if view}
+    {@const run = view.run}
+    <header>
+      <h2>{run.title}</h2>
+      <p class="meta">
+        {run.pr.owner}/{run.pr.repo} #{run.pr.number} · {t('reviewedCommit')}
+        <code>{shortSha(run.headSha)}</code> · {t('startedAt')}
+        {formatTime(run.startedAt)}
+      </p>
+      <p class="status {run.status}">
+        {t(statusKey[run.status])}
+        {#if run.status === 'running'}· {t('elapsed')} {formatElapsed(run.startedAt, now)}{/if}
+      </p>
+      {#if view.active}
+        <button type="button" onclick={markFailed}>{t('markFailed')}</button>
+      {/if}
+    </header>
+
+    {#if run.status === 'running' && !view.finished}
+      <p class="hint">{t('runningHint')}</p>
+    {/if}
+
+    {#if run.error}
+      <div class="block">
+        <p class="label">{t('abandonedReason')}</p>
+        <pre>{run.error}</pre>
+      </div>
+    {/if}
+
+    {#if view.invalid.length > 0}
+      <div class="block invalid-block" role="alert">
+        <h3>{t('invalidTitle')}</h3>
+        <ul>
+          {#each view.invalid as reason (reason)}<li>{t(invalidKey[reason])}</li>{/each}
+        </ul>
+        {#if view.repairMessage}
+          {@const message = view.repairMessage}
+          <button type="button" onclick={() => copyRepairMessage(message)}>
+            {copied ? t('copied') : t('copyRepairMessage')}
+          </button>
+          <p class="hint">{t('repairHint')}</p>
+        {/if}
+      </div>
+    {:else if view.finished}
+      <div class="block">
+        <h3>{t('summaryTitle')}</h3>
+        <SafeMarkdown source={view.summary} />
+      </div>
+
+      <h3>{t('findingsTitle')} ({view.findings.length})</h3>
+      {#if view.findings.length === 0}
+        <p class="hint">{t('noFindings')}</p>
+      {/if}
+      {#each view.findings as item (item.finding.id)}
+        <FindingCard {item} />
+      {/each}
+
+      {#if view.rejected.length > 0}
+        <details>
+          <summary>{t('rejectedTitle')} ({view.rejected.length})</summary>
+          <p class="hint">{t('rejectedHint')}</p>
+          <ul>
+            {#each view.rejected as rejected, index (index)}
+              <li>
+                <span class="location">{rejected.file ?? ''}</span>
+                {rejected.title ?? t('untitled')} —
+                {t(rejectKey[rejected.reason.kind])}{rejected.reason.kind === 'invalidField'
+                  ? `: ${rejected.reason.field}`
+                  : ''}
+              </li>
+            {/each}
+          </ul>
+        </details>
+      {/if}
+    {/if}
+  {/if}
+
+  {#if error}
+    <ErrorNotice {error} />
+  {/if}
+</section>
+
+<style>
+  section {
+    display: grid;
+    gap: 12px;
+  }
+
+  .back {
+    justify-self: start;
+  }
+
+  header {
+    display: grid;
+    gap: 4px;
+    justify-items: start;
+  }
+
+  h2,
+  h3 {
+    margin: 0;
+  }
+
+  h2 {
+    font-size: 16px;
+  }
+
+  h3 {
+    font-size: 14px;
+  }
+
+  .meta,
+  .hint,
+  .label {
+    margin: 0;
+    color: var(--muted);
+    font-size: 12px;
+  }
+
+  .status {
+    margin: 0;
+    font-weight: 600;
+  }
+
+  .ready {
+    color: var(--ok);
+  }
+
+  .invalid,
+  .abandoned {
+    color: var(--danger);
+  }
+
+  .running,
+  .preparing {
+    color: var(--accent);
+  }
+
+  .block {
+    display: grid;
+    gap: 6px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px;
+    justify-items: start;
+  }
+
+  .invalid-block {
+    border-color: var(--danger);
+  }
+
+  pre {
+    margin: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font-family: var(--mono);
+    font-size: 12px;
+  }
+
+  ul {
+    margin: 0;
+    padding-left: 20px;
+  }
+
+  code,
+  .location {
+    font-family: var(--mono);
+    font-size: 12px;
+  }
+
+  details {
+    color: var(--muted);
+  }
+</style>

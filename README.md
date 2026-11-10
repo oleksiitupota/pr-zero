@@ -3,7 +3,9 @@
 Tray app (macOS + Windows) that lists pull requests needing your attention and opens an interactive
 Claude Code terminal session to review them. Scope, architecture and decisions: [`SPEC.md`](SPEC.md).
 
-Status: v1 in progress — step 1 (app skeleton) done; see `SPEC.md §16`.
+Status: v1 in progress. Done: step 0, step 1 (app skeleton), and the review-by-URL slice up to showing the
+findings (paste a PR link → fetch → run folder → agent in a terminal → validated findings on screen).
+Not yet: accepting/dismissing findings and publishing to GitHub, the inbox, modes, more roles. See `SPEC.md §16`.
 
 ## Prerequisites
 
@@ -18,6 +20,7 @@ Status: v1 in progress — step 1 (app skeleton) done; see `SPEC.md §16`.
 | `pnpm tauri dev` | run the app with hot reload |
 | `pnpm tauri build` | release build and bundle |
 | `pnpm check` | `svelte-check` (TypeScript + Svelte) |
+| `pnpm test` | UI unit tests (Vitest) |
 | `cargo test --workspace` | Rust tests; also regenerates `ui/src/lib/bindings.ts` |
 | `cargo clippy --workspace --all-targets -- -D warnings` | lints |
 | `cargo fmt --all` | format |
@@ -30,6 +33,13 @@ Status: v1 in progress — step 1 (app skeleton) done; see `SPEC.md §16`.
   keeps running until **Quit** (Cmd+Q or the tray menu). Clicking the Dock icon opens the window again.
 - Starting the app a second time focuses the running one.
 - `--background` starts without opening the window (used for launch at login).
+
+## Where things live on disk
+
+- `~/.pr-zero/` — the agent's empty session folder (`workspace/`), run folders (`runs/<id>/`) and PR checkouts (`wt/<id>/`).
+- PR checkouts are git worktrees of your clone: they show up in `git worktree list`. PR Zero fetches into its own
+  refs (`refs/pr-zero/...`) and never touches your branches or working tree.
+- Settings and the list of runs: the app config folder (`~/Library/Application Support/dev.przero.app/` on macOS).
 
 ## Layout
 

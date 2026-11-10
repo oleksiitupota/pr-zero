@@ -1,27 +1,43 @@
 <script lang="ts">
-  import InboxView from './features/inbox/InboxView.svelte';
+  import RunList from './features/run/RunList.svelte';
+  import RunView from './features/run/RunView.svelte';
+  import ReviewByUrl from './features/start-review/ReviewByUrl.svelte';
   import { commands, type AppInfo } from './lib/bindings';
   import { t } from './lib/i18n';
+  import { runs } from './lib/stores/runs.svelte';
+  import type { RunId } from './lib/types';
+  import ErrorNotice from './shared/components/ErrorNotice.svelte';
 
   let info = $state<AppInfo | null>(null);
-  let failed = $state(false);
+  let openRunId = $state<RunId | null>(null);
 
   $effect(() => {
-    commands
-      .appInfo()
-      .then((value) => (info = value))
-      .catch(() => (failed = true));
+    void commands.appInfo().then((value) => (info = value));
+    void runs.refresh();
+    const stop = runs.listen();
+    return () => void stop.then((unlisten) => unlisten());
   });
+
+  function open(runId: RunId) {
+    openRunId = runId;
+    void runs.refresh();
+  }
 </script>
 
 <main>
-  <InboxView />
-  <footer>
-    {#if info}
-      {t('appName')} · {t('versionLabel')} {info.version}
-    {:else if failed}
-      {t('loadError')}
+  <div class="content">
+    {#if openRunId}
+      <RunView runId={openRunId} onback={() => (openRunId = null)} />
+    {:else}
+      <ReviewByUrl onopen={open} />
+      {#if runs.error}
+        <ErrorNotice error={runs.error} />
+      {/if}
+      <RunList runs={runs.items} onopen={open} />
     {/if}
+  </div>
+  <footer>
+    {#if info}{t('appName')} · {t('versionLabel')} {info.version}{/if}
   </footer>
 </main>
 
@@ -30,6 +46,14 @@
     display: grid;
     grid-template-rows: 1fr auto;
     height: 100%;
+  }
+
+  .content {
+    overflow-y: auto;
+    padding: 16px;
+    display: grid;
+    gap: 20px;
+    align-content: start;
   }
 
   footer {
