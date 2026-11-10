@@ -133,6 +133,9 @@ export const en = {
   elapsed: 'Elapsed',
   reviewedCommit: 'Reviewed commit',
   markFailed: 'Mark as failed',
+  restartRun: 'Restart',
+  restarting: 'Restarting…',
+  abandonAndStart: 'Mark it as failed and start a new one',
   runningHint:
     'The agent runs in the terminal window that just opened. This screen updates when it writes its result.',
   abandonedReason: 'Reason',

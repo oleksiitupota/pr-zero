@@ -7,6 +7,7 @@ use pr_zero_core::app::list_runs::{list_runs as list_runs_use_case, RunSummary};
 use pr_zero_core::app::load_review::{load_review as load_review_use_case, ReviewView};
 use pr_zero_core::app::lookup_pr::{lookup_pr as lookup_pr_use_case, PrLookup};
 use pr_zero_core::app::post_review::post_review as post_review_use_case;
+use pr_zero_core::app::restart_run::restart_run as restart_run_use_case;
 use pr_zero_core::app::review_options::{review_options as review_options_use_case, ReviewOptions};
 use pr_zero_core::app::settings;
 use pr_zero_core::app::start_review::{start_review as start_review_use_case, StartReviewInput};
@@ -68,6 +69,14 @@ pub async fn start_review(
         clone_path: request.clone_path,
     };
     Ok(start_review_use_case(&deps, input).await?)
+}
+
+/// Gives the run up and starts the same review again; returns the new run.
+#[tauri::command]
+#[specta::specta]
+pub async fn restart_run(state: State<'_, AppState>, run_id: RunId) -> Result<Run, AppError> {
+    let deps = state.deps().await?;
+    Ok(restart_run_use_case(&deps, &run_id).await?)
 }
 
 #[tauri::command]

@@ -103,6 +103,16 @@
     selectedRoles = options?.presets.find((preset) => preset.mode === next)?.roleIds ?? [];
   }
 
+  // The other way out of "one active run per pull request".
+  async function replace(runId: RunId) {
+    const result = await commands.abandonRun(runId);
+    if (result.status === 'error') {
+      error = result.error;
+      return;
+    }
+    await find();
+  }
+
   async function start() {
     if (!lookup) {
       return;
@@ -157,7 +167,12 @@
       {#if lookup.activeRun}
         {@const activeRun = lookup.activeRun}
         <p class="hint">{t('activeRunNotice')}</p>
-        <button type="button" onclick={() => onopen(activeRun.id)}>{t('openRun')}</button>
+        <div class="choices">
+          <button type="button" onclick={() => onopen(activeRun.id)}>{t('openRun')}</button>
+          <button type="button" onclick={() => replace(activeRun.id)} disabled={busy !== null}>
+            {t('abandonAndStart')}
+          </button>
+        </div>
       {:else if options}
         {@const diff = options.smartDiff}
         <p class="meta">
@@ -299,6 +314,12 @@
     border-radius: 10px;
     padding: 0 6px;
     font-size: 11px;
+  }
+
+  .choices {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
   }
 
   .primary {

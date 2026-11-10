@@ -17,6 +17,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             commands::list_runs,
             commands::load_review,
             commands::abandon_run,
+            commands::restart_run,
             commands::update_compose,
             commands::post_review,
             commands::check_drift,

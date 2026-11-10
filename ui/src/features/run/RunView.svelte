@@ -10,8 +10,13 @@
   import ComposePanel from '../compose-review/ComposePanel.svelte';
   import FindingCard from '../compose-review/FindingCard.svelte';
 
-  type Props = { runId: RunId; onback: () => void; onreview: (url: string) => void };
-  const { runId, onback, onreview }: Props = $props();
+  type Props = {
+    runId: RunId;
+    onback: () => void;
+    onreview: (url: string) => void;
+    onopen: (runId: RunId) => void;
+  };
+  const { runId, onback, onreview, onopen }: Props = $props();
 
   const CLOCK_TICK_MS = 30_000;
 
@@ -19,6 +24,7 @@
   let error = $state<AppError | null>(null);
   let copied = $state(false);
   let posting = $state(false);
+  let restarting = $state(false);
   let now = $state(Date.now());
 
   async function load() {
@@ -61,6 +67,22 @@
       error = result.error;
     }
     await Promise.all([load(), runs.refresh()]);
+  }
+
+  // Same mode and roles again; the terminal opens for the new run.
+  async function restartRun() {
+    restarting = true;
+    const result = await commands.restartRun(runId);
+    restarting = false;
+    void runs.refresh();
+    if (result.status === 'ok') {
+      onopen(result.data.id);
+      return;
+    }
+    error = result.error;
+    if (result.error.kind === 'prepareFailed' && result.error.runId) {
+      onopen(result.error.runId);
+    }
   }
 
   async function change(update: ComposeChange) {
@@ -135,9 +157,16 @@
         {t(statusKey[run.status])}
         {#if run.status === 'running'}· {t('elapsed')} {formatElapsed(run.startedAt, now)}{/if}
       </p>
-      {#if view.active}
-        <button type="button" onclick={markFailed}>{t('markFailed')}</button>
-      {/if}
+      <div class="actions">
+        {#if view.active}
+          <button type="button" onclick={markFailed}>{t('markFailed')}</button>
+        {/if}
+        {#if run.status === 'running' || run.status === 'invalid' || run.status === 'abandoned'}
+          <button type="button" onclick={restartRun} disabled={restarting}>
+            {restarting ? t('restarting') : t('restartRun')}
+          </button>
+        {/if}
+      </div>
     </header>
 
     {#if run.status === 'running' && !view.finished}
@@ -233,6 +262,11 @@
 </section>
 
 <style>
+  .actions {
+    display: flex;
+    gap: 8px;
+  }
+
   section {
     display: grid;
     gap: 12px;

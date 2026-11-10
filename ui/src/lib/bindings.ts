@@ -14,6 +14,8 @@ export const commands = {
 	/**  Checks for output first, so the view is right even if a file event was missed. */
 	loadReview: (runId: RunId) => typedError<ReviewView_Serialize, AppError_Serialize>(__TAURI_INVOKE("load_review", { runId })),
 	abandonRun: (runId: RunId) => typedError<Run_Serialize, AppError_Serialize>(__TAURI_INVOKE("abandon_run", { runId })),
+	/**  Gives the run up and starts the same review again; returns the new run. */
+	restartRun: (runId: RunId) => typedError<Run_Serialize, AppError_Serialize>(__TAURI_INVOKE("restart_run", { runId })),
 	/**  One decision or edit on a ready review; returns the refreshed view. */
 	updateCompose: (runId: RunId, change: ComposeChange_Deserialize) => typedError<ReviewView_Serialize, AppError_Serialize>(__TAURI_INVOKE("update_compose", { runId, change })),
 	/**  Publishes the accepted findings. Only ever called from the user's explicit click. */

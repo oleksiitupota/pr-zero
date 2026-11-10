@@ -65,7 +65,7 @@
     {:else if showSettings}
       <SettingsView onback={() => (showSettings = false)} onsetup={() => (showSetup = true)} />
     {:else if openRunId}
-      <RunView runId={openRunId} onback={() => (openRunId = null)} onreview={review} />
+      <RunView runId={openRunId} onback={() => (openRunId = null)} onreview={review} onopen={open} />
     {:else}
       <InboxView onreview={review} onrun={open} focus={focusPr} />
       <ReviewByUrl onopen={open} request={reviewRequest} />
