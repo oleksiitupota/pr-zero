@@ -687,7 +687,7 @@ pub(crate) mod tests {
         assert!(kept.is_empty());
     }
 
-    fn details(head: &str, commits: &[&str], all_commits: bool) -> PrDetails {
+    pub(crate) fn details(head: &str, commits: &[&str], all_commits: bool) -> PrDetails {
         PrDetails {
             head_sha: Sha::new(head),
             files: vec![

@@ -17,7 +17,9 @@ export const commands = {
 	/**  One decision or edit on a ready review; returns the refreshed view. */
 	updateCompose: (runId: RunId, change: ComposeChange_Deserialize) => typedError<ReviewView_Serialize, AppError_Serialize>(__TAURI_INVOKE("update_compose", { runId, change })),
 	/**  Publishes the accepted findings. Only ever called from the user's explicit click. */
-	postReview: (runId: RunId) => typedError<ReviewView_Serialize, AppError_Serialize>(__TAURI_INVOKE("post_review", { runId })),
+	postReview: (runId: RunId, seen: Drift) => typedError<ReviewView_Serialize, AppError_Serialize>(__TAURI_INVOKE("post_review", { runId, seen })),
+	/**  Asks the host whether the pull request moved since the run; returns the refreshed view. */
+	checkDrift: (runId: RunId) => typedError<ReviewView_Serialize, AppError_Serialize>(__TAURI_INVOKE("check_drift", { runId })),
 	/**  The inbox from the last poll; none until the first poll has finished. */
 	getInbox: () => typedError<Inbox_Serialize | null, AppError_Serialize>(__TAURI_INVOKE("get_inbox")),
 	/**  Polls the host now instead of waiting for the next round. */
@@ -118,6 +120,15 @@ export type ComposeState_Serialize = {
 
 export type Decision = "pending" | "accepted" | "dismissed";
 
+/**  How the pull request moved after the run started. */
+export type Drift = { kind: "current" } | 
+/**  The reviewed commit is still there, with newer ones on top. */
+{ kind: "commitsAdded"; count: number; 
+/**  The reviewed commit is older than the loaded ones: the real number is higher. */
+orMore: boolean } | 
+/**  The reviewed commit is gone: nothing can be attached to its lines any more. */
+{ kind: "rewritten" };
+
 /**  What the setup screen shows: tools, the signed-in account, launch at login. */
 export type EnvironmentReport = EnvironmentReport_Serialize | EnvironmentReport_Deserialize;
 
@@ -151,7 +162,9 @@ export type EnvironmentReport_Serialize = {
 
 export type ErrorKind = "invalidUrl" | "notFound" | "unauthorized" | "ssoRequired" | "hostFailed" | "noClone" | "activeRunExists" | "prepareFailed" | 
 /**  The host refused the review itself. */
-"rejected" | "pendingReviewExists" | "verdictNotAllowed" | "emptySummary" | "invalidInput" | "internal";
+"rejected" | "pendingReviewExists" | 
+/**  The pull request moved between the last look and the click on "post". */
+"prChanged" | "verdictNotAllowed" | "emptySummary" | "invalidInput" | "internal";
 
 /**  A finding that passed validation. */
 export type Finding = Finding_Serialize | Finding_Deserialize;
@@ -490,6 +503,8 @@ export type ReviewView_Deserialize = {
 	repairMessage?: string | null,
 	/**  Re-review: my earlier comments with the agent's judgement on each. */
 	previous: PreviousView_Deserialize[],
+	/**  How the pull request moved since the run, as of the last check with the host. */
+	drift: Drift,
 };
 
 export type ReviewView_Serialize = {
@@ -517,6 +532,8 @@ export type ReviewView_Serialize = {
 	repairMessage: string | null,
 	/**  Re-review: my earlier comments with the agent's judgement on each. */
 	previous: PreviousView_Serialize[],
+	/**  How the pull request moved since the run, as of the last check with the host. */
+	drift: Drift,
 };
 
 /**  Where a role comes from; a later layer overrides an earlier one with the same id. */

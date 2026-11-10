@@ -163,6 +163,17 @@ export const en = {
   posting: 'Posting…',
   postHint: 'Publishes the accepted findings as inline comments, from your account.',
   acceptedCount: 'accepted',
+  driftAddedTitle: 'new commits were pushed after this review',
+  driftAddedOrMore: 'or more',
+  driftAddedHint:
+    'The review is published on the commit the agent read; GitHub marks the comments as outdated where the code moved. Approving is unavailable: it would cover code nobody reviewed.',
+  driftRewrittenTitle: 'The history of this pull request was rewritten after the review',
+  driftRewrittenHint:
+    'The reviewed commit is gone, so comments cannot be attached to lines. The accepted findings can be published as one plain comment.',
+  postOnReviewedCommit: 'Post on the reviewed commit',
+  postAsOneComment: 'Post as one comment',
+  reviewAgain: 'Discard and review again',
+  reviewAgainHint: 'Marks this run as failed; your decisions here are lost.',
   postedAt: 'Published review',
 
   severityCritical: 'Critical',
@@ -196,6 +207,7 @@ export const en = {
   errorRejected: 'GitHub refused the review.',
   errorPendingReviewExists:
     'You have an unsubmitted review draft on this pull request. Submit or delete it on GitHub, then try again.',
+  errorPrChanged: 'The pull request changed a moment ago. Look at the notice above, then publish again.',
   errorVerdictNotAllowed:
     'This verdict is not available: the pull request is yours, or commits were added after the review.',
   errorEmptySummary: 'A comment or a change request needs a summary.',

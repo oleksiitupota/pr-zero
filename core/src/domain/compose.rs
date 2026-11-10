@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use super::diff_parser::ParsedDiff;
 use super::grounding::clamp_lines;
+use super::inbox::{commits_after, CommitsAfter, PrDetails};
 use super::ingest::ProcessedReview;
 use super::pr::Sha;
 use super::rereview::{self, PreviousView};
@@ -84,12 +85,66 @@ impl ComposeState {
     }
 }
 
+/// How the pull request moved after the run started.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase", tag = "kind")]
+pub enum Drift {
+    #[default]
+    Current,
+    /// The reviewed commit is still there, with newer ones on top.
+    #[serde(rename_all = "camelCase")]
+    CommitsAdded {
+        count: u32,
+        /// The reviewed commit is older than the loaded ones: the real number is higher.
+        or_more: bool,
+    },
+    /// The reviewed commit is gone: nothing can be attached to its lines any more.
+    Rewritten,
+}
+
+impl Drift {
+    pub fn is_current(self) -> bool {
+        self == Self::Current
+    }
+
+    /// The same kind of situation; a changed commit count does not make it a different one.
+    pub fn same_situation(self, other: Self) -> bool {
+        std::mem::discriminant(&self) == std::mem::discriminant(&other)
+    }
+}
+
+/// Compares the reviewed commit with the head on the host; details are needed once they differ.
+pub fn drift(reviewed: &Sha, head: &Sha, details: Option<&PrDetails>) -> Drift {
+    if reviewed == head {
+        return Drift::Current;
+    }
+    let unknown = Drift::CommitsAdded {
+        count: 1,
+        or_more: true,
+    };
+    let Some(details) = details.filter(|details| &details.head_sha == head) else {
+        return unknown;
+    };
+    match commits_after(details, Some(reviewed)) {
+        CommitsAfter::Exactly(0) => unknown,
+        CommitsAfter::Exactly(count) => Drift::CommitsAdded {
+            count,
+            or_more: false,
+        },
+        CommitsAfter::AtLeast(count) => Drift::CommitsAdded {
+            count,
+            or_more: true,
+        },
+        CommitsAfter::Rewritten => Drift::Rewritten,
+    }
+}
+
 /// Facts about the pull request that limit which verdicts make sense.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Limits {
     /// The host does not let authors approve or block their own pull request.
     pub own_pr: bool,
-    /// Commits were added after the run: an approval would cover code nobody reviewed.
+    /// The head moved after the run: an approval would cover code nobody reviewed.
     pub stale: bool,
 }
 
@@ -234,6 +289,30 @@ pub fn without_inline_comments(review: &OutgoingReview) -> OutgoingReview {
         body,
         comments: Vec::new(),
         ..review.clone()
+    }
+}
+
+/// After a history rewrite the reviewed lines are gone: one plain comment on the current head.
+pub fn for_rewritten_history(
+    review: &OutgoingReview,
+    head: &Sha,
+    reviewed: &Sha,
+) -> OutgoingReview {
+    let flat = without_inline_comments(review);
+    let short: String = reviewed.as_str().chars().take(7).collect();
+    let note = format!(
+        "_Reviewed at commit `{short}`, which is no longer part of this pull request; \
+         the notes below are not attached to lines._"
+    );
+    let body = if flat.body.is_empty() {
+        note
+    } else {
+        format!("{note}\n\n{}", flat.body)
+    };
+    OutgoingReview {
+        commit: head.clone(),
+        body,
+        ..flat
     }
 }
 
@@ -468,6 +547,51 @@ mod tests {
             "Two blocking problems in the user service.\n\n---\n\n`src/users/routes handler.ts:4`\n\n\
              **Warning: limit 0 becomes 50**\n\n`||` treats 0 as absent."
         );
+    }
+
+    #[test]
+    fn drift_tells_added_commits_from_rewritten_history() {
+        use crate::domain::inbox::tests::details;
+        let added = |count, or_more| Drift::CommitsAdded { count, or_more };
+        let full = details("h4", &["h1", "h2", "h3", "h4"], true);
+        let partial = details("h4", &["h3", "h4"], false);
+        let cases = [
+            ("h4", "h4", None, Drift::Current),
+            ("h2", "h4", Some(&full), added(2, false)),
+            ("gone", "h4", Some(&full), Drift::Rewritten),
+            ("h1", "h4", Some(&partial), added(2, true)),
+            ("h2", "h4", None, added(1, true)),
+            // Details of another head say nothing about this one.
+            ("h2", "h5", Some(&full), added(1, true)),
+        ];
+        for (reviewed, head, details, expected) in cases {
+            let found = drift(&Sha::new(reviewed), &Sha::new(head), details);
+            assert_eq!(found, expected, "{reviewed} -> {head}");
+        }
+        assert!(added(1, false).same_situation(added(3, true)));
+        assert!(!added(1, false).same_situation(Drift::Rewritten));
+        assert!(Drift::Current.is_current() && !Drift::Rewritten.is_current());
+    }
+
+    #[test]
+    fn rewritten_history_gets_one_plain_comment_on_the_current_head() {
+        let (review, diff) = processed();
+        let mut state = ComposeState::default();
+        decide(&mut state, &review, 1, Decision::Accepted);
+        let reviewed = Sha::new("a7a304b0c1");
+        let stale = Limits {
+            own_pr: false,
+            stale: true,
+        };
+        let inline = outgoing(&review, &state, &diff, &reviewed, stale).expect("outgoing");
+        let plain = for_rewritten_history(&inline, &Sha::new("newhead"), &reviewed);
+        assert_eq!(plain.commit.as_str(), "newhead");
+        assert!(plain.comments.is_empty());
+        assert!(plain
+            .body
+            .starts_with("_Reviewed at commit `a7a304b`, which is no longer part"));
+        assert!(plain.body.contains("`src/users/service.ts:13`"));
+        assert!(plain.body.contains("SQL injection in findUser"));
     }
 
     #[test]

@@ -1,9 +1,10 @@
 //! Publishes the accepted findings as a review, from the human's account and on their click.
 
+use super::check_drift;
 use super::load_review::{load_output, LoadReviewError, Loaded};
 use super::runs::{self, StateError};
 use super::Deps;
-use crate::domain::compose::{self, ComposeError, Limits};
+use crate::domain::compose::{self, ComposeError, Drift, Limits};
 use crate::domain::pr::RunId;
 use crate::domain::run::Run;
 use crate::domain::run_state::{RunEvent, RunStatus};
@@ -19,11 +20,16 @@ pub enum PostReviewError {
     Compose(#[from] ComposeError),
     #[error("an unsubmitted review draft exists on the host; submit or delete it first")]
     PendingReviewExists,
+    #[error(
+        "the pull request changed since this screen was loaded; look at it again before publishing"
+    )]
+    PrChanged,
     #[error(transparent)]
     GitHost(#[from] GitHostError),
 }
 
-pub async fn post_review(deps: &Deps, run_id: &RunId) -> Result<Run, PostReviewError> {
+/// `seen` is the state of the pull request the human was shown when they clicked.
+pub async fn post_review(deps: &Deps, run_id: &RunId, seen: Drift) -> Result<Run, PostReviewError> {
     let run = runs::get(deps, run_id)?;
     if run.status != RunStatus::Ready {
         return Err(StateError::NotReady.into());
@@ -37,16 +43,23 @@ pub async fn post_review(deps: &Deps, run_id: &RunId) -> Result<Run, PostReviewE
         return Err(StateError::NotReady.into());
     };
 
-    let pull_request = deps.git_host.pr(&run.pr).await?;
+    let (pull_request, drift) = check_drift::fetch(deps, &run).await?;
+    // Publishing into a situation the human has not seen would not be their decision.
+    if !drift.same_situation(seen) {
+        return Err(PostReviewError::PrChanged);
+    }
     if pull_request.has_pending_review {
         return Err(PostReviewError::PendingReviewExists);
     }
     let limits = Limits {
         own_pr: pull_request.viewer_is_author,
-        stale: pull_request.head_sha != run.head_sha,
+        stale: !drift.is_current(),
     };
     let outgoing = compose::outgoing(&review, &run.compose, &diff, &run.head_sha, limits)?;
-    let outgoing = compose::with_previous(outgoing, &previous);
+    let mut outgoing = compose::with_previous(outgoing, &previous);
+    if drift == Drift::Rewritten {
+        outgoing = compose::for_rewritten_history(&outgoing, &pull_request.head_sha, &run.head_sha);
+    }
 
     // An earlier attempt may have reached the host without its answer reaching us.
     let already_there = deps
@@ -113,7 +126,24 @@ mod tests {
     }
 
     fn post(h: &Harness, run: &RunId) -> Result<Run, PostReviewError> {
-        block_on(post_review(&h.deps, run))
+        post_seeing(h, run, Drift::Current)
+    }
+
+    fn post_seeing(h: &Harness, run: &RunId, seen: Drift) -> Result<Run, PostReviewError> {
+        block_on(post_review(&h.deps, run, seen))
+    }
+
+    /// The host now has these commits in the pull request, the last one being its head.
+    fn pushed(h: &Harness, run: &RunId, commits: &[&str]) -> Drift {
+        use crate::domain::inbox::tests::details;
+        let head = commits.last().copied().unwrap_or_default();
+        with_pull_request(h, |pr| pr.head_sha = Sha::new(head));
+        h.git_host
+            .details
+            .lock()
+            .expect("lock")
+            .insert(sample_pr().number, details(head, commits, true));
+        block_on(crate::app::check_drift::check_drift(&h.deps, run)).expect("checked")
     }
 
     fn with_pull_request(h: &Harness, change: impl FnOnce(&mut crate::domain::pr::PullRequest)) {
@@ -209,9 +239,21 @@ mod tests {
             verdict: Some(Verdict::Approve),
         };
         update_compose(&h.deps, &run, approve).expect("chosen");
-        with_pull_request(&h, |pr| pr.head_sha = Sha::new("newer-commit"));
+        let drift = pushed(&h, &run, &[FETCHED_HEAD, "newer-commit"]);
+        assert_eq!(
+            drift,
+            Drift::CommitsAdded {
+                count: 1,
+                or_more: false
+            }
+        );
         assert_eq!(
             post(&h, &run),
+            Err(PostReviewError::PrChanged),
+            "the human has not seen the new commit yet"
+        );
+        assert_eq!(
+            post_seeing(&h, &run, drift),
             Err(PostReviewError::Compose(ComposeError::VerdictNotAllowed))
         );
 
@@ -219,7 +261,7 @@ mod tests {
         let auto = ComposeChange::ChooseVerdict { verdict: None };
         update_compose(&h.deps, &run, auto).expect("back to the suggestion");
         with_pull_request(&h, |pr| pr.viewer_is_author = true);
-        post(&h, &run).expect("posted as a comment");
+        post_seeing(&h, &run, drift).expect("posted as a comment");
         let attempts = h.git_host.post_attempts.lock().expect("lock");
         assert_eq!(
             attempts.len(),
@@ -232,6 +274,43 @@ mod tests {
             FETCHED_HEAD,
             "still the reviewed commit"
         );
+    }
+
+    #[test]
+    fn the_screen_learns_about_new_commits_before_publishing() {
+        use crate::app::load_review::load_review;
+        let h = harness();
+        let run = ready(&h);
+        let view = block_on(load_review(&h.deps, &run)).expect("view");
+        assert!(view.drift.is_current());
+        assert!(view.allowed_verdicts.contains(&Verdict::Approve));
+
+        pushed(&h, &run, &[FETCHED_HEAD, "c2", "c3"]);
+        let view = block_on(load_review(&h.deps, &run)).expect("view");
+        assert_eq!(
+            view.drift,
+            Drift::CommitsAdded {
+                count: 2,
+                or_more: false
+            }
+        );
+        assert!(!view.allowed_verdicts.contains(&Verdict::Approve));
+    }
+
+    #[test]
+    fn rewritten_history_is_published_as_one_plain_comment() {
+        let h = harness();
+        let run = ready(&h);
+        let drift = pushed(&h, &run, &["rebased-1", "rebased-2"]);
+        assert_eq!(drift, Drift::Rewritten);
+        post_seeing(&h, &run, drift).expect("posted");
+
+        let attempts = h.git_host.post_attempts.lock().expect("lock");
+        assert_eq!(attempts.len(), 1);
+        assert_eq!(attempts[0].commit.as_str(), "rebased-2");
+        assert!(attempts[0].comments.is_empty());
+        assert!(attempts[0].body.starts_with("_Reviewed at commit `"));
+        assert!(attempts[0].body.contains("`src/users/service.ts:13`"));
     }
 
     #[test]

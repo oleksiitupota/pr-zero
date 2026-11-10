@@ -10,8 +10,8 @@
   import ComposePanel from '../compose-review/ComposePanel.svelte';
   import FindingCard from '../compose-review/FindingCard.svelte';
 
-  type Props = { runId: RunId; onback: () => void };
-  const { runId, onback }: Props = $props();
+  type Props = { runId: RunId; onback: () => void; onreview: (url: string) => void };
+  const { runId, onback, onreview }: Props = $props();
 
   const CLOCK_TICK_MS = 30_000;
 
@@ -30,6 +30,19 @@
       error = result.error;
     }
   }
+
+  // One question to the host per opened review; publishing asks again anyway.
+  let driftChecked = false;
+  $effect(() => {
+    if (view?.canPost && !driftChecked) {
+      driftChecked = true;
+      void commands.checkDrift(runId).then((result) => {
+        if (result.status === 'ok') {
+          view = result.data;
+        }
+      });
+    }
+  });
 
   // Reload when the run changes in the background.
   $effect(() => {
@@ -62,16 +75,38 @@
 
   // Runs only from the click on the post button.
   async function post() {
+    if (!view) {
+      return;
+    }
     posting = true;
-    const result = await commands.postReview(runId);
+    const result = await commands.postReview(runId, view.drift);
     posting = false;
     if (result.status === 'ok') {
       view = result.data;
       error = null;
       void runs.refresh();
-    } else {
-      error = result.error;
+      return;
     }
+    // The refused attempt has already learned what changed: show it.
+    if (result.error.kind === 'prChanged') {
+      await load();
+    }
+    error = result.error;
+  }
+
+  // Gives this run up and opens the start dialog for the same pull request.
+  async function restart() {
+    if (!view) {
+      return;
+    }
+    const { owner, repo, number } = view.run.pr;
+    const result = await commands.abandonRun(runId);
+    if (result.status === 'error') {
+      error = result.error;
+      return;
+    }
+    void runs.refresh();
+    onreview(`https://github.com/${owner}/${repo}/pull/${number}`);
   }
 
   async function copyRepairMessage(message: string) {
@@ -128,7 +163,7 @@
       </div>
     {:else if view.finished}
       {#if view.canPost}
-        <ComposePanel {view} {posting} onchange={change} onpost={post} />
+        <ComposePanel {view} {posting} onchange={change} onpost={post} onrestart={restart} />
       {:else}
         <div class="block">
           <h3>{t('summaryTitle')}</h3>

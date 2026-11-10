@@ -1,5 +1,6 @@
 //! The one error shape that crosses the IPC boundary.
 
+use pr_zero_core::app::check_drift::CheckDriftError;
 use pr_zero_core::app::ingest_review::IngestError;
 use pr_zero_core::app::load_review::LoadReviewError;
 use pr_zero_core::app::lookup_pr::LookupError;
@@ -27,6 +28,8 @@ pub enum ErrorKind {
     /// The host refused the review itself.
     Rejected,
     PendingReviewExists,
+    /// The pull request moved between the last look and the click on "post".
+    PrChanged,
     VerdictNotAllowed,
     EmptySummary,
     InvalidInput,
@@ -147,12 +150,22 @@ impl From<PostReviewError> for AppError {
             PostReviewError::PendingReviewExists => {
                 Self::new(ErrorKind::PendingReviewExists, message)
             }
+            PostReviewError::PrChanged => Self::new(ErrorKind::PrChanged, message),
             PostReviewError::Compose(ComposeError::VerdictNotAllowed) => {
                 Self::new(ErrorKind::VerdictNotAllowed, message)
             }
             PostReviewError::Compose(ComposeError::EmptySummary) => {
                 Self::new(ErrorKind::EmptySummary, message)
             }
+        }
+    }
+}
+
+impl From<CheckDriftError> for AppError {
+    fn from(error: CheckDriftError) -> Self {
+        match error {
+            CheckDriftError::State(state) => state.into(),
+            CheckDriftError::GitHost(host) => host.into(),
         }
     }
 }

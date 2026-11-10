@@ -1,6 +1,7 @@
 //! Thin command handlers: call a use case, convert the error.
 
 use pr_zero_core::app::abandon_run::abandon_run as abandon_run_use_case;
+use pr_zero_core::app::check_drift::check_drift as check_drift_use_case;
 use pr_zero_core::app::ingest_review::ingest_review;
 use pr_zero_core::app::load_review::{load_review as load_review_use_case, ReviewView};
 use pr_zero_core::app::lookup_pr::{lookup_pr as lookup_pr_use_case, PrLookup};
@@ -11,7 +12,7 @@ use pr_zero_core::app::sync_inbox::{current_inbox, set_hidden};
 use pr_zero_core::app::trial_launch::{trial_launch, TrialLaunchError};
 use pr_zero_core::app::update_compose::update_compose as update_compose_use_case;
 use pr_zero_core::app::{runs, settings};
-use pr_zero_core::domain::compose::ComposeChange;
+use pr_zero_core::domain::compose::{ComposeChange, Drift};
 use pr_zero_core::domain::inbox::Inbox;
 use pr_zero_core::domain::pr::{PrRef, RunId};
 use pr_zero_core::domain::run::Run;
@@ -107,15 +108,28 @@ pub async fn update_compose(
     Ok(load_review_use_case(&deps, &run_id).await?)
 }
 
+/// Asks the host whether the pull request moved since the run; returns the refreshed view.
+#[tauri::command]
+#[specta::specta]
+pub async fn check_drift(
+    state: State<'_, AppState>,
+    run_id: RunId,
+) -> Result<ReviewView, AppError> {
+    let deps = state.deps().await?;
+    check_drift_use_case(&deps, &run_id).await?;
+    Ok(load_review_use_case(&deps, &run_id).await?)
+}
+
 /// Publishes the accepted findings. Only ever called from the user's explicit click.
 #[tauri::command]
 #[specta::specta]
 pub async fn post_review(
     state: State<'_, AppState>,
     run_id: RunId,
+    seen: Drift,
 ) -> Result<ReviewView, AppError> {
     let deps = state.deps().await?;
-    post_review_use_case(&deps, &run_id).await?;
+    post_review_use_case(&deps, &run_id, seen).await?;
     Ok(load_review_use_case(&deps, &run_id).await?)
 }
 

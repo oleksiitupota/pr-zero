@@ -54,6 +54,7 @@ export const errorKey: Record<ErrorKind, MessageKey> = {
   prepareFailed: 'errorPrepareFailed',
   rejected: 'errorRejected',
   pendingReviewExists: 'errorPendingReviewExists',
+  prChanged: 'errorPrChanged',
   verdictNotAllowed: 'errorVerdictNotAllowed',
   emptySummary: 'errorEmptySummary',
   invalidInput: 'errorInvalidInput',

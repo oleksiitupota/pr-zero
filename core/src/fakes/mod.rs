@@ -499,6 +499,7 @@ pub fn harness_at(start: i64) -> Harness {
         state_lock: Mutex::new(()),
         inbox_cache: Mutex::new(None),
         details_cache: Mutex::default(),
+        drift_cache: Mutex::default(),
     };
     Harness {
         deps,

@@ -3,6 +3,7 @@ export type {
   AppError_Serialize as AppError,
   ComposeChange_Deserialize as ComposeChange,
   Decision,
+  Drift,
   EnvironmentReport,
   ErrorKind,
   ToolStatus,

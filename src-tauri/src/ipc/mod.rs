@@ -19,6 +19,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             commands::abandon_run,
             commands::update_compose,
             commands::post_review,
+            commands::check_drift,
             commands::get_inbox,
             commands::refresh_inbox,
             commands::set_pr_hidden,

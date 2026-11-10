@@ -45,6 +45,7 @@
 
   // A click on "Review" in the inbox fills the link in and starts the lookup.
   function review(url: string) {
+    openRunId = null;
     reviewRequest = { url, nonce: (reviewRequest?.nonce ?? 0) + 1 };
   }
 
@@ -61,7 +62,7 @@
     {:else if showSettings}
       <SettingsView onback={() => (showSettings = false)} onsetup={() => (showSetup = true)} />
     {:else if openRunId}
-      <RunView runId={openRunId} onback={() => (openRunId = null)} />
+      <RunView runId={openRunId} onback={() => (openRunId = null)} onreview={review} />
     {:else}
       <InboxView onreview={review} onrun={open} focus={focusPr} />
       <ReviewByUrl onopen={open} request={reviewRequest} />

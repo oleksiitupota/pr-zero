@@ -1,6 +1,7 @@
 //! Use cases: orchestrate ports and domain functions.
 
 pub mod abandon_run;
+pub mod check_drift;
 pub mod housekeeping;
 pub mod ingest_review;
 pub mod load_review;
@@ -15,11 +16,13 @@ pub mod sync_inbox;
 pub mod trial_launch;
 pub mod update_compose;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 
+use crate::domain::compose::Drift;
 use crate::domain::config::Config;
 use crate::domain::inbox::{InboxSnapshot, PrDetails};
+use crate::domain::pr::RunId;
 use crate::domain::run::DataLayout;
 use crate::ports::clock::Clock;
 use crate::ports::git_host::GitHost;
@@ -50,4 +53,6 @@ pub struct Deps {
     pub inbox_cache: Mutex<Option<InboxSnapshot>>,
     /// Details by pull request id; reloaded only when a head changes.
     pub details_cache: Mutex<BTreeMap<String, PrDetails>>,
+    /// How far each run's pull request has moved, as of the last check; the host stays the truth.
+    pub drift_cache: Mutex<HashMap<RunId, Drift>>,
 }

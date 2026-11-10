@@ -1,15 +1,23 @@
 <script lang="ts">
   import { t } from '../../lib/i18n';
   import { verdictKey } from '../../lib/i18n/labels';
-  import type { ComposeChange, ReviewView, Verdict } from '../../lib/types';
+  import type { MessageKey } from '../../lib/i18n/en';
+  import type { ComposeChange, Drift, ReviewView, Verdict } from '../../lib/types';
 
   type Props = {
     view: ReviewView;
     posting: boolean;
     onchange: (change: ComposeChange) => void;
     onpost: () => void;
+    onrestart: () => void;
   };
-  const { view, posting, onchange, onpost }: Props = $props();
+  const { view, posting, onchange, onpost, onrestart }: Props = $props();
+
+  const postKey: Record<Drift['kind'], MessageKey> = {
+    current: 'postReview',
+    commitsAdded: 'postOnReviewedCommit',
+    rewritten: 'postAsOneComment',
+  };
 
   let summary = $state('');
   // Follow the backend unless the user is in the middle of typing.
@@ -29,6 +37,25 @@
 </script>
 
 <div class="panel">
+  {#if view.drift.kind !== 'current'}
+    <div class="drift" role="alert">
+      {#if view.drift.kind === 'commitsAdded'}
+        <p class="heading">
+          {view.drift.count}{view.drift.orMore ? ` ${t('driftAddedOrMore')}` : ''}
+          {t('driftAddedTitle')}
+        </p>
+        <p class="hint">{t('driftAddedHint')}</p>
+      {:else}
+        <p class="heading">{t('driftRewrittenTitle')}</p>
+        <p class="hint">{t('driftRewrittenHint')}</p>
+      {/if}
+      <div class="post">
+        <button type="button" disabled={posting} onclick={onrestart}>{t('reviewAgain')}</button>
+        <span class="hint">{t('reviewAgainHint')}</span>
+      </div>
+    </div>
+  {/if}
+
   <label>
     <span class="heading">{t('summaryTitle')}</span>
     <textarea bind:value={summary} rows="4" onblur={saveSummary}></textarea>
@@ -51,7 +78,7 @@
 
   <div class="post">
     <button type="button" class="primary" disabled={posting} onclick={onpost}>
-      {posting ? t('posting') : t('postReview')}
+      {posting ? t('posting') : t(postKey[view.drift.kind])}
     </button>
     <span class="hint">{view.acceptedCount} {t('acceptedCount')} · {t('postHint')}</span>
   </div>
@@ -69,6 +96,18 @@
   label {
     display: grid;
     gap: 4px;
+  }
+
+  .drift {
+    display: grid;
+    gap: 6px;
+    border: 1px solid var(--danger);
+    border-radius: 6px;
+    padding: 10px;
+  }
+
+  .drift p {
+    margin: 0;
   }
 
   .heading {

@@ -113,6 +113,7 @@ async fn build_deps(
         state_lock: Mutex::new(()),
         inbox_cache: Mutex::new(None),
         details_cache: Mutex::default(),
+        drift_cache: Mutex::default(),
     }))
 }
 

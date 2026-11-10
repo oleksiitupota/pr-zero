@@ -5,8 +5,8 @@ use std::path::Path;
 use serde::Serialize;
 
 use super::runs::{self, StateError};
-use super::{settings, Deps};
-use crate::domain::compose::{self, Decision, Limits};
+use super::{check_drift, settings, Deps};
+use crate::domain::compose::{self, Decision, Drift, Limits};
 use crate::domain::diff_parser::{self, ParsedDiff};
 use crate::domain::ingest::{self, ProcessedReview};
 use crate::domain::pr::RunId;
@@ -54,6 +54,8 @@ pub struct ReviewView {
     pub repair_message: Option<String>,
     /// Re-review: my earlier comments with the agent's judgement on each.
     pub previous: Vec<PreviousView>,
+    /// How the pull request moved since the run, as of the last check with the host.
+    pub drift: Drift,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -123,10 +125,11 @@ pub(crate) async fn load_output(deps: &Deps, run: &Run) -> Result<Loaded, LoadRe
 
 pub async fn load_review(deps: &Deps, run_id: &RunId) -> Result<ReviewView, LoadReviewError> {
     let run = runs::get(deps, run_id)?;
-    // Whether commits were added since is only known when publishing; here the run is taken as current.
+    // The host is asked separately; until then the run is taken as current.
+    let drift = check_drift::remembered(deps, run_id);
     let limits = Limits {
         own_pr: run.own_pr,
-        stale: false,
+        stale: !drift.is_current(),
     };
     let mut view = ReviewView {
         active: run.status.is_active(),
@@ -143,6 +146,7 @@ pub async fn load_review(deps: &Deps, run_id: &RunId) -> Result<ReviewView, Load
         finished: false,
         repair_message: None,
         previous: Vec::new(),
+        drift,
         run,
     };
     match load_output(deps, &view.run).await? {
