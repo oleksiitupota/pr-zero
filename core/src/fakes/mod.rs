@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
@@ -402,11 +402,12 @@ impl Store for FakeStore {
     }
 }
 
-pub struct FixedClock(pub i64);
+/// A clock the test moves by hand.
+pub struct ManualClock(pub Arc<AtomicI64>);
 
-impl Clock for FixedClock {
+impl Clock for ManualClock {
     fn now(&self) -> Timestamp {
-        Timestamp(self.0)
+        Timestamp(self.0.load(Ordering::SeqCst))
     }
 }
 
@@ -431,9 +432,16 @@ pub struct Harness {
     pub terminal: Arc<FakeTerminal>,
     pub run_files: Arc<FakeRunFiles>,
     pub notifier: Arc<FakeNotifier>,
+    /// The current time of the fake clock, in milliseconds.
+    pub now: Arc<AtomicI64>,
 }
 
 pub fn harness() -> Harness {
+    harness_at(1_800_000_000_000)
+}
+
+pub fn harness_at(start: i64) -> Harness {
+    let now = Arc::new(AtomicI64::new(start));
     let git_host = Arc::new(FakeGitHost {
         response: Mutex::new(Ok(sample_pull_request())),
         reviews: Mutex::default(),
@@ -455,7 +463,7 @@ pub fn harness() -> Harness {
         run_files: run_files.clone(),
         roles: Arc::new(FakeCatalog),
         store,
-        clock: Arc::new(FixedClock(1_800_000_000_000)),
+        clock: Arc::new(ManualClock(now.clone())),
         run_ids: Arc::new(SeqRunIds::default()),
         notifier: notifier.clone(),
         layout: DataLayout::new("/data/.pr-zero"),
@@ -470,5 +478,6 @@ pub fn harness() -> Harness {
         terminal,
         run_files,
         notifier,
+        now,
     }
 }

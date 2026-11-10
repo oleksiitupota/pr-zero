@@ -2,6 +2,7 @@
   import InboxView from './features/inbox/InboxView.svelte';
   import RunList from './features/run/RunList.svelte';
   import RunView from './features/run/RunView.svelte';
+  import SettingsView from './features/settings/SettingsView.svelte';
   import ReviewByUrl, { type ReviewRequest } from './features/start-review/ReviewByUrl.svelte';
   import { commands, events, type AppInfo } from './lib/bindings';
   import { t } from './lib/i18n';
@@ -14,6 +15,7 @@
   let openRunId = $state<RunId | null>(null);
   let reviewRequest = $state<ReviewRequest | null>(null);
   let focusPr = $state<PrRef | null>(null);
+  let showSettings = $state(false);
 
   // A clicked notification names a run or a pull request; go there.
   async function followFocus() {
@@ -48,7 +50,9 @@
 
 <main>
   <div class="content">
-    {#if openRunId}
+    {#if showSettings}
+      <SettingsView onback={() => (showSettings = false)} />
+    {:else if openRunId}
       <RunView runId={openRunId} onback={() => (openRunId = null)} />
     {:else}
       <InboxView onreview={review} onrun={open} focus={focusPr} />
@@ -60,7 +64,8 @@
     {/if}
   </div>
   <footer>
-    {#if info}{t('appName')} · {t('versionLabel')} {info.version}{/if}
+    <span>{#if info}{t('appName')} · {t('versionLabel')} {info.version}{/if}</span>
+    <button type="button" class="link" onclick={() => (showSettings = true)}>{t('settingsOpen')}</button>
   </footer>
 </main>
 
@@ -85,5 +90,17 @@
     border-top: 1px solid var(--border);
     color: var(--muted);
     font-size: 12px;
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+  }
+
+  .link {
+    border: 0;
+    padding: 0;
+    background: none;
+    color: var(--muted);
+    font-size: 12px;
+    text-decoration: underline;
   }
 </style>

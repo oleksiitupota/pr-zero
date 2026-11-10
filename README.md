@@ -9,7 +9,8 @@ Five built-in roles, Quick / Standard / Deep modes with a suggestion, team roles
 The inbox: four lists polled in the background, my-review status per row, hide until updated, a count in the
 tray and on the Dock icon, notifications for new events.
 Re-review: looks at what changed since your last review and judges your earlier comments.
-Not yet: onboarding, settings screen, cleanup. See `SPEC.md §16`.
+Settings screen; stuck runs time out after 2 hours, finished ones are removed after 7 days.
+Not yet: onboarding, launch at login. See `SPEC.md §16`.
 
 ## Prerequisites
 

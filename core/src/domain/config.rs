@@ -27,6 +27,10 @@ pub struct Config {
     pub max_notified_events: usize,
     /// The fastest the inbox may be polled, whatever the settings say.
     pub min_poll_interval_secs: u64,
+    /// A run still "running" after this long is given up on.
+    pub run_timeout_mins: u32,
+    /// Finished runs, with their folders and checkouts, are removed after this many days.
+    pub retention_days: u32,
 }
 
 impl Default for Config {
@@ -46,6 +50,8 @@ impl Default for Config {
             max_repo_file_bytes: 64 * 1024,
             max_notified_events: 2000,
             min_poll_interval_secs: 60,
+            run_timeout_mins: 120,
+            retention_days: 7,
         }
     }
 }

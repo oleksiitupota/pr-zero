@@ -237,7 +237,8 @@ pr-zero/
               notify_diff.rs, run_state.rs, config.rs, diff_parser.rs}
     ports/   {git_host.rs, vcs.rs, terminal.rs, run_files.rs, role_catalog.rs, store.rs, notifier.rs, clock.rs,
               run_ids.rs}                       # src-tauri: + background.rs (фонові задачі без вікна)
-    app/     {sync_inbox.rs, lookup_pr.rs, review_options.rs, review_context.rs, start_review.rs,
+    app/     {sync_inbox.rs, housekeeping.rs (у спеці раніше — cleanup.rs), lookup_pr.rs, review_options.rs,
+              review_context.rs, start_review.rs,
               ingest_review.rs, load_review.rs, update_compose.rs, post_review.rs, abandon_run.rs, cleanup.rs,
               settings.rs, runs.rs}
     fakes/   # cfg(test): фейки портів
@@ -858,6 +859,16 @@ Claude Code 2.1.322, тестовий «код PR» з хуком, skill і `CLA
 - Хук з PR не виконався (файл-маркер не зʼявився); skill з PR недоступний; `CLAUDE.md` з PR не вплинув.
 - `deny: ["Bash"]` перекриває вужчий `allow: ["Bash(echo *)"]` — перевірено правилом у тому ж файлі налаштувань,
   не в `~/.claude/settings.json`.
+
+Зроблено 2026-11-10, **налаштування, таймаут і прибирання** (кроки 10, 13, частина 2) — перевірено тестами,
+вживу в застосунку ще **не** перевірено (автор працював за комп'ютером, керування мишею заважало):
+- екран налаштувань: показ draft, командні запити, інтервал опитування (не менше 60 с), мова знахідок,
+  список клонів з «Forget»; після зміни інбокс опитується заново;
+- таймаут: запуск у стані `Running` довше 2 год → `Abandoned`; `Ready`/`Invalid` без дій довше 7 днів →
+  `Abandoned`; `Posted`/`Abandoned` старші 7 днів видаляються разом з папкою запуску й worktree. Активні
+  запуски не чіпаються. Якщо worktree не видаляється (відкритий у терміналі) — повтор у наступному колі.
+  Перевірка кожні 10 хвилин і при старті. Вік рахується від старту запуску.
+- Ще немає: онбордингу (перевірка `gh`/`claude`/`git`, пробний запуск), автозапуску, allowlist репозиторіїв.
 
 Перевірено 2026-11-10, **Re-review** (крок 7) — живий прогін на власному PR `dev-digest#1` (7 комітів), де
 тестове рев'ю поставлено на старішому коміті:

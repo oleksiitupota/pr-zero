@@ -28,6 +28,9 @@ export const commands = {
 	openInBrowser: (url: string) => typedError<null, AppError_Serialize>(__TAURI_INVOKE("open_in_browser", { url })),
 	/**  What the last clicked notification was about; handed over once. */
 	takeFocusTarget: () => __TAURI_INVOKE<FocusTarget | null>("take_focus_target"),
+	getSettings: () => typedError<Settings_Serialize, AppError_Serialize>(__TAURI_INVOKE("get_settings")),
+	/**  Saves a change from the settings screen and polls again, since it may change the inbox. */
+	updateSettings: (patch: SettingsPatch_Deserialize) => typedError<Settings_Serialize, AppError_Serialize>(__TAURI_INVOKE("update_settings", { patch })),
 };
 
 /** Events */
@@ -35,9 +38,17 @@ export const events = {
 	focusRequested: makeEvent<FocusRequested, FocusRequested>("focus-requested"),
 	inboxUpdated: makeEvent<InboxUpdated, InboxUpdated>("inbox-updated"),
 	runUpdated: makeEvent<RunUpdated, RunUpdated>("run-updated"),
+	runsChanged: makeEvent<RunsChanged, RunsChanged>("runs-changed"),
 };
 
 /* Types */
+/**  How to start an agent: static data, with placeholders in the arguments. */
+export type AgentSpec = {
+	id: string,
+	bin: string,
+	args: string[],
+};
+
 export type AppError = AppError_Serialize | AppError_Deserialize;
 
 export type AppError_Deserialize = {
@@ -524,6 +535,60 @@ export type Run_Serialize = {
 	compose: ComposeState_Serialize,
 	/**  Where the published review can be seen. */
 	postedUrl: string | null,
+};
+
+/**  Runs were timed out or removed by housekeeping; the list should reload. */
+export type RunsChanged = null;
+
+export type Settings = Settings_Serialize | Settings_Deserialize;
+
+/**  Changes from the settings screen; an absent field stays as it is. */
+export type SettingsPatch = SettingsPatch_Serialize | SettingsPatch_Deserialize;
+
+/**  Changes from the settings screen; an absent field stays as it is. */
+export type SettingsPatch_Deserialize = {
+	showDrafts?: boolean | null,
+	includeTeamRequests?: boolean | null,
+	pollIntervalSecs?: number | null,
+	reviewLanguage?: string | null,
+	/**  Forget the local clone of this "owner/repo". */
+	forgetClone?: string | null,
+};
+
+/**  Changes from the settings screen; an absent field stays as it is. */
+export type SettingsPatch_Serialize = {
+	showDrafts: boolean | null,
+	includeTeamRequests: boolean | null,
+	pollIntervalSecs: number | null,
+	reviewLanguage: string | null,
+	/**  Forget the local clone of this "owner/repo". */
+	forgetClone: string | null,
+};
+
+export type Settings_Deserialize = {
+	schemaVersion: number,
+	/**  "owner/repo" to the path of a local clone. */
+	clones: { [key in string]: string },
+	agents: AgentSpec[],
+	/**  The language findings are written in. */
+	reviewLanguage: string,
+	showDrafts?: boolean,
+	/**  Count review requests addressed to my teams, not only to me. */
+	includeTeamRequests?: boolean,
+	pollIntervalSecs?: number,
+};
+
+export type Settings_Serialize = {
+	schemaVersion: number,
+	/**  "owner/repo" to the path of a local clone. */
+	clones: { [key in string]: string },
+	agents: AgentSpec[],
+	/**  The language findings are written in. */
+	reviewLanguage: string,
+	showDrafts: boolean,
+	/**  Count review requests addressed to my teams, not only to me. */
+	includeTeamRequests: boolean,
+	pollIntervalSecs: number,
 };
 
 /**  Ordered from least to most severe. */

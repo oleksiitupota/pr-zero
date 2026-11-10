@@ -9,6 +9,10 @@ pub struct InboxUpdated;
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type, tauri_specta::Event)]
 pub struct FocusRequested;
 
+/// Runs were timed out or removed by housekeeping; the list should reload.
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type, tauri_specta::Event)]
+pub struct RunsChanged;
+
 /// A run changed in the background (the agent finished, or its output was rewritten).
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type, tauri_specta::Event)]
 #[serde(rename_all = "camelCase")]

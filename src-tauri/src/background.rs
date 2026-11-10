@@ -5,6 +5,7 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::Duration;
 
+use pr_zero_core::app::housekeeping::{housekeeping, Housekeeping};
 use pr_zero_core::app::ingest_review::{ingest_review, IngestOutcome};
 use pr_zero_core::app::sync_inbox::sync_inbox;
 use pr_zero_core::app::{runs, settings, Deps};
@@ -18,11 +19,13 @@ use tokio::sync::mpsc;
 use crate::adapters::watcher;
 use crate::bootstrap::AppState;
 use crate::ipc::error::AppError;
-use crate::ipc::events::{InboxUpdated, RunUpdated};
+use crate::ipc::events::{InboxUpdated, RunUpdated, RunsChanged};
 use crate::tray;
 #[cfg(not(target_os = "macos"))]
 use crate::window;
 
+/// Run timeouts are counted in hours and retention in days; checking this often is plenty.
+const HOUSEKEEPING_INTERVAL: Duration = Duration::from_secs(10 * 60);
 /// After a failed poll the wait doubles, up to this.
 const MAX_BACKOFF: Duration = Duration::from_secs(15 * 60);
 
@@ -135,5 +138,24 @@ pub fn publish_inbox(app: &AppHandle, inbox: &Inbox) {
     window::set_badge(app, inbox.badge);
     if let Err(error) = InboxUpdated.emit(app) {
         eprintln!("inbox update was not delivered: {error}");
+    }
+}
+
+/// Times out stuck runs and removes old ones: once at startup, then at a slow pace.
+pub async fn keep_house(app: AppHandle) {
+    loop {
+        let state = app.state::<AppState>();
+        if let Ok(deps) = state.deps().await {
+            match housekeeping(&deps).await {
+                Ok(report) if report != Housekeeping::default() => {
+                    if let Err(error) = RunsChanged.emit(&app) {
+                        eprintln!("run list update was not delivered: {error}");
+                    }
+                }
+                Ok(_) => {}
+                Err(error) => eprintln!("housekeeping failed: {error}"),
+            }
+        }
+        tokio::time::sleep(HOUSEKEEPING_INTERVAL).await;
     }
 }

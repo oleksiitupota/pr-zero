@@ -6,6 +6,18 @@ export const en = {
   unitMinutes: 'min',
   diffLabel: 'Diff fragment',
 
+  settingsOpen: 'Settings',
+  settingsTitle: 'Settings',
+  settingsShowDrafts: 'Show draft pull requests in "Waiting for my review"',
+  settingsTeamRequests: 'Count review requests sent to my teams, not only to me',
+  settingsPollInterval: 'Check GitHub every (seconds)',
+  settingsPollHint: 'At least 60.',
+  settingsLanguage: 'Language of findings',
+  settingsClones: 'Local clones',
+  settingsNoClones: 'None yet. The path is asked the first time you review a repository.',
+  settingsForget: 'Forget',
+  settingsSaved: 'Saved',
+
   inboxTitle: 'Inbox',
   inboxRefresh: 'Refresh',
   inboxRefreshing: 'Refreshing…',

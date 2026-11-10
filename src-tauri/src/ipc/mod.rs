@@ -24,9 +24,12 @@ pub fn builder() -> Builder<tauri::Wry> {
             commands::set_pr_hidden,
             commands::open_in_browser,
             commands::take_focus_target,
+            commands::get_settings,
+            commands::update_settings,
         ])
         .events(collect_events![
             events::RunUpdated,
+            events::RunsChanged,
             events::InboxUpdated,
             events::FocusRequested
         ])

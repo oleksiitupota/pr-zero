@@ -1,6 +1,7 @@
 //! Use cases: orchestrate ports and domain functions.
 
 pub mod abandon_run;
+pub mod housekeeping;
 pub mod ingest_review;
 pub mod load_review;
 pub mod lookup_pr;

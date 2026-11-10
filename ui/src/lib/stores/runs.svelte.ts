@@ -20,10 +20,12 @@ class RunsStore {
 
   /** Starts listening for background changes; returns the function that stops it. */
   async listen(): Promise<() => void> {
-    return events.runUpdated.listen(() => {
+    const changed = () => {
       this.revision += 1;
       void this.refresh();
-    });
+    };
+    const stops = await Promise.all([events.runUpdated.listen(changed), events.runsChanged.listen(changed)]);
+    return () => stops.forEach((stop) => stop());
   }
 }
 

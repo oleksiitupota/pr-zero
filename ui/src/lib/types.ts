@@ -27,6 +27,8 @@ export type {
   RunId,
   RunStatus,
   Run_Serialize as Run,
+  Settings,
+  SettingsPatch,
   Severity,
   Verdict,
   SnippetLine_Serialize as SnippetLine,

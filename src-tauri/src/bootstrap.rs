@@ -182,6 +182,7 @@ pub fn run() -> Result<(), StartupError> {
             }
             tauri::async_runtime::spawn(background::watch_runs(app.handle().clone(), data_root));
             tauri::async_runtime::spawn(background::poll_inbox(app.handle().clone()));
+            tauri::async_runtime::spawn(background::keep_house(app.handle().clone()));
             Ok(())
         })
         .build(tauri::generate_context!())?;

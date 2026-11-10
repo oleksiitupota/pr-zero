@@ -6,14 +6,15 @@ use pr_zero_core::app::load_review::{load_review as load_review_use_case, Review
 use pr_zero_core::app::lookup_pr::{lookup_pr as lookup_pr_use_case, PrLookup};
 use pr_zero_core::app::post_review::post_review as post_review_use_case;
 use pr_zero_core::app::review_options::{review_options as review_options_use_case, ReviewOptions};
-use pr_zero_core::app::runs;
 use pr_zero_core::app::start_review::{start_review as start_review_use_case, StartReviewInput};
 use pr_zero_core::app::sync_inbox::{current_inbox, set_hidden};
 use pr_zero_core::app::update_compose::update_compose as update_compose_use_case;
+use pr_zero_core::app::{runs, settings};
 use pr_zero_core::domain::compose::ComposeChange;
 use pr_zero_core::domain::inbox::Inbox;
 use pr_zero_core::domain::pr::{PrRef, RunId};
 use pr_zero_core::domain::run::Run;
+use pr_zero_core::domain::settings::{Settings, SettingsPatch};
 use tauri::State;
 
 use super::dto::{AppInfo, StartReviewRequest};
@@ -166,4 +167,28 @@ const ALLOWED_URL_PREFIX: &str = "https://github.com/";
 #[specta::specta]
 pub fn take_focus_target(state: State<'_, AppState>) -> Option<FocusTarget> {
     state.focus.take()
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn get_settings(state: State<'_, AppState>) -> Result<Settings, AppError> {
+    let deps = state.deps().await?;
+    Ok(settings::load(&deps)?)
+}
+
+/// Saves a change from the settings screen and polls again, since it may change the inbox.
+#[tauri::command]
+#[specta::specta]
+pub async fn update_settings(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    patch: SettingsPatch,
+) -> Result<Settings, AppError> {
+    let deps = state.deps().await?;
+    let saved = settings::update(&deps, |current| current.apply(patch, &deps.config))?;
+    tauri::async_runtime::spawn(async move {
+        // The poll loop reports its own failures; this one is only a courtesy refresh.
+        let _ = background::refresh_inbox(&app).await;
+    });
+    Ok(saved)
 }
