@@ -2,7 +2,7 @@
   import { commands } from '../../lib/bindings';
   import { formatElapsed, formatTime, shortSha } from '../../lib/format';
   import { t } from '../../lib/i18n';
-  import { invalidKey, rejectKey, statusKey } from '../../lib/i18n/labels';
+  import { invalidKey, previousKey, rejectKey, statusKey } from '../../lib/i18n/labels';
   import { runs } from '../../lib/stores/runs.svelte';
   import type { AppError, ComposeChange, ReviewView, RunId } from '../../lib/types';
   import ErrorNotice from '../../shared/components/ErrorNotice.svelte';
@@ -139,6 +139,27 @@
         </div>
       {/if}
 
+      {#if view.previous.length > 0}
+        <div class="block">
+          <h3>{t('previousTitle')} ({view.previous.length})</h3>
+          <ul class="previous">
+            {#each view.previous as item (item.thread.id)}
+              <li>
+                <p>
+                  <span class="chip {item.status ?? 'none'}">
+                    {item.status ? t(previousKey[item.status]) : t('previousNotJudged')}
+                  </span>
+                  <span class="location">{item.thread.path}{item.thread.line ? `:${item.thread.line}` : ''}</span>
+                  {#if item.thread.resolved}<span class="hint">{t('previousResolved')}</span>{/if}
+                </p>
+                {#if item.note}<p>{item.note}</p>{/if}
+                <div class="quote"><SafeMarkdown source={item.thread.body} /></div>
+              </li>
+            {/each}
+          </ul>
+        </div>
+      {/if}
+
       <h3>{t('findingsTitle')} ({view.findings.length})</h3>
       {#if view.findings.length === 0}
         <p class="hint">{t('noFindings')}</p>
@@ -261,6 +282,42 @@
   }
 
   details {
+    color: var(--muted);
+  }
+
+  .previous {
+    list-style: none;
+    padding: 0;
+    display: grid;
+    gap: 10px;
+    justify-self: stretch;
+  }
+
+  .previous p {
+    margin: 0 0 4px;
+  }
+
+  .chip {
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 0 7px;
+    font-size: 11px;
+    margin-right: 6px;
+  }
+
+  .chip.fixed {
+    color: var(--ok);
+    border-color: var(--ok);
+  }
+
+  .chip.not_fixed {
+    color: var(--danger);
+    border-color: var(--danger);
+  }
+
+  .quote {
+    border-left: 3px solid var(--border);
+    padding-left: 10px;
     color: var(--muted);
   }
 </style>

@@ -4,7 +4,10 @@ use std::path::Path;
 
 use super::Deps;
 use crate::domain::diff_parser::{self, ParsedDiff};
+use crate::domain::inbox::significant_review;
 use crate::domain::pr::PrRef;
+use crate::domain::pr::Sha;
+use crate::domain::rereview::{self, ChangedRange, PreviousThread};
 use crate::domain::roles::{self, ChangedPath, Role, RoleLayer, RoleSource, RoleWarning};
 use crate::domain::run_folder::RuleFile;
 use crate::domain::smart_diff::classify;
@@ -89,4 +92,56 @@ pub(crate) async fn gather(
         role_warnings,
         rules,
     })
+}
+
+/// What a re-review builds on: my last review, my earlier comments, and what changed since.
+pub(crate) struct ReReview {
+    pub threads: Vec<PreviousThread>,
+    /// None when the reviewed commit is gone from the repository (rewritten history).
+    pub changed: Option<Vec<ChangedRange>>,
+}
+
+/// None when there is nothing to re-review: no review of mine that says something, or no change since.
+pub(crate) async fn gather_re_review(
+    deps: &Deps,
+    pr: &PrRef,
+    clone: &Path,
+    context: &ReviewContext,
+) -> Result<Option<ReReview>, String> {
+    let text = |error: &dyn std::fmt::Display| error.to_string();
+    let reviews = deps.git_host.my_reviews(pr).await.map_err(|e| text(&e))?;
+    let Some(last) = significant_review(&reviews) else {
+        return Ok(None);
+    };
+    let head = &context.fetched.head;
+    if last.commit.as_ref() == Some(head) {
+        return Ok(None);
+    }
+    let changed = match &last.commit {
+        Some(reviewed) if reachable(deps, clone, reviewed).await? => {
+            let since = deps
+                .vcs
+                .diff(clone, reviewed, head)
+                .await
+                .map_err(|e| text(&e))?;
+            Some(rereview::changed_ranges(
+                &context.diff,
+                &diff_parser::parse(&since),
+            ))
+        }
+        _ => None,
+    };
+    let threads = deps
+        .git_host
+        .my_review_threads(pr)
+        .await
+        .map_err(|e| text(&e))?;
+    Ok(Some(ReReview { threads, changed }))
+}
+
+async fn reachable(deps: &Deps, clone: &Path, sha: &Sha) -> Result<bool, String> {
+    deps.vcs
+        .has_commit(clone, sha)
+        .await
+        .map_err(|error| error.to_string())
 }

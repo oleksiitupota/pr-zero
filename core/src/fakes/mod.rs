@@ -10,9 +10,10 @@ use async_trait::async_trait;
 use crate::app::Deps;
 use crate::domain::compose::OutgoingReview;
 use crate::domain::config::Config;
-use crate::domain::inbox::InboxSnapshot;
+use crate::domain::inbox::{InboxSnapshot, ReviewRecord};
 use crate::domain::notify_diff::Notification;
 use crate::domain::pr::{PrRef, PrState, PullRequest, RunId, Sha, Timestamp};
+use crate::domain::rereview::PreviousThread;
 use crate::domain::roles::{RoleLayer, RoleSource};
 use crate::domain::run::{DataLayout, Launch};
 use crate::domain::run_folder::RunFile;
@@ -31,6 +32,9 @@ pub const REVIEW: &str = include_str!("../../tests/fixtures/review-basic.json");
 pub const FETCHED_HEAD: &str = "a7a304b0c1";
 pub const MERGE_BASE: &str = "9c48aa6000";
 pub const BASE_TIP: &str = "base-tip";
+/// The commit of an earlier review; the fake clone has it unless told otherwise.
+pub const REVIEWED: &str = "reviewed-sha";
+pub const SINCE_PATCH: &str = include_str!("../../tests/fixtures/pr-since-review.patch");
 
 pub fn sample_pr() -> PrRef {
     PrRef {
@@ -86,6 +90,9 @@ pub struct FakeGitHost {
     pub post_attempts: Mutex<Vec<OutgoingReview>>,
     pub fail_at: FailAt,
     inbox: Mutex<InboxSnapshot>,
+    /// My earlier reviews and review threads on the sample pull request.
+    pub my_reviews: Mutex<Vec<ReviewRecord>>,
+    pub threads: Mutex<Vec<PreviousThread>>,
 }
 
 impl FakeGitHost {
@@ -117,6 +124,14 @@ impl GitHost for FakeGitHost {
 
     async fn pr(&self, _pr: &PrRef) -> Result<PullRequest, GitHostError> {
         self.response.lock().expect("lock").clone()
+    }
+
+    async fn my_reviews(&self, _pr: &PrRef) -> Result<Vec<ReviewRecord>, GitHostError> {
+        Ok(self.my_reviews.lock().expect("lock").clone())
+    }
+
+    async fn my_review_threads(&self, _pr: &PrRef) -> Result<Vec<PreviousThread>, GitHostError> {
+        Ok(self.threads.lock().expect("lock").clone())
     }
 
     async fn my_reviews_on(
@@ -212,9 +227,20 @@ impl Vcs for FakeVcs {
         self.record("worktree", format!("{} {}", at.as_str(), path.display()))
     }
 
+    async fn has_commit(&self, _clone: &Path, sha: &Sha) -> Result<bool, VcsError> {
+        self.record("has-commit", sha.as_str().to_owned())?;
+        Ok(!self.fail_at.hits("commit-gone"))
+    }
+
     async fn diff(&self, _clone: &Path, from: &Sha, to: &Sha) -> Result<String, VcsError> {
         self.record("diff", format!("{}..{}", from.as_str(), to.as_str()))?;
-        Ok(PATCH.to_owned())
+        // From the reviewed commit the diff is what changed since; otherwise the whole pull request.
+        let text = if from.as_str() == REVIEWED {
+            SINCE_PATCH
+        } else {
+            PATCH
+        };
+        Ok(text.to_owned())
     }
 
     async fn read_dir_at(
@@ -267,11 +293,24 @@ impl FakeRunFiles {
         let output = AgentOutput {
             review: review.map(str::to_owned),
             done: done.then(|| run.as_str().to_owned()),
+            previous: self.previous_of(run),
         };
         self.output
             .lock()
             .expect("lock")
             .insert(run.as_str().to_owned(), output);
+    }
+}
+
+impl FakeRunFiles {
+    /// The earlier comments that were written into the run folder, if any.
+    fn previous_of(&self, run: &RunId) -> Option<String> {
+        let written = self.written.lock().expect("lock");
+        let files = written.get(run.as_str())?;
+        files
+            .iter()
+            .find(|file| file.path == "previous.json")
+            .map(|file| file.content.clone())
     }
 }
 
@@ -291,6 +330,7 @@ impl RunFiles for FakeRunFiles {
         let empty = AgentOutput {
             review: None,
             done: None,
+            previous: self.previous_of(run),
         };
         Ok(self
             .output
@@ -400,6 +440,8 @@ pub fn harness() -> Harness {
         post_attempts: Mutex::default(),
         fail_at: FailAt::default(),
         inbox: Mutex::default(),
+        my_reviews: Mutex::default(),
+        threads: Mutex::default(),
     });
     let notifier = Arc::new(FakeNotifier::default());
     let vcs = Arc::new(FakeVcs::default());

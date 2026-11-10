@@ -1,0 +1,32 @@
+{
+  "data": {
+    "viewer": {
+      "login": "octocat"
+    },
+    "repository": {
+      "pullRequest": {
+        "reviewThreads": {
+          "nodes": [
+            {
+              "id": "PRRT_kwDOS-oqVM6119rx",
+              "isResolved": false,
+              "isOutdated": false,
+              "path": ".claude/agents/brainstorm.md",
+              "line": 5,
+              "comments": {
+                "nodes": [
+                  {
+                    "body": "**Suggestion: Test comment from PR Zero**\n\nChecks that an accepted finding lands on lines 4-5 as an inline comment.\n\n**Suggested fix**\n\nNo change needed.",
+                    "author": {
+                      "login": "octocat"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}

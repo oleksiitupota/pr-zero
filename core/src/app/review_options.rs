@@ -4,10 +4,10 @@ use std::path::Path;
 
 use serde::Serialize;
 
-use super::review_context::gather;
+use super::review_context::{gather, gather_re_review};
 use super::runs::StateError;
 use super::{settings, Deps};
-use crate::domain::modes::{self, ModeFacts};
+use crate::domain::modes::{suggest, ModeFacts};
 use crate::domain::pr::PrRef;
 use crate::domain::review::Mode;
 use crate::domain::roles::{self, Role, RoleLayer, GENERAL, RULES_COMPLIANCE, SECURITY};
@@ -49,6 +49,25 @@ pub struct ReviewOptions {
     pub rules_present: bool,
     /// Role files that could not be read and were left out.
     pub skipped_role_files: Vec<String>,
+    /// Present when I reviewed this pull request before and it changed since.
+    pub re_review: Option<ReReviewOffer>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ReReviewOffer {
+    /// False when the reviewed commit is gone: the whole diff is reviewed again.
+    pub changes_known: bool,
+    pub changed_ranges: u32,
+    pub previous_comments: u32,
+}
+
+/// The mode whose role preselection applies.
+fn preset_mode(mode: Mode) -> Mode {
+    match mode {
+        Mode::ReReview => Mode::Standard,
+        other => other,
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -125,6 +144,21 @@ pub async fn review_options(
         )
     });
 
+    let count = |items: usize| u32::try_from(items).unwrap_or(u32::MAX);
+    let re_review = gather_re_review(deps, pr, Path::new(clone), &context)
+        .await
+        .map_err(ReviewOptionsError::Failed)?
+        .map(|data| ReReviewOffer {
+            changes_known: data.changed.is_some(),
+            changed_ranges: count(data.changed.map_or(0, |ranges| ranges.len())),
+            previous_comments: count(data.threads.len()),
+        });
+    // A re-review uses the roles of a standard review.
+    let mut modes = OFFERED_MODES.to_vec();
+    if re_review.is_some() {
+        modes.push(Mode::ReReview);
+    }
+
     Ok(ReviewOptions {
         roles: listed
             .into_iter()
@@ -137,20 +171,24 @@ pub async fn review_options(
                 available: rules_present || role.id != RULES_COMPLIANCE,
             })
             .collect(),
-        presets: OFFERED_MODES
+        presets: modes
             .iter()
             .map(|mode| ModePreset {
                 mode: *mode,
                 role_ids: roles::autoselect(
                     &context.roles,
                     &paths,
-                    *mode,
+                    preset_mode(*mode),
                     rules_present,
                     &deps.config,
                 ),
             })
             .collect(),
-        suggested_mode: modes::suggest(facts, &deps.config),
+        suggested_mode: match re_review {
+            Some(_) => Mode::ReReview,
+            None => suggest(facts, &deps.config),
+        },
+        re_review,
         smart_diff,
         rules_present,
         skipped_role_files: context
@@ -300,5 +338,64 @@ mod tests {
                 .all(|call| call.contains("base-tip")),
             "roles and rules come from the base commit: {calls:?}"
         );
+    }
+
+    #[test]
+    fn offers_a_re_review_after_my_earlier_review() {
+        use crate::domain::inbox::tests::review;
+        use crate::domain::inbox::ReviewState;
+        use crate::domain::rereview::PreviousThread;
+        use crate::fakes::REVIEWED;
+        let h = harness();
+        let first =
+            block_on(review_options(&h.deps, &sample_pr(), Some("/code/web"))).expect("options");
+        assert_eq!(first.re_review, None, "never reviewed");
+        assert_eq!(first.presets.len(), 3);
+
+        *h.git_host.my_reviews.lock().expect("lock") = vec![review(
+            "r1",
+            ReviewState::ChangesRequested,
+            true,
+            Some(REVIEWED),
+        )];
+        *h.git_host.threads.lock().expect("lock") = vec![PreviousThread {
+            id: "t1".into(),
+            path: "src/users/service.ts".into(),
+            line: Some(13),
+            body: "Use a parameter.".into(),
+            resolved: false,
+            outdated: false,
+        }];
+        let options = block_on(review_options(&h.deps, &sample_pr(), None)).expect("options");
+        assert_eq!(
+            options.re_review,
+            Some(ReReviewOffer {
+                changes_known: true,
+                changed_ranges: 1,
+                previous_comments: 1
+            })
+        );
+        assert_eq!(options.suggested_mode, Mode::ReReview);
+        let re_review = options.presets.last().expect("preset");
+        assert_eq!(
+            (re_review.mode, &re_review.role_ids),
+            (Mode::ReReview, &options.presets[1].role_ids)
+        );
+
+        h.vcs.fail_at.set("commit-gone");
+        let rewritten = block_on(review_options(&h.deps, &sample_pr(), None)).expect("options");
+        let offer = rewritten.re_review.expect("still offered");
+        assert_eq!((offer.changes_known, offer.changed_ranges), (false, 0));
+
+        // My review already covers the current head: nothing to re-review.
+        h.vcs.fail_at.clear();
+        *h.git_host.my_reviews.lock().expect("lock") = vec![review(
+            "r1",
+            ReviewState::Approved,
+            false,
+            Some(crate::fakes::FETCHED_HEAD),
+        )];
+        let current = block_on(review_options(&h.deps, &sample_pr(), None)).expect("options");
+        assert_eq!(current.re_review, None);
     }
 }

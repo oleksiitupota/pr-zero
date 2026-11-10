@@ -12,6 +12,7 @@ pub mod modes;
 pub mod notify_diff;
 pub mod pr;
 pub mod prompt;
+pub mod rereview;
 pub mod review;
 pub mod roles;
 pub mod run;

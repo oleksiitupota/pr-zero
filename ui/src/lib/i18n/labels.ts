@@ -4,6 +4,7 @@ import type {
   InboxList,
   InvalidReason,
   Mode,
+  PreviousStatusKind,
   RejectReason,
   ReviewState,
   RunStatus,
@@ -59,11 +60,17 @@ export const errorKey: Record<ErrorKind, MessageKey> = {
   internal: 'errorInternal',
 };
 
-/** Modes the start dialog can offer; a re-review has no entry because it is started elsewhere. */
-export const modeKey: Partial<Record<Mode, MessageKey>> = {
+export const modeKey: Record<Mode, MessageKey> = {
   quick: 'modeQuick',
   standard: 'modeStandard',
   deep: 'modeDeep',
+  're-review': 'modeReReview',
+};
+
+export const previousKey: Record<PreviousStatusKind, MessageKey> = {
+  fixed: 'previousFixed',
+  not_fixed: 'previousNotFixed',
+  obsolete: 'previousObsolete',
 };
 
 export const verdictKey: Record<Verdict, MessageKey> = {

@@ -8,6 +8,7 @@ use super::diff_parser::ParsedDiff;
 use super::grounding::clamp_lines;
 use super::ingest::ProcessedReview;
 use super::pr::Sha;
+use super::rereview::{self, PreviousView};
 use super::review::{Finding, FindingId, Severity};
 use super::verdict::{self, Verdict};
 
@@ -210,6 +211,17 @@ pub fn outgoing(
         body,
         comments,
     })
+}
+
+/// A re-review also tells the author what became of the earlier comments.
+pub fn with_previous(mut review: OutgoingReview, previous: &[PreviousView]) -> OutgoingReview {
+    if let Some(summary) = rereview::summary(previous) {
+        if !review.body.is_empty() {
+            review.body.push_str("\n\n");
+        }
+        review.body.push_str(&summary);
+    }
+    review
 }
 
 /// When the host rejects the inline comments, everything goes into the body instead.
@@ -455,6 +467,43 @@ mod tests {
             flat.body,
             "Two blocking problems in the user service.\n\n---\n\n`src/users/routes handler.ts:4`\n\n\
              **Warning: limit 0 becomes 50**\n\n`||` treats 0 as absent."
+        );
+    }
+
+    #[test]
+    fn a_re_review_reports_on_earlier_comments() {
+        use crate::domain::rereview::{PreviousStatusKind, PreviousThread};
+        let (review, diff) = processed();
+        let out = outgoing(
+            &review,
+            &ComposeState::default(),
+            &diff,
+            &Sha::new("a7a304b0c1"),
+            OPEN,
+        )
+        .expect("outgoing");
+        let view = |status| PreviousView {
+            thread: PreviousThread {
+                id: "t1".into(),
+                path: "src/users/service.ts".into(),
+                line: Some(13),
+                body: "Use a parameter.".into(),
+                resolved: false,
+                outdated: false,
+            },
+            status,
+            note: None,
+        };
+        let with = with_previous(out.clone(), &[view(Some(PreviousStatusKind::NotFixed))]);
+        assert_eq!(
+            with.body,
+            "Two blocking problems in the user service.\n\n\
+             **Previous comments:** 0 fixed, 1 not fixed, 0 obsolete.\n- `src/users/service.ts:13` — still open"
+        );
+        assert_eq!(
+            with_previous(out.clone(), &[view(None)]),
+            out,
+            "nothing judged, nothing added"
         );
     }
 }

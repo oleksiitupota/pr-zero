@@ -6,9 +6,11 @@ query MyReviews($owner: String!, $repo: String!, $number: Int!) {
     pullRequest(number: $number) {
       reviews(last: 100) {
         nodes {
+          id
           url
           body
           state
+          submittedAt
           author {
             login
           }

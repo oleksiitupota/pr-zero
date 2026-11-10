@@ -8,9 +8,11 @@
         "reviews": {
           "nodes": [
             {
+              "id": "PRR_kwDOS-oqVM8AAAABXIbSoA",
               "url": "https://github.com/acme/web/pull/3#pullrequestreview-5847306912",
               "body": "PR Zero publishing test. This review was posted by the app's end-to-end check and can be ignored.",
               "state": "COMMENTED",
+              "submittedAt": "2026-11-10T18:34:54Z",
               "author": {
                 "login": "octocat"
               },

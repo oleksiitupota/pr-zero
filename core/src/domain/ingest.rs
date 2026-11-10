@@ -6,6 +6,7 @@ use super::config::Config;
 use super::dedupe;
 use super::diff_parser::ParsedDiff;
 use super::grounding;
+use super::rereview::PreviousStatus;
 use super::review::{self, Expected, Finding, InvalidReview, RejectedFinding};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
@@ -15,6 +16,8 @@ pub struct ProcessedReview {
     pub findings: Vec<Finding>,
     /// Dropped findings with the reason, shown collapsed.
     pub rejected: Vec<RejectedFinding>,
+    /// Judgements on earlier comments; empty outside a re-review.
+    pub previous: Vec<PreviousStatus>,
 }
 
 pub fn process(
@@ -31,6 +34,7 @@ pub fn process(
         summary: valid.summary,
         findings: dedupe::run(grounded.kept),
         rejected,
+        previous: valid.previous,
     })
 }
 

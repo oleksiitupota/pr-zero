@@ -5,7 +5,7 @@ use std::path::{Component, Path, PathBuf};
 
 use pr_zero_core::domain::pr::RunId;
 use pr_zero_core::domain::run::DataLayout;
-use pr_zero_core::domain::run_folder::{RunFile, DONE_FILE, REVIEW_FILE};
+use pr_zero_core::domain::run_folder::{RunFile, DONE_FILE, PREVIOUS_FILE, REVIEW_FILE};
 use pr_zero_core::ports::run_files::{AgentOutput, RunFiles, RunFilesError};
 
 /// Output larger than this is not a review; reading it would only waste memory.
@@ -41,6 +41,7 @@ impl RunFiles for FsRunFiles {
         Ok(AgentOutput {
             review: read_if_present(&run_dir.join(REVIEW_FILE))?,
             done: read_if_present(&run_dir.join(DONE_FILE))?,
+            previous: read_if_present(&run_dir.join(PREVIOUS_FILE))?,
         })
     }
 
@@ -118,7 +119,10 @@ mod tests {
         );
 
         let empty = run_files.read_output(&run).expect("read");
-        assert_eq!((empty.review, empty.done), (None, None));
+        assert_eq!(
+            (empty.review, empty.done, empty.previous),
+            (None, None, None)
+        );
 
         fs::write(run_dir.join("review.json"), "{}").expect("agent writes");
         fs::write(run_dir.join("DONE"), "ab12cd34\n").expect("agent writes");

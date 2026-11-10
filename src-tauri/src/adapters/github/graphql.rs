@@ -1,11 +1,14 @@
 //! Reads GraphQL answers. Kept apart from the transport so it is tested on recorded responses.
 
+use pr_zero_core::domain::inbox::{ReviewRecord, ReviewState};
 use pr_zero_core::domain::pr::{PrRef, PrState, PullRequest, Sha};
+use pr_zero_core::domain::rereview::PreviousThread;
 use pr_zero_core::ports::git_host::{GitHostError, PostedReview};
 use serde::Deserialize;
 
 pub const PULL_REQUEST_QUERY: &str = include_str!("queries/pull_request.graphql");
 pub const MY_REVIEWS_QUERY: &str = include_str!("queries/my_reviews.graphql");
+pub const REVIEW_THREADS_QUERY: &str = include_str!("queries/review_threads.graphql");
 
 #[derive(Deserialize)]
 struct Response {
@@ -98,10 +101,14 @@ struct ReviewList {
 
 #[derive(Deserialize)]
 struct ReviewNode {
+    #[serde(default)]
+    id: String,
     url: String,
     #[serde(default)]
     body: String,
     state: String,
+    #[serde(rename = "submittedAt")]
+    submitted_at: Option<String>,
     author: Option<Actor>,
     /// Missing when the commit disappeared after a force-push.
     commit: Option<CommitNode>,
@@ -117,8 +124,33 @@ struct ReviewsResponse {
     data: Option<ReviewsData>,
 }
 
-/// The viewer's submitted reviews on one commit.
-pub fn parse_my_reviews(body: &str, commit: &Sha) -> Result<Vec<PostedReview>, GitHostError> {
+/// All of the viewer's submitted reviews, oldest first, for finding the last one that says something.
+pub fn parse_review_records(body: &str) -> Result<Vec<ReviewRecord>, GitHostError> {
+    let (viewer, nodes) = my_review_nodes(body)?;
+    Ok(nodes
+        .into_iter()
+        .filter_map(|review| {
+            let state = match review.state.as_str() {
+                "APPROVED" => ReviewState::Approved,
+                "CHANGES_REQUESTED" => ReviewState::ChangesRequested,
+                "COMMENTED" => ReviewState::Commented,
+                "DISMISSED" => ReviewState::Dismissed,
+                _ => return None,
+            };
+            Some(ReviewRecord {
+                id: review.id,
+                author: viewer.clone(),
+                state,
+                has_body: !review.body.trim().is_empty(),
+                commit: review.commit.map(|commit| Sha::new(commit.oid)),
+                submitted_at: review.submitted_at,
+            })
+        })
+        .collect())
+}
+
+/// The viewer's own review nodes, without unsubmitted drafts.
+fn my_review_nodes(body: &str) -> Result<(String, Vec<ReviewNode>), GitHostError> {
     let response: ReviewsResponse = serde_json::from_str(body)
         .map_err(|_| GitHostError::Failed("unreadable answer from the git host".into()))?;
     let data = response.data.ok_or(GitHostError::NotFound)?;
@@ -131,7 +163,7 @@ pub fn parse_my_reviews(body: &str, commit: &Sha) -> Result<Vec<PostedReview>, G
         .and_then(|repository| repository.pull_request)
         .map(|node| node.reviews.nodes)
         .ok_or(GitHostError::NotFound)?;
-    Ok(nodes
+    let mine = nodes
         .into_iter()
         .filter(|review| review.state != "PENDING")
         .filter(|review| {
@@ -140,6 +172,99 @@ pub fn parse_my_reviews(body: &str, commit: &Sha) -> Result<Vec<PostedReview>, G
                 .as_ref()
                 .is_some_and(|author| author.login == viewer)
         })
+        .collect();
+    Ok((viewer, mine))
+}
+
+#[derive(Deserialize)]
+struct ThreadsResponse {
+    data: Option<ThreadsData>,
+}
+
+#[derive(Deserialize)]
+struct ThreadsData {
+    viewer: Option<Actor>,
+    repository: Option<ThreadsRepository>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ThreadsRepository {
+    pull_request: Option<ThreadsNode>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ThreadsNode {
+    review_threads: ThreadList,
+}
+
+#[derive(Deserialize)]
+struct ThreadList {
+    nodes: Vec<ThreadNode>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ThreadNode {
+    id: String,
+    #[serde(default)]
+    is_resolved: bool,
+    #[serde(default)]
+    is_outdated: bool,
+    #[serde(default)]
+    path: String,
+    line: Option<u32>,
+    comments: ThreadComments,
+}
+
+#[derive(Deserialize)]
+struct ThreadComments {
+    nodes: Vec<ThreadComment>,
+}
+
+#[derive(Deserialize)]
+struct ThreadComment {
+    #[serde(default)]
+    body: String,
+    author: Option<Actor>,
+}
+
+/// Review threads the viewer started: the first comment of each is theirs.
+pub fn parse_review_threads(body: &str) -> Result<Vec<PreviousThread>, GitHostError> {
+    let response: ThreadsResponse = serde_json::from_str(body)
+        .map_err(|_| GitHostError::Failed("unreadable answer from the git host".into()))?;
+    let data = response.data.ok_or(GitHostError::NotFound)?;
+    let viewer = data
+        .viewer
+        .map(|actor| actor.login)
+        .ok_or(GitHostError::Unauthorized)?;
+    let threads = data
+        .repository
+        .and_then(|repository| repository.pull_request)
+        .map(|node| node.review_threads.nodes)
+        .ok_or(GitHostError::NotFound)?;
+    Ok(threads
+        .into_iter()
+        .filter_map(|thread| {
+            let first = thread.comments.nodes.into_iter().next()?;
+            (first.author?.login == viewer).then_some(PreviousThread {
+                id: thread.id,
+                path: thread.path,
+                line: thread.line,
+                body: first.body,
+                resolved: thread.is_resolved,
+                outdated: thread.is_outdated,
+            })
+        })
+        .collect())
+}
+
+/// The viewer's submitted reviews on one commit.
+pub fn parse_my_reviews(body: &str, commit: &Sha) -> Result<Vec<PostedReview>, GitHostError> {
+    let (_viewer, nodes) = my_review_nodes(body)?;
+    Ok(nodes
+        .into_iter()
         .filter(|review| {
             review
                 .commit
@@ -296,6 +421,43 @@ mod tests {
         assert_eq!(reviews.len(), 1);
         assert!(reviews[0].body.starts_with("PR Zero publishing test."));
         assert!(reviews[0].url.ends_with("#pullrequestreview-5847306912"));
+    }
+
+    #[test]
+    fn reads_recorded_review_records_and_threads() {
+        let records = parse_review_records(include_str!("fixtures/my_reviews_recorded.json"))
+            .expect("parsed");
+        assert_eq!(records.len(), 1);
+        let record = &records[0];
+        assert_eq!(
+            (record.state, record.has_body),
+            (ReviewState::Commented, true)
+        );
+        assert_eq!(
+            record.commit.as_ref().map(Sha::as_str),
+            Some("1c2d64c3e5be5a14a5836c3f9b09d9c6ac05441a")
+        );
+        assert!(!record.id.is_empty() && record.submitted_at.is_some());
+
+        let threads = parse_review_threads(include_str!("fixtures/review_threads_recorded.json"))
+            .expect("parsed");
+        assert_eq!(threads.len(), 1);
+        let thread = &threads[0];
+        assert_eq!(
+            (thread.path.as_str(), thread.line),
+            (".claude/agents/brainstorm.md", Some(5))
+        );
+        assert!(thread
+            .body
+            .starts_with("**Suggestion: Test comment from PR Zero**"));
+        assert!(!thread.resolved && !thread.outdated);
+
+        // A thread someone else started is not mine to judge.
+        let other = include_str!("fixtures/review_threads_recorded.json").replace(
+            "\"login\": \"octocat\"\n                    }\n                  }",
+            "\"login\": \"hubot\"\n                    }\n                  }",
+        );
+        assert!(parse_review_threads(&other).expect("parsed").is_empty());
     }
 
     #[test]

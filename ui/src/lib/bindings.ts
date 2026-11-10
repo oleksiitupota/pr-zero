@@ -8,7 +8,7 @@ export const commands = {
 	appInfo: () => __TAURI_INVOKE<AppInfo>("app_info"),
 	lookupPr: (url: string) => typedError<PrLookup_Serialize, AppError_Serialize>(__TAURI_INVOKE("lookup_pr", { url })),
 	/**  Fetches the pull request into the local clone and says which roles and mode fit it. */
-	reviewOptions: (pr: PrRef, clonePath: string | null) => typedError<ReviewOptions, AppError_Serialize>(__TAURI_INVOKE("review_options", { pr, clonePath })),
+	reviewOptions: (pr: PrRef, clonePath: string | null) => typedError<ReviewOptions_Serialize, AppError_Serialize>(__TAURI_INVOKE("review_options", { pr, clonePath })),
 	startReview: (request: StartReviewRequest_Deserialize) => typedError<Run_Serialize, AppError_Serialize>(__TAURI_INVOKE("start_review", { request })),
 	listRuns: () => typedError<Run_Serialize[], AppError_Serialize>(__TAURI_INVOKE("list_runs")),
 	/**  Checks for output first, so the view is right even if a file event was missed. */
@@ -266,6 +266,50 @@ export type PrRef = {
 
 export type PrState = "open" | "closed" | "merged";
 
+export type PreviousStatusKind = "fixed" | "not_fixed" | "obsolete";
+
+/**  One of my earlier review comments, as the host has it now. */
+export type PreviousThread = PreviousThread_Serialize | PreviousThread_Deserialize;
+
+/**  One of my earlier review comments, as the host has it now. */
+export type PreviousThread_Deserialize = {
+	id: string,
+	path: string,
+	/**  Missing when the commented line no longer exists. */
+	line?: number | null,
+	body: string,
+	resolved: boolean,
+	outdated: boolean,
+};
+
+/**  One of my earlier review comments, as the host has it now. */
+export type PreviousThread_Serialize = {
+	id: string,
+	path: string,
+	/**  Missing when the commented line no longer exists. */
+	line: number | null,
+	body: string,
+	resolved: boolean,
+	outdated: boolean,
+};
+
+/**  An earlier comment together with the agent's judgement, if it gave one. */
+export type PreviousView = PreviousView_Serialize | PreviousView_Deserialize;
+
+/**  An earlier comment together with the agent's judgement, if it gave one. */
+export type PreviousView_Deserialize = {
+	thread: PreviousThread_Deserialize,
+	status?: PreviousStatusKind | null,
+	note?: string | null,
+};
+
+/**  An earlier comment together with the agent's judgement, if it gave one. */
+export type PreviousView_Serialize = {
+	thread: PreviousThread_Serialize,
+	status: PreviousStatusKind | null,
+	note: string | null,
+};
+
 /**  What the host knows about a pull request at the moment it was asked. */
 export type PullRequest = {
 	pr: PrRef,
@@ -284,6 +328,13 @@ export type PullRequest = {
 	viewerIsAuthor: boolean,
 	/**  The viewer has an unsubmitted review draft; the host refuses a second review until it is gone. */
 	hasPendingReview: boolean,
+};
+
+export type ReReviewOffer = {
+	/**  False when the reviewed commit is gone: the whole diff is reviewed again. */
+	changesKnown: boolean,
+	changedRanges: number,
+	previousComments: number,
 };
 
 export type RejectReason = 
@@ -306,7 +357,9 @@ export type RejectedFinding_Serialize = {
 	reason: RejectReason,
 };
 
-export type ReviewOptions = {
+export type ReviewOptions = ReviewOptions_Serialize | ReviewOptions_Deserialize;
+
+export type ReviewOptions_Deserialize = {
 	roles: RoleOption[],
 	presets: ModePreset[],
 	suggestedMode: Mode,
@@ -315,6 +368,21 @@ export type ReviewOptions = {
 	rulesPresent: boolean,
 	/**  Role files that could not be read and were left out. */
 	skippedRoleFiles: string[],
+	/**  Present when I reviewed this pull request before and it changed since. */
+	reReview?: ReReviewOffer | null,
+};
+
+export type ReviewOptions_Serialize = {
+	roles: RoleOption[],
+	presets: ModePreset[],
+	suggestedMode: Mode,
+	smartDiff: SmartDiffSummary,
+	/**  The base branch has rule files, so the rules role can be used. */
+	rulesPresent: boolean,
+	/**  Role files that could not be read and were left out. */
+	skippedRoleFiles: string[],
+	/**  Present when I reviewed this pull request before and it changed since. */
+	reReview: ReReviewOffer | null,
 };
 
 export type ReviewState = "approved" | "changesRequested" | "commented" | "dismissed" | "pending";
@@ -344,6 +412,8 @@ export type ReviewView_Deserialize = {
 	finished: boolean,
 	/**  What to paste into the agent's terminal when the output is unusable. */
 	repairMessage?: string | null,
+	/**  Re-review: my earlier comments with the agent's judgement on each. */
+	previous: PreviousView_Deserialize[],
 };
 
 export type ReviewView_Serialize = {
@@ -369,6 +439,8 @@ export type ReviewView_Serialize = {
 	finished: boolean,
 	/**  What to paste into the agent's terminal when the output is unusable. */
 	repairMessage: string | null,
+	/**  Re-review: my earlier comments with the agent's judgement on each. */
+	previous: PreviousView_Serialize[],
 };
 
 /**  Where a role comes from; a later layer overrides an earlier one with the same id. */

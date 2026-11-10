@@ -2,15 +2,15 @@
 
 use std::path::Path;
 
-use super::review_context::gather;
+use super::review_context::{gather, gather_re_review};
 use super::runs::{self, StateError};
 use super::{settings, Deps};
 use crate::domain::pr::{PrRef, PullRequest, RunId, Sha};
-use crate::domain::prompt::PromptInput;
+use crate::domain::prompt::{PromptInput, ReReviewPrompt};
 use crate::domain::review::Mode;
 use crate::domain::roles::{Role, RULES_COMPLIANCE};
 use crate::domain::run::{self, Run};
-use crate::domain::run_folder::{self, RunFolderInput};
+use crate::domain::run_folder::{self, ReReviewFiles, RunFolderInput};
 use crate::domain::run_state::{RunEvent, RunStatus};
 use crate::domain::settings::Settings;
 use crate::ports::git_host::GitHostError;
@@ -148,6 +148,16 @@ async fn prepare(
     } else {
         &[]
     };
+    let re_review = match run.mode {
+        Mode::ReReview => Some(
+            gather_re_review(deps, &run.pr, clone, &context)
+                .await?
+                .ok_or(
+                    "nothing to re-review: no earlier review of yours, or nothing changed since",
+                )?,
+        ),
+        _ => None,
+    };
 
     let worktree = deps.layout.worktree(&run.id);
     deps.vcs
@@ -176,9 +186,16 @@ async fn prepare(
                 run_dir: &run_dir_text,
                 worktree: &worktree_text,
                 review_language: &settings.review_language,
+                re_review: re_review.as_ref().map(|data| ReReviewPrompt {
+                    changes_known: data.changed.is_some(),
+                }),
             },
             roles: &roles,
             rules,
+            re_review: re_review.as_ref().map(|data| ReReviewFiles {
+                threads: &data.threads,
+                changed: data.changed.as_deref(),
+            }),
             diff: &context.diff,
             settings_template: &template,
         },
@@ -448,5 +465,93 @@ mod tests {
                 "{role}"
             );
         }
+    }
+
+    fn re_review_input() -> StartReviewInput {
+        StartReviewInput {
+            mode: Mode::ReReview,
+            ..input(Some("/code/web"))
+        }
+    }
+
+    fn reviewed_before(h: &Harness) {
+        use crate::domain::inbox::tests::review;
+        use crate::domain::inbox::ReviewState;
+        use crate::domain::rereview::PreviousThread;
+        *h.git_host.my_reviews.lock().expect("lock") = vec![review(
+            "r1",
+            ReviewState::ChangesRequested,
+            true,
+            Some(crate::fakes::REVIEWED),
+        )];
+        *h.git_host.threads.lock().expect("lock") = vec![PreviousThread {
+            id: "t1".into(),
+            path: "src/users/service.ts".into(),
+            line: Some(13),
+            body: "Use a parameter.".into(),
+            resolved: false,
+            outdated: false,
+        }];
+    }
+
+    #[test]
+    fn a_re_review_hands_over_earlier_comments_and_what_changed() {
+        let h = harness();
+        reviewed_before(&h);
+        let run = block_on(start_review(&h.deps, re_review_input())).expect("started");
+        assert_eq!(run.mode, Mode::ReReview);
+
+        let written = h.run_files.written.lock().expect("lock");
+        let files = written.get(run.id.as_str()).expect("run files");
+        let content = |path: &str| {
+            files
+                .iter()
+                .find(|f| f.path == path)
+                .map(|f| f.content.as_str())
+                .unwrap_or("")
+        };
+        assert!(content("previous.json").contains("Use a parameter."));
+        assert!(content("diff/index.md").contains("- src/users/service.ts: 23-27"));
+        assert!(content("prompt.md").contains("# Re-review"));
+        assert!(content("prompt.md").contains("Mode: re-review"));
+        let calls = h.vcs.calls.lock().expect("lock");
+        assert!(
+            calls.contains(&format!("diff reviewed-sha..{FETCHED_HEAD}")),
+            "{calls:?}"
+        );
+    }
+
+    #[test]
+    fn a_rewritten_history_turns_the_re_review_into_a_full_one() {
+        let h = harness();
+        reviewed_before(&h);
+        h.vcs.fail_at.set("commit-gone");
+        let run = block_on(start_review(&h.deps, re_review_input())).expect("started");
+        let written = h.run_files.written.lock().expect("lock");
+        let files = written.get(run.id.as_str()).expect("run files");
+        let content = |path: &str| {
+            files
+                .iter()
+                .find(|f| f.path == path)
+                .map(|f| f.content.as_str())
+                .unwrap_or("")
+        };
+        assert!(content("prompt.md").contains("review the whole diff again"));
+        assert!(!content("diff/index.md").contains("Changed since the last review"));
+        assert!(
+            content("previous.json").contains("t1"),
+            "earlier comments are still judged"
+        );
+    }
+
+    #[test]
+    fn a_re_review_needs_an_earlier_review() {
+        let h = harness();
+        let Err(StartReviewError::PrepareFailed { message, .. }) =
+            block_on(start_review(&h.deps, re_review_input()))
+        else {
+            panic!("expected a preparation failure");
+        };
+        assert!(message.contains("nothing to re-review"), "{message}");
     }
 }

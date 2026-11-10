@@ -8,7 +8,8 @@ link → fetch → run folder → agent in a terminal → validated findings →
 Five built-in roles, Quick / Standard / Deep modes with a suggestion, team roles and rules from the base branch.
 The inbox: four lists polled in the background, my-review status per row, hide until updated, a count in the
 tray and on the Dock icon, notifications for new events.
-Not yet: re-review, onboarding, settings screen, cleanup. See `SPEC.md §16`.
+Re-review: looks at what changed since your last review and judges your earlier comments.
+Not yet: onboarding, settings screen, cleanup. See `SPEC.md §16`.
 
 ## Prerequisites
 

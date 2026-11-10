@@ -38,6 +38,8 @@ pub trait Vcs: Send + Sync {
         pr: &PrRef,
         base_ref: &str,
     ) -> Result<FetchedPr, VcsError>;
+    /// False when the commit is not in the clone, as after a force-push dropped it.
+    async fn has_commit(&self, clone: &Path, sha: &Sha) -> Result<bool, VcsError>;
     async fn add_worktree(&self, clone: &Path, at: &Sha, path: &Path) -> Result<(), VcsError>;
     /// Raw unified diff; parsing belongs to the domain.
     async fn diff(&self, clone: &Path, from: &Sha, to: &Sha) -> Result<String, VcsError>;

@@ -158,6 +158,19 @@ impl Vcs for GitCli {
         })
     }
 
+    async fn has_commit(&self, clone: &Path, sha: &Sha) -> Result<bool, VcsError> {
+        // Anything but a plain object id could be read as an option or a revision expression.
+        if sha.as_str().is_empty() || !sha.as_str().bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return Ok(false);
+        }
+        let commit = format!("{}^{{commit}}", sha.as_str());
+        match self.run(clone, &args(["cat-file", "-e", &commit])).await {
+            Ok(_) => Ok(true),
+            Err(VcsError::Failed(_)) => Ok(false),
+            Err(other) => Err(other),
+        }
+    }
+
     async fn add_worktree(&self, clone: &Path, at: &Sha, path: &Path) -> Result<(), VcsError> {
         let mut command = args(["-c", "core.longpaths=true", "worktree", "add", "--detach"]);
         command.push(path.into());
@@ -510,6 +523,34 @@ mod tests {
             .await
             .expect("read");
         assert!(missing.is_empty());
+    }
+
+    #[tokio::test]
+    async fn knows_whether_a_reviewed_commit_is_still_there() {
+        let f = fixture(&[]);
+        let fetched = fetch(&f).await;
+        assert_eq!(f.git.has_commit(&f.clone, &fetched.head).await, Ok(true));
+
+        // A force-push drops the reviewed commit from the pull request; it was fetched, so it stays reachable.
+        sh(&f.author, &["reset", "-q", "--hard", "main"]);
+        commit(&f.author, "a.txt", "rewritten\n", "rewritten");
+        publish_pr(&f.author);
+        fetch(&f).await;
+        assert_eq!(f.git.has_commit(&f.clone, &fetched.head).await, Ok(true));
+
+        let never_fetched = Sha::new("0123456789abcdef0123456789abcdef01234567");
+        assert_eq!(
+            f.git.has_commit(&f.clone, &never_fetched).await,
+            Ok(false),
+            "unreachable reviewed commit"
+        );
+        for odd in ["", "--help", "HEAD", "main~1"] {
+            assert_eq!(
+                f.git.has_commit(&f.clone, &Sha::new(odd)).await,
+                Ok(false),
+                "{odd}"
+            );
+        }
     }
 
     #[tokio::test]

@@ -28,7 +28,12 @@ pub async fn post_review(deps: &Deps, run_id: &RunId) -> Result<Run, PostReviewE
     if run.status != RunStatus::Ready {
         return Err(StateError::NotReady.into());
     }
-    let Loaded::Ready { review, diff } = load_output(deps, &run).await? else {
+    let Loaded::Ready {
+        review,
+        diff,
+        previous,
+    } = load_output(deps, &run).await?
+    else {
         return Err(StateError::NotReady.into());
     };
 
@@ -41,6 +46,7 @@ pub async fn post_review(deps: &Deps, run_id: &RunId) -> Result<Run, PostReviewE
         stale: pull_request.head_sha != run.head_sha,
     };
     let outgoing = compose::outgoing(&review, &run.compose, &diff, &run.head_sha, limits)?;
+    let outgoing = compose::with_previous(outgoing, &previous);
 
     // An earlier attempt may have reached the host without its answer reaching us.
     let already_there = deps
@@ -238,5 +244,72 @@ mod tests {
             Err(PostReviewError::State(StateError::NotReady))
         ));
         assert!(h.git_host.post_attempts.lock().expect("lock").is_empty());
+    }
+
+    #[test]
+    fn a_re_review_shows_and_publishes_what_became_of_earlier_comments() {
+        use crate::app::load_review::load_review;
+        use crate::domain::inbox::tests::review;
+        use crate::domain::inbox::ReviewState;
+        use crate::domain::rereview::{PreviousStatusKind, PreviousThread};
+        use crate::fakes::REVIEWED;
+
+        let h = harness();
+        let mut current = sample_pull_request();
+        current.head_sha = Sha::new(FETCHED_HEAD);
+        *h.git_host.response.lock().expect("lock") = Ok(current);
+        *h.git_host.my_reviews.lock().expect("lock") = vec![review(
+            "r1",
+            ReviewState::ChangesRequested,
+            true,
+            Some(REVIEWED),
+        )];
+        let thread = |id: &str, line| PreviousThread {
+            id: id.into(),
+            path: "src/users/service.ts".into(),
+            line: Some(line),
+            body: format!("comment {id}"),
+            resolved: false,
+            outdated: false,
+        };
+        *h.git_host.threads.lock().expect("lock") = vec![thread("t1", 13), thread("t2", 21)];
+
+        let input = StartReviewInput {
+            pr: sample_pr(),
+            mode: Mode::ReReview,
+            role_ids: vec!["general".into()],
+            clone_path: Some("/code/web".into()),
+        };
+        let run = block_on(start_review(&h.deps, input)).expect("started").id;
+        let output = format!(
+            r#"{{"runId":"{}","pr":{{"headSha":"{FETCHED_HEAD}"}},"summary":"Second round.","findings":[],
+               "previous":[{{"threadId":"t1","status":"not_fixed","note":"the query is still built from text"}},
+                           {{"threadId":"t2","status":"fixed"}}]}}"#,
+            run.as_str()
+        );
+        h.run_files.agent_writes(&run, Some(&output), true);
+        ingest_review(&h.deps, &run).expect("ingested");
+
+        let view = block_on(load_review(&h.deps, &run)).expect("view");
+        let statuses: Vec<_> = view
+            .previous
+            .iter()
+            .map(|p| (p.thread.id.as_str(), p.status))
+            .collect();
+        assert_eq!(
+            statuses,
+            vec![
+                ("t1", Some(PreviousStatusKind::NotFixed)),
+                ("t2", Some(PreviousStatusKind::Fixed))
+            ]
+        );
+
+        post(&h, &run).expect("posted");
+        let attempts = h.git_host.post_attempts.lock().expect("lock");
+        assert_eq!(
+            attempts[0].body,
+            "Second round.\n\n**Previous comments:** 1 fixed, 1 not fixed, 0 obsolete.\n\
+             - `src/users/service.ts:13` — the query is still built from text"
+        );
     }
 }

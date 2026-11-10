@@ -232,6 +232,7 @@ pr-zero/
   package.json  vite.config.ts  svelte.config.js  tsconfig.json   # UI-інструменти в корені, код UI — в ui/
   core/src/
     domain/  {pr.rs, inbox.rs, smart_diff.rs, roles.rs, glob.rs, modes.rs, review.rs, ingest.rs, compose.rs,
+              rereview.rs (у спеці раніше — delta.rs),
               grounding.rs, dedupe.rs, verdict.rs, snippet.rs, delta.rs, prompt.rs, session_settings.rs, run_folder.rs, run.rs, settings.rs,
               notify_diff.rs, run_state.rs, config.rs, diff_parser.rs}
     ports/   {git_host.rs, vcs.rs, terminal.rs, run_files.rs, role_catalog.rs, store.rs, notifier.rs, clock.rs,
@@ -858,6 +859,18 @@ Claude Code 2.1.322, тестовий «код PR» з хуком, skill і `CLA
 - `deny: ["Bash"]` перекриває вужчий `allow: ["Bash(echo *)"]` — перевірено правилом у тому ж файлі налаштувань,
   не в `~/.claude/settings.json`.
 
+Перевірено 2026-11-10, **Re-review** (крок 7) — живий прогін на власному PR `dev-digest#1` (7 комітів), де
+тестове рев'ю поставлено на старішому коміті:
+- діалог запропонував Re-review: «92 changed places · 1 earlier comments to check»;
+- у папці запуску: `previous.json` зі справжнім тредом з GitHub, у `diff/index.md` — розділ «Changed since the
+  last review» з діапазонами рядків, у промпті — розділ Re-review;
+- після `review.json` зі статусом зауваження екран показав блок «Earlier comments» (`not fixed` + примітка);
+  підсумок статусів додається в тіло рев'ю при публікації (тест на фейках, вживу не публікувалось);
+- агента зупинено одразу, `review.json` підкладено вручну — справжній прогін агента в режимі Re-review не робився.
+- Тестами покрито: недосяжний рев'юваний коміт → повне рев'ю з попередніми зауваженнями; рев'ю вже на
+  поточному HEAD → Re-review не пропонується; зміни з base-гілки не потрапляють у діапазони.
+- Діапазони — це додані після рев'ю рядки, що лежать у hunk-ах диффу PR (ті самі рядки, які приймає grounding).
+
 Перевірено 2026-11-10, **сповіщення й бейдж на macOS** — живий прогін зі справжньою подією інбоксу:
 - плагін `tauri-plugin-notification` на macOS ходить через застарілий `NSUserNotification`: сповіщення
   потрапляло в Центр сповіщень, але банер на екрані не спливав. Тому на macOS адаптер сповіщень працює
@@ -889,8 +902,7 @@ Claude Code 2.1.322, тестовий «код PR» з хуком, skill і `CLA
 три шари (особисті файли в `<config>/roles/`, командні з `.review/roles/` на **base-коміті** — тест, де PR
 підміняє роль, читає стару версію), правила з `.claude/rules/` і `.review/rules/` потрапляють у папку запуску
 лише разом з роллю правил.
-- Відкладено: режим Re-review (піде разом зі списком «Оновлено після мого рев'ю»); `modes.yaml` у шарах —
-  пороги поки лише в `config.rs`; сам запуск з кількома ролями вживу не проганявся (перевірено на кроці 0).
+- Відкладено: `modes.yaml` у шарах — пороги поки лише в `config.rs`; сам запуск з кількома ролями вживу не проганявся (перевірено на кроці 0).
 - Діалог запуску тепер у два кроки: посилання → (шлях до клону, якщо невідомий) → fetch і варіанти → Start.
   Автовибір рахується з локального диффу, а не зі списку файлів API, тому він точний і для PR понад 100 файлів.
 

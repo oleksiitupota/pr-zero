@@ -10,6 +10,7 @@ use crate::domain::compose::{self, Decision, Limits};
 use crate::domain::diff_parser::{self, ParsedDiff};
 use crate::domain::ingest::{self, ProcessedReview};
 use crate::domain::pr::RunId;
+use crate::domain::rereview::{self, PreviousView};
 use crate::domain::review::{self, Expected, Finding, InvalidReason, RejectedFinding};
 use crate::domain::run::Run;
 use crate::domain::run_state::RunStatus;
@@ -51,6 +52,8 @@ pub struct ReviewView {
     pub finished: bool,
     /// What to paste into the agent's terminal when the output is unusable.
     pub repair_message: Option<String>,
+    /// Re-review: my earlier comments with the agent's judgement on each.
+    pub previous: Vec<PreviousView>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -68,6 +71,7 @@ pub(crate) enum Loaded {
     Ready {
         review: ProcessedReview,
         diff: ParsedDiff,
+        previous: Vec<PreviousView>,
     },
 }
 
@@ -100,7 +104,19 @@ pub(crate) async fn load_output(deps: &Deps, run: &Run) -> Result<Loaded, LoadRe
         head_sha: &run.head_sha,
     };
     Ok(match ingest::process(&raw, expected, &diff, &deps.config) {
-        Ok(review) => Loaded::Ready { review, diff },
+        Ok(review) => {
+            let threads = output
+                .previous
+                .as_deref()
+                .map(rereview::parse_previous_json)
+                .unwrap_or_default();
+            let previous = rereview::join(&threads, &review.previous);
+            Loaded::Ready {
+                review,
+                diff,
+                previous,
+            }
+        }
         Err(invalid) => Loaded::Invalid(invalid.reasons),
     })
 }
@@ -126,6 +142,7 @@ pub async fn load_review(deps: &Deps, run_id: &RunId) -> Result<ReviewView, Load
         invalid: Vec::new(),
         finished: false,
         repair_message: None,
+        previous: Vec::new(),
         run,
     };
     match load_output(deps, &view.run).await? {
@@ -135,8 +152,13 @@ pub async fn load_review(deps: &Deps, run_id: &RunId) -> Result<ReviewView, Load
             view.repair_message = Some(review::repair_message(&reasons));
             view.invalid = reasons;
         }
-        Loaded::Ready { review, diff } => {
+        Loaded::Ready {
+            review,
+            diff,
+            previous,
+        } => {
             let state = &view.run.compose;
+            view.previous = previous;
             view.finished = true;
             view.summary = state.summary(&review).to_owned();
             view.suggested_verdict = compose::suggested_verdict(&review, state, limits);

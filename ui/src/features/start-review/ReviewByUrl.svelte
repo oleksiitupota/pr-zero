@@ -90,6 +90,14 @@
     return parts.join(' · ');
   }
 
+  function reReviewHint(offer: NonNullable<ReviewOptions['reReview']>): string {
+    const comments = `${offer.previousComments} ${t('reReviewComments')}`;
+    if (!offer.changesKnown) {
+      return `${t('reReviewRewritten')} · ${comments}`;
+    }
+    return `${t('reReviewKnown')}: ${offer.changedRanges} ${t('reReviewRanges')} · ${comments}`;
+  }
+
   function chooseMode(next: Mode) {
     mode = next;
     selectedRoles = options?.presets.find((preset) => preset.mode === next)?.roleIds ?? [];
@@ -163,14 +171,17 @@
         <fieldset class="modes">
           <legend>{t('modeLabel')}</legend>
           {#each options.presets as preset (preset.mode)}
-            {@const key = modeKey[preset.mode]}
             <label class="option">
               <input type="radio" name="mode" checked={mode === preset.mode} onchange={() => chooseMode(preset.mode)} />
-              <span>{key ? t(key) : preset.mode}</span>
+              <span>{t(modeKey[preset.mode])}</span>
               {#if options.suggestedMode === preset.mode}<span class="hint">({t('modeSuggested')})</span>{/if}
             </label>
           {/each}
         </fieldset>
+
+        {#if options.reReview}
+          <p class="hint">{reReviewHint(options.reReview)}</p>
+        {/if}
 
         <fieldset>
           <legend>{t('rolesLabel')} · {selectedRoles.length} {t('passes')}</legend>

@@ -11,6 +11,8 @@ pub struct AgentOutput {
     pub review: Option<String>,
     /// Content of the completion marker; present once the agent says it is finished.
     pub done: Option<String>,
+    /// The earlier comments the run was given, for a re-review.
+    pub previous: Option<String>,
 }
 
 pub trait RunFiles: Send + Sync {

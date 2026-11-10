@@ -1,8 +1,9 @@
 use async_trait::async_trait;
 
 use crate::domain::compose::OutgoingReview;
-use crate::domain::inbox::InboxSnapshot;
+use crate::domain::inbox::{InboxSnapshot, ReviewRecord};
 use crate::domain::pr::{PrRef, PullRequest, Sha};
+use crate::domain::rereview::PreviousThread;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum GitHostError {
@@ -38,6 +39,10 @@ pub trait GitHost: Send + Sync {
     /// The pull requests waiting for my review, reviewed by me, and written by me.
     async fn inbox(&self, scope: &InboxScope) -> Result<InboxSnapshot, GitHostError>;
     async fn pr(&self, pr: &PrRef) -> Result<PullRequest, GitHostError>;
+    /// All of the viewer's reviews of a pull request, oldest first.
+    async fn my_reviews(&self, pr: &PrRef) -> Result<Vec<ReviewRecord>, GitHostError>;
+    /// The review threads the viewer started, as they are now.
+    async fn my_review_threads(&self, pr: &PrRef) -> Result<Vec<PreviousThread>, GitHostError>;
     /// The viewer's submitted reviews on one commit; used to avoid publishing the same review twice.
     async fn my_reviews_on(
         &self,

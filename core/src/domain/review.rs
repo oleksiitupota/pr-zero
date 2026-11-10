@@ -6,6 +6,7 @@ use serde_json::Value;
 
 use super::config::Config;
 use super::pr::{RunId, Sha};
+use super::rereview::{PreviousStatus, PreviousStatusKind};
 
 pub const SCHEMA_VERSION: u32 = 1;
 const DEFAULT_ROLE: &str = "general";
@@ -21,6 +22,17 @@ pub struct AgentReview {
     pub roles: Vec<String>,
     pub summary: String,
     pub findings: Vec<AgentFinding>,
+    /// Re-review only: what became of each earlier comment from `previous.json`.
+    pub previous: Option<Vec<AgentPreviousStatus>>,
+}
+
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentPreviousStatus {
+    /// The `id` of the entry in `previous.json`.
+    pub thread_id: String,
+    pub status: PreviousStatusKind,
+    pub note: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]
@@ -143,6 +155,8 @@ pub struct ValidReview {
     pub summary: String,
     pub findings: Vec<Finding>,
     pub rejected: Vec<RejectedFinding>,
+    /// Judgements on earlier comments; empty outside a re-review.
+    pub previous: Vec<PreviousStatus>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type, thiserror::Error)]
@@ -238,7 +252,35 @@ pub fn validate(
         summary: text(&value, "summary").unwrap_or_default(),
         findings,
         rejected,
+        previous: read_previous(&value),
     })
+}
+
+/// Unusable entries are dropped: a missing judgement only shows the comment as not judged.
+fn read_previous(value: &Value) -> Vec<PreviousStatus> {
+    let Some(items) = value.get("previous").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    items
+        .iter()
+        .filter_map(|item| {
+            let status = match text(item, "status")?
+                .to_ascii_lowercase()
+                .replace(['-', ' '], "_")
+                .as_str()
+            {
+                "fixed" => PreviousStatusKind::Fixed,
+                "not_fixed" | "notfixed" => PreviousStatusKind::NotFixed,
+                "obsolete" => PreviousStatusKind::Obsolete,
+                _ => return None,
+            };
+            Some(PreviousStatus {
+                thread_id: text(item, "threadId")?,
+                status,
+                note: text(item, "note"),
+            })
+        })
+        .collect()
 }
 
 /// Stable across re-reads of the same file, so user decisions stay attached.
@@ -531,6 +573,31 @@ mod tests {
             "review.json is invalid: `runId` does not match this run; `findings` is not an array. \
              Fix it, then rewrite DONE."
         );
+    }
+
+    #[test]
+    fn reads_judgements_on_earlier_comments() {
+        let raw = r#"{"runId":"r1","pr":{"headSha":"abc"},"findings":[],"previous":[
+            {"threadId":"t1","status":"fixed"},
+            {"threadId":"t2","status":"Not-Fixed","note":" still there "},
+            {"threadId":"t3","status":"obsolete","note":""},
+            {"threadId":"t4","status":"maybe"},
+            {"status":"fixed"},
+            "junk"]}"#;
+        let previous = check(raw).expect("valid").previous;
+        let view: Vec<_> = previous
+            .iter()
+            .map(|p| (p.thread_id.as_str(), p.status, p.note.as_deref()))
+            .collect();
+        assert_eq!(
+            view,
+            vec![
+                ("t1", PreviousStatusKind::Fixed, None),
+                ("t2", PreviousStatusKind::NotFixed, Some("still there")),
+                ("t3", PreviousStatusKind::Obsolete, None),
+            ]
+        );
+        assert!(check(&review(GOOD)).expect("valid").previous.is_empty());
     }
 
     #[test]

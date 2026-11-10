@@ -9,6 +9,8 @@ export type {
   InboxItem,
   InboxList,
   MyReviewStatus,
+  PreviousStatusKind,
+  PreviousView,
   ReviewState,
   Mode,
   ReviewOptions,

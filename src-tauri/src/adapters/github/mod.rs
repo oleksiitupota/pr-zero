@@ -9,8 +9,9 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use pr_zero_core::domain::compose::OutgoingReview;
-use pr_zero_core::domain::inbox::InboxSnapshot;
+use pr_zero_core::domain::inbox::{InboxSnapshot, ReviewRecord};
 use pr_zero_core::domain::pr::{PrRef, PullRequest, Sha};
+use pr_zero_core::domain::rereview::PreviousThread;
 use pr_zero_core::ports::git_host::{GitHost, GitHostError, InboxScope, PostedReview};
 use reqwest::StatusCode;
 use tokio::process::Command;
@@ -140,6 +141,20 @@ impl GitHost for GitHubHost {
             .graphql(graphql::PULL_REQUEST_QUERY, variables(pr))
             .await?;
         graphql::parse_pull_request(&body, pr)
+    }
+
+    async fn my_reviews(&self, pr: &PrRef) -> Result<Vec<ReviewRecord>, GitHostError> {
+        let body = self
+            .graphql(graphql::MY_REVIEWS_QUERY, variables(pr))
+            .await?;
+        graphql::parse_review_records(&body)
+    }
+
+    async fn my_review_threads(&self, pr: &PrRef) -> Result<Vec<PreviousThread>, GitHostError> {
+        let body = self
+            .graphql(graphql::REVIEW_THREADS_QUERY, variables(pr))
+            .await?;
+        graphql::parse_review_threads(&body)
     }
 
     async fn my_reviews_on(
