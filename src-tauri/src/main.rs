@@ -12,6 +12,7 @@ mod bootstrap;
 mod dock;
 mod focus;
 mod ipc;
+mod logging;
 mod tray;
 mod window;
 

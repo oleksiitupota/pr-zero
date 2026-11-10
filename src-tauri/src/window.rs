@@ -39,13 +39,13 @@ pub fn set_badge(app: &AppHandle, count: u32) {
     };
     let value = (count > 0).then_some(i64::from(count));
     if let Err(error) = window.set_badge_count(value) {
-        eprintln!("window badge was not updated: {error}");
+        tracing::warn!("window badge was not updated: {error}");
     }
 }
 
 /// For callers that have nowhere to return an error to (tray, second launch).
 pub fn open_main_or_report(app: &AppHandle) {
     if let Err(error) = open_main(app) {
-        eprintln!("failed to open the main window: {error}");
+        tracing::warn!("failed to open the main window: {error}");
     }
 }

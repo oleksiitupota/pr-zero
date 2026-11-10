@@ -58,7 +58,7 @@ impl Notifier for MacNotifier {
         );
         let delivered = RcBlock::new(|error: *mut NSError| {
             if !error.is_null() {
-                eprintln!("the system refused a notification");
+                tracing::warn!("the system refused a notification");
             }
         });
         center.addNotificationRequest_withCompletionHandler(&request, Some(&delivered));

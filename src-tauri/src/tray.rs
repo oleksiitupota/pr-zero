@@ -48,6 +48,6 @@ pub fn set_badge(app: &AppHandle, count: u32) {
         .set_title(title)
         .and_then(|()| tray.set_tooltip(Some(tooltip)))
     {
-        eprintln!("tray badge was not updated: {error}");
+        tracing::warn!("tray badge was not updated: {error}");
     }
 }

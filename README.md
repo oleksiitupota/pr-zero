@@ -11,7 +11,7 @@ tray and on the Dock icon, notifications for new events.
 Re-review: looks at what changed since your last review and judges your earlier comments.
 Settings screen; stuck runs time out after 2 hours, finished ones are removed after 7 days.
 Setup check: finds `git`, `gh` and `claude`, shows the GitHub account, opens a test terminal, launch at login.
-Not yet: Windows verification, logs in a file. See `SPEC.md §16`.
+Not yet: Windows verification. See `SPEC.md §16`.
 
 ## Prerequisites
 
@@ -46,6 +46,8 @@ Not yet: Windows verification, logs in a file. See `SPEC.md §16`.
 - PR checkouts are git worktrees of your clone: they show up in `git worktree list`. PR Zero fetches into its own
   refs (`refs/pr-zero/...`) and never touches your branches or working tree.
 - Settings and the list of runs: the app config folder (`~/Library/Application Support/dev.przero.app/` on macOS).
+- Logs: `~/Library/Logs/dev.przero.app/` on macOS, one file per day, a week is kept. They hold errors only —
+  no tokens, diffs, finding texts or pull request descriptions.
 
 ## Roles and rules
 

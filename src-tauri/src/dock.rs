@@ -26,6 +26,6 @@ pub fn set_badge(app: &AppHandle, count: u32) {
             .setBadgeLabel(text.as_deref());
     });
     if let Err(error) = scheduled {
-        eprintln!("Dock badge was not updated: {error}");
+        tracing::warn!("Dock badge was not updated: {error}");
     }
 }

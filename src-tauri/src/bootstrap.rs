@@ -54,6 +54,8 @@ pub struct AppState {
     pub badge: AtomicU32,
     /// What a clicked notification asks the window to show.
     pub focus: PendingFocus,
+    /// Keeps the log file open; dropping it flushes what is buffered.
+    _log: Option<tracing_appender::non_blocking::WorkerGuard>,
 }
 
 impl AppState {
@@ -153,6 +155,11 @@ pub fn run() -> Result<(), StartupError> {
                 watcher: Mutex::new(None),
                 badge: AtomicU32::new(0),
                 focus: PendingFocus::default(),
+                _log: app
+                    .path()
+                    .app_log_dir()
+                    .ok()
+                    .and_then(|dir| crate::logging::start(&dir)),
             });
             // A click on a notification brings the window up.
             let handle = app.handle().clone();
@@ -170,11 +177,11 @@ pub fn run() -> Result<(), StartupError> {
                         window::open_main_or_report(&window_handle);
                         // An already open window learns about the target right away.
                         if let Err(error) = FocusRequested.emit(&window_handle) {
-                            eprintln!("focus request was not delivered: {error}");
+                            tracing::warn!("focus request was not delivered: {error}");
                         }
                     });
                     if let Err(error) = scheduled {
-                        eprintln!("notification click was not handled: {error}");
+                        tracing::warn!("notification click was not handled: {error}");
                     }
                 });
             }

@@ -35,7 +35,7 @@ pub async fn watch_runs(app: AppHandle, data_root: PathBuf) {
     let deps = match state.deps().await {
         Ok(deps) => deps,
         Err(error) => {
-            eprintln!("background work is off: {}", error.message);
+            tracing::warn!("background work is off: {}", error.message);
             return;
         }
     };
@@ -50,7 +50,7 @@ pub async fn watch_runs(app: AppHandle, data_root: PathBuf) {
     let on_done = move |run| drop(sender.send(run));
     match watcher::watch_done_files(&data_root.join("runs"), on_done) {
         Ok(handle) => state.keep_watcher(handle),
-        Err(error) => eprintln!("run folders are not watched: {error}"),
+        Err(error) => tracing::warn!("run folders are not watched: {error}"),
     }
 
     while let Some(run_id) = receiver.recv().await {
@@ -61,11 +61,11 @@ pub async fn watch_runs(app: AppHandle, data_root: PathBuf) {
                     announce_ready(&deps, &run_id);
                 }
                 if let Err(error) = (RunUpdated { run_id }).emit(&app) {
-                    eprintln!("run update was not delivered: {error}");
+                    tracing::warn!("run update was not delivered: {error}");
                 }
             }
             // A marker in a folder that is not a known run; nothing to do.
-            Err(error) => eprintln!("finished run was not read: {error}"),
+            Err(error) => tracing::warn!("finished run was not read: {error}"),
         }
     }
 }
@@ -81,7 +81,7 @@ fn announce_ready(deps: &Deps, run_id: &RunId) {
         title: run.title,
     };
     if let Err(error) = deps.notifier.notify(&notification) {
-        eprintln!("{error}");
+        tracing::warn!("{error}");
     }
 }
 
@@ -95,7 +95,7 @@ pub async fn poll_inbox(app: AppHandle) {
                 poll_interval(&app).await
             }
             Err(error) => {
-                eprintln!("inbox poll failed: {:?}", error.kind);
+                tracing::warn!("inbox poll failed: {:?}", error.kind);
                 let next = backoff.map_or(poll_interval(&app).await, |last| {
                     (last * 2).min(MAX_BACKOFF)
                 });
@@ -137,7 +137,7 @@ pub fn publish_inbox(app: &AppHandle, inbox: &Inbox) {
     #[cfg(not(target_os = "macos"))]
     window::set_badge(app, inbox.badge);
     if let Err(error) = InboxUpdated.emit(app) {
-        eprintln!("inbox update was not delivered: {error}");
+        tracing::warn!("inbox update was not delivered: {error}");
     }
 }
 
@@ -149,11 +149,11 @@ pub async fn keep_house(app: AppHandle) {
             match housekeeping(&deps).await {
                 Ok(report) if report != Housekeeping::default() => {
                     if let Err(error) = RunsChanged.emit(&app) {
-                        eprintln!("run list update was not delivered: {error}");
+                        tracing::warn!("run list update was not delivered: {error}");
                     }
                 }
                 Ok(_) => {}
-                Err(error) => eprintln!("housekeeping failed: {error}"),
+                Err(error) => tracing::warn!("housekeeping failed: {error}"),
             }
         }
         tokio::time::sleep(HOUSEKEEPING_INTERVAL).await;
