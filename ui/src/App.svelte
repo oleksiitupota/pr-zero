@@ -3,22 +3,35 @@
   import RunList from './features/run/RunList.svelte';
   import RunView from './features/run/RunView.svelte';
   import ReviewByUrl, { type ReviewRequest } from './features/start-review/ReviewByUrl.svelte';
-  import { commands, type AppInfo } from './lib/bindings';
+  import { commands, events, type AppInfo } from './lib/bindings';
   import { t } from './lib/i18n';
   import { inbox } from './lib/stores/inbox.svelte';
   import { runs } from './lib/stores/runs.svelte';
-  import type { RunId } from './lib/types';
+  import type { PrRef, RunId } from './lib/types';
   import ErrorNotice from './shared/components/ErrorNotice.svelte';
 
   let info = $state<AppInfo | null>(null);
   let openRunId = $state<RunId | null>(null);
   let reviewRequest = $state<ReviewRequest | null>(null);
+  let focusPr = $state<PrRef | null>(null);
+
+  // A clicked notification names a run or a pull request; go there.
+  async function followFocus() {
+    const target = await commands.takeFocusTarget();
+    if (target?.kind === 'run') {
+      open(target.runId);
+    } else if (target?.kind === 'pullRequest') {
+      openRunId = null;
+      focusPr = target.pr;
+    }
+  }
 
   $effect(() => {
     void commands.appInfo().then((value) => (info = value));
     void runs.refresh();
     void inbox.load();
-    const stops = [runs.listen(), inbox.listen()];
+    void followFocus();
+    const stops = [runs.listen(), inbox.listen(), events.focusRequested.listen(() => void followFocus())];
     return () => stops.forEach((stop) => void stop.then((unlisten) => unlisten()));
   });
 
@@ -38,7 +51,7 @@
     {#if openRunId}
       <RunView runId={openRunId} onback={() => (openRunId = null)} />
     {:else}
-      <InboxView onreview={review} onrun={open} />
+      <InboxView onreview={review} onrun={open} focus={focusPr} />
       <ReviewByUrl onopen={open} request={reviewRequest} />
       {#if runs.error}
         <ErrorNotice error={runs.error} />

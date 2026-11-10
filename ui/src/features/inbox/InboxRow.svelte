@@ -7,12 +7,21 @@
   type Props = {
     item: InboxItem;
     now: number;
+    /// The row a notification pointed at.
+    highlighted: boolean;
     onreview: (url: string) => void;
     onopen: (url: string) => void;
     onrun: (runId: RunId) => void;
     onhide: (prId: string, hidden: boolean) => void;
   };
-  const { item, now, onreview, onopen, onrun, onhide }: Props = $props();
+  const { item, now, highlighted, onreview, onopen, onrun, onhide }: Props = $props();
+
+  let row = $state<HTMLLIElement | null>(null);
+  $effect(() => {
+    if (highlighted) {
+      row?.scrollIntoView({ block: 'nearest' });
+    }
+  });
 
   const reviewText = $derived.by(() => {
     const status = item.myReview;
@@ -24,7 +33,7 @@
   });
 </script>
 
-<li class:hidden={item.hidden}>
+<li class:hidden={item.hidden} class:highlighted bind:this={row}>
   <div class="main">
     <p class="title">{item.title}</p>
     <p class="meta">
@@ -69,6 +78,11 @@
 
   .hidden {
     opacity: 0.55;
+  }
+
+  .highlighted {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 1px var(--accent);
   }
 
   .main {

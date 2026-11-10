@@ -1,6 +1,8 @@
 //! macOS notifications through the current system API. The older one no longer shows banners.
 //! This is the only file where `unsafe` is allowed: the click delegate is an Objective-C class.
 
+use std::sync::Arc;
+
 use block2::{DynBlock, RcBlock};
 use objc2::rc::Retained;
 use objc2::runtime::{Bool, NSObject, NSObjectProtocol, ProtocolObject};
@@ -15,6 +17,7 @@ use pr_zero_core::domain::notify_diff::Notification;
 use pr_zero_core::ports::notifier::{Notifier, NotifierError};
 
 use super::notifier::text;
+use crate::focus::FocusTargets;
 
 /// None outside an app bundle (a development run): the system API aborts the process there.
 fn center() -> Option<Retained<UNUserNotificationCenter>> {
@@ -22,17 +25,20 @@ fn center() -> Option<Retained<UNUserNotificationCenter>> {
     Some(UNUserNotificationCenter::currentNotificationCenter())
 }
 
-pub struct MacNotifier;
+pub struct MacNotifier {
+    /// Told about every notification shown, so a later click can be led to its subject.
+    targets: Arc<FocusTargets>,
+}
 
 impl MacNotifier {
-    pub fn new() -> Option<Self> {
+    pub fn new(targets: Arc<FocusTargets>) -> Option<Self> {
         // The first call makes the system ask the user; later calls are silent.
         let options = UNAuthorizationOptions::Alert
             | UNAuthorizationOptions::Sound
             | UNAuthorizationOptions::Badge;
         let answered = RcBlock::new(|_granted: Bool, _error: *mut NSError| {});
         center()?.requestAuthorizationWithOptions_completionHandler(options, &answered);
-        Some(Self)
+        Some(Self { targets })
     }
 }
 
@@ -58,6 +64,7 @@ impl Notifier for MacNotifier {
                 eprintln!("the system refused a notification");
             }
         });
+        self.targets.remember(notification);
         center.addNotificationRequest_withCompletionHandler(&request, Some(&delivered));
         Ok(())
     }

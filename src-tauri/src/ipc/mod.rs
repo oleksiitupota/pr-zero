@@ -23,8 +23,13 @@ pub fn builder() -> Builder<tauri::Wry> {
             commands::refresh_inbox,
             commands::set_pr_hidden,
             commands::open_in_browser,
+            commands::take_focus_target,
         ])
-        .events(collect_events![events::RunUpdated, events::InboxUpdated])
+        .events(collect_events![
+            events::RunUpdated,
+            events::InboxUpdated,
+            events::FocusRequested
+        ])
 }
 
 /// Writes the generated UI bindings; runs on debug startup and in debug tests.

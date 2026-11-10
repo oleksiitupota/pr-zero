@@ -5,6 +5,8 @@ export type {
   Decision,
   ErrorKind,
   FindingView_Serialize as FindingView,
+  FocusTarget,
+  PrRef,
   Inbox,
   InboxItem,
   InboxList,

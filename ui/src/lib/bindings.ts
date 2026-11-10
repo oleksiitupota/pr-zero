@@ -26,10 +26,13 @@ export const commands = {
 	setPrHidden: (prId: string, hidden: boolean) => typedError<Inbox_Serialize, AppError_Serialize>(__TAURI_INVOKE("set_pr_hidden", { prId, hidden })),
 	/**  Opens a pull request page in the system browser; nothing but the host's https pages. */
 	openInBrowser: (url: string) => typedError<null, AppError_Serialize>(__TAURI_INVOKE("open_in_browser", { url })),
+	/**  What the last clicked notification was about; handed over once. */
+	takeFocusTarget: () => __TAURI_INVOKE<FocusTarget | null>("take_focus_target"),
 };
 
 /** Events */
 export const events = {
+	focusRequested: makeEvent<FocusRequested, FocusRequested>("focus-requested"),
 	inboxUpdated: makeEvent<InboxUpdated, InboxUpdated>("inbox-updated"),
 	runUpdated: makeEvent<RunUpdated, RunUpdated>("run-updated"),
 };
@@ -146,6 +149,15 @@ export type Finding_Serialize = {
 	/**  Another finding touches the same lines; the human decides whether they overlap. */
 	samePlace: boolean,
 };
+
+/**  A notification was clicked; the window should fetch the target and show it. */
+export type FocusRequested = null;
+
+export type FocusTarget = 
+/**  Open this run's review screen. */
+{ kind: "run"; runId: RunId } | 
+/**  Show this pull request in the inbox. */
+{ kind: "pullRequest"; pr: PrRef };
 
 export type Inbox = Inbox_Serialize | Inbox_Deserialize;
 

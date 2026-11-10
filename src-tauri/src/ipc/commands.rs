@@ -20,6 +20,7 @@ use super::dto::{AppInfo, StartReviewRequest};
 use super::error::AppError;
 use crate::background;
 use crate::bootstrap::AppState;
+use crate::focus::FocusTarget;
 
 #[tauri::command]
 #[specta::specta]
@@ -159,3 +160,10 @@ pub fn open_in_browser(app: tauri::AppHandle, url: String) -> Result<(), AppErro
 }
 
 const ALLOWED_URL_PREFIX: &str = "https://github.com/";
+
+/// What the last clicked notification was about; handed over once.
+#[tauri::command]
+#[specta::specta]
+pub fn take_focus_target(state: State<'_, AppState>) -> Option<FocusTarget> {
+    state.focus.take()
+}

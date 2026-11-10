@@ -10,6 +10,7 @@ mod background;
 mod bootstrap;
 #[cfg(target_os = "macos")]
 mod dock;
+mod focus;
 mod ipc;
 mod tray;
 mod window;

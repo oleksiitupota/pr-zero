@@ -3,12 +3,12 @@
   import { t } from '../../lib/i18n';
   import { listKey } from '../../lib/i18n/labels';
   import { inbox } from '../../lib/stores/inbox.svelte';
-  import type { InboxList, RunId } from '../../lib/types';
+  import type { InboxList, PrRef, RunId } from '../../lib/types';
   import ErrorNotice from '../../shared/components/ErrorNotice.svelte';
   import InboxRow from './InboxRow.svelte';
 
-  type Props = { onreview: (url: string) => void; onrun: (runId: RunId) => void };
-  const { onreview, onrun }: Props = $props();
+  type Props = { onreview: (url: string) => void; onrun: (runId: RunId) => void; focus: PrRef | null };
+  const { onreview, onrun, focus }: Props = $props();
 
   const LISTS: InboxList[] = ['needsMyReview', 'updatedAfterMyReview', 'changesRequested', 'readyToMerge'];
   const CLOCK_TICK_MS = 60_000;
@@ -28,6 +28,23 @@
       .filter((item) => item.list === active)
       .filter((item) => !(onlyNotReviewed && active === 'needsMyReview') || item.myReview.kind === 'notReviewed'),
   );
+
+  // A pull request named by a notification: switch to its list and mark its row.
+  const focused = $derived(
+    focus
+      ? items.find(
+          (item) => item.pr.owner === focus.owner && item.pr.repo === focus.repo && item.pr.number === focus.number,
+        )
+      : undefined,
+  );
+  let followed: PrRef | null = null;
+  $effect(() => {
+    if (focused && focus !== followed) {
+      followed = focus;
+      active = focused.list;
+      onlyNotReviewed = false;
+    }
+  });
 
   function count(list: InboxList): number {
     return items.filter((item) => item.list === list && !item.hidden).length;
@@ -73,7 +90,7 @@
   {:else}
     <ul>
       {#each shown as item (item.id)}
-        <InboxRow {item} {now} {onreview} onopen={open} {onrun} onhide={(id, hidden) => inbox.setHidden(id, hidden)} />
+        <InboxRow {item} {now} {onreview} highlighted={item.id === focused?.id} onopen={open} {onrun} onhide={(id, hidden) => inbox.setHidden(id, hidden)} />
       {/each}
     </ul>
   {/if}
