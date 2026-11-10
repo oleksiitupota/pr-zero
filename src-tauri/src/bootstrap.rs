@@ -52,6 +52,8 @@ pub struct AppState {
     pub badge: AtomicU32,
     /// What a clicked notification asks the window to show.
     pub focus: PendingFocus,
+    /// Where the latest notification without a target of its own should lead.
+    pub last_notified: Mutex<Option<crate::focus::FocusTarget>>,
     /// The outcome of the latest poll, for a window that opens later.
     pub inbox_status: Mutex<crate::ipc::dto::InboxStatus>,
     /// Keeps the log file open; dropping it flushes what is buffered.
@@ -70,6 +72,18 @@ impl AppState {
             })
             .await
             .cloned()
+    }
+
+    /// The pull request of the latest such notification; it leads the tray menu.
+    pub fn last_notified(&self) -> Option<pr_zero_core::domain::pr::PrRef> {
+        let last = self
+            .last_notified
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        match last.as_ref() {
+            Some(crate::focus::FocusTarget::PullRequest { pr }) => Some(pr.clone()),
+            _ => None,
+        }
     }
 
     pub fn keep_watcher(&self, watcher: RecommendedWatcher) {
@@ -164,16 +178,24 @@ pub fn run() -> Result<(), StartupError> {
                 badge: AtomicU32::new(0),
                 focus: PendingFocus::default(),
                 inbox_status: Mutex::default(),
+                last_notified: Mutex::default(),
                 _log: app
                     .path()
                     .app_log_dir()
                     .ok()
                     .and_then(|dir| crate::logging::start(&dir)),
             });
-            // A click on a notification brings the window up.
+            // These notifications carry no target: a click leads to what the latest one was about.
             let handle = app.handle().clone();
-            app.notification()
-                .on_action(move |_action| window::open_main_or_report(&handle))?;
+            app.notification().on_action(move |_action| {
+                let last = handle
+                    .state::<AppState>()
+                    .last_notified
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .clone();
+                crate::focus::go(&handle, last);
+            })?;
             #[cfg(target_os = "macos")]
             {
                 let handle = app.handle().clone();

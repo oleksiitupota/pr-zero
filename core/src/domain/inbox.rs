@@ -289,6 +289,27 @@ fn waits_for_me(item: &InboxItem) -> bool {
         )
 }
 
+/// How many pull requests wait for me, by the reason they do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Waiting {
+    pub requested: u32,
+    pub updated: u32,
+}
+
+pub fn waiting(inbox: &Inbox) -> Waiting {
+    let count = |list: InboxList| {
+        let items = inbox
+            .items
+            .iter()
+            .filter(|item| item.list == list && waits_for_me(item));
+        u32::try_from(items.count()).unwrap_or(u32::MAX)
+    };
+    Waiting {
+        requested: count(InboxList::NeedsMyReview),
+        updated: count(InboxList::UpdatedAfterMyReview),
+    }
+}
+
 /// A pull request as one line of the tray menu.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MenuEntry {
@@ -296,16 +317,19 @@ pub struct MenuEntry {
     pub label: String,
 }
 
-/// The first pull requests the badge counts, new requests before updated ones.
-pub fn menu_entries(inbox: &Inbox, config: &Config) -> Vec<MenuEntry> {
-    let of = |list: InboxList| {
-        inbox
-            .items
-            .iter()
-            .filter(move |item| item.list == list && waits_for_me(item))
+/// The first pull requests the badge counts: the pinned one, new requests, then updated ones.
+pub fn menu_entries(inbox: &Inbox, pinned: Option<&PrRef>, config: &Config) -> Vec<MenuEntry> {
+    let is_pinned = |item: &InboxItem| Some(&item.pr) == pinned;
+    let of = |list: Option<InboxList>| {
+        inbox.items.iter().filter(move |item| match list {
+            Some(list) => item.list == list && waits_for_me(item) && !is_pinned(item),
+            None => is_pinned(item),
+        })
     };
-    of(InboxList::NeedsMyReview)
-        .chain(of(InboxList::UpdatedAfterMyReview))
+    of(None)
+        .take(1)
+        .chain(of(Some(InboxList::NeedsMyReview)))
+        .chain(of(Some(InboxList::UpdatedAfterMyReview)))
         .take(config.tray_menu_prs)
         .map(|item| {
             let full = format!("{} #{} — {}", item.pr.repo, item.pr.number, item.title);
@@ -684,7 +708,7 @@ pub(crate) mod tests {
             tray_label_chars: 12,
             ..Config::default()
         };
-        let entries = menu_entries(&inbox, &config);
+        let entries = menu_entries(&inbox, None, &config);
         assert_eq!(entries.len(), 2);
         let first = inbox
             .items
@@ -696,8 +720,17 @@ pub(crate) mod tests {
             .iter()
             .all(|entry| entry.label.chars().count() <= 13 && entry.label.ends_with('…')));
 
-        let all = menu_entries(&inbox, &Config::default());
+        let all = menu_entries(&inbox, None, &Config::default());
         assert_eq!(u32::try_from(all.len()).expect("small"), inbox.badge.min(5));
+        let counts = waiting(&inbox);
+        assert_eq!(counts.requested + counts.updated, inbox.badge);
+
+        // The pull request of the latest notification leads, wherever it is listed.
+        let last = inbox.items.last().expect("an item").pr.clone();
+        let pinned = menu_entries(&inbox, Some(&last), &config);
+        assert_eq!(pinned[0].pr, last);
+        assert_eq!(pinned.len(), 2);
+        assert_ne!(pinned[1].pr, last);
     }
 
     #[test]

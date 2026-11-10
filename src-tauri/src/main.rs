@@ -14,6 +14,7 @@ mod focus;
 mod ipc;
 mod logging;
 mod tray;
+mod tray_icon;
 mod window;
 
 fn main() {

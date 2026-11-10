@@ -10,7 +10,7 @@ use pr_zero_core::app::ingest_review::{ingest_review, IngestOutcome};
 use pr_zero_core::app::sync_inbox::sync_inbox;
 use pr_zero_core::app::{runs, settings, Deps};
 use pr_zero_core::domain::config::Config;
-use pr_zero_core::domain::inbox::{menu_entries, Inbox};
+use pr_zero_core::domain::inbox::{menu_entries, waiting, Inbox};
 use pr_zero_core::domain::notify_diff::{Notification, NotifyKind};
 use pr_zero_core::domain::pr::RunId;
 use tauri::{AppHandle, Manager};
@@ -156,11 +156,11 @@ pub async fn refresh_inbox(app: &AppHandle) -> Result<Inbox, AppError> {
 
 /// Shows the count everywhere it is visible and tells an open window to redraw.
 pub fn publish_inbox(app: &AppHandle, inbox: &Inbox, config: &Config) {
-    tray::set_entries(app, &menu_entries(inbox, config));
-    app.state::<AppState>()
-        .badge
-        .store(inbox.badge, Ordering::Relaxed);
-    tray::set_badge(app, inbox.badge);
+    let state = app.state::<AppState>();
+    let pinned = state.last_notified();
+    tray::set_entries(app, &menu_entries(inbox, pinned.as_ref(), config));
+    state.badge.store(inbox.badge, Ordering::Relaxed);
+    tray::set_badge(app, waiting(inbox));
     // macOS has an app-wide badge; elsewhere the badge hangs on a window and waits for one.
     #[cfg(target_os = "macos")]
     crate::dock::set_badge(app, inbox.badge);

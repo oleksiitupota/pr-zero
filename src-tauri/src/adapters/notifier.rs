@@ -3,7 +3,7 @@
 
 use pr_zero_core::domain::notify_diff::{Notification, NotifyKind};
 use pr_zero_core::ports::notifier::{Notifier, NotifierError};
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 use tauri_plugin_notification::NotificationExt;
 
 pub struct SystemNotifier {
@@ -19,6 +19,14 @@ impl SystemNotifier {
 impl Notifier for SystemNotifier {
     fn notify(&self, notification: &Notification) -> Result<(), NotifierError> {
         let (title, body) = text(notification);
+        // The click handler has only this to go by.
+        if let Some(state) = self.app.try_state::<crate::bootstrap::AppState>() {
+            *state
+                .last_notified
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) =
+                Some(crate::focus::FocusTarget::of(notification));
+        }
         self.app
             .notification()
             .builder()

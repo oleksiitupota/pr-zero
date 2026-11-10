@@ -187,6 +187,11 @@ pub async fn load_review(deps: &Deps, run_id: &RunId) -> Result<ReviewView, Load
                     finding: finding.clone(),
                 })
                 .collect();
+            // Findings of one file stay together, top of the file first.
+            view.findings.sort_by(|a, b| {
+                let key = |item: &FindingView| (item.finding.file.clone(), item.finding.start_line);
+                key(a).cmp(&key(b))
+            });
             view.rejected = review.rejected;
         }
     }
@@ -251,6 +256,12 @@ mod tests {
         assert_eq!(highlighted.len(), 1);
         assert!(highlighted[0].text.contains("WHERE id = '${id}'"));
         assert!(view.findings.iter().all(|item| !item.snippet.is_empty()));
+        assert!(
+            view.findings
+                .windows(2)
+                .all(|pair| pair[0].finding.file <= pair[1].finding.file),
+            "grouped by file"
+        );
         assert!(view.can_post);
         assert_eq!(
             view.suggested_verdict,

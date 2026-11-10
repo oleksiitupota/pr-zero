@@ -39,6 +39,19 @@ Not yet: Windows verification. See `SPEC.md §16`.
   keeps running until **Quit** (Cmd+Q or the tray menu). Clicking the Dock icon opens the window again.
 - Starting the app a second time focuses the running one.
 - `--background` starts without opening the window (used for launch at login).
+- The tray menu lists up to five pull requests that wait for you, then **Open**, **Refresh**, **Settings**, **Quit**.
+- The count is text next to the icon on macOS (and a Dock badge); on Windows it is painted onto the tray icon
+  (1–9, 9+) and the tooltip breaks it down.
+
+## Installing a build
+
+The builds are not signed with a paid certificate, so both systems warn on first start.
+
+- **macOS**: the bundle is ad-hoc signed. If it was downloaded (not built locally), macOS blocks it as coming
+  from an unidentified developer: open **System Settings → Privacy & Security** and choose **Open Anyway**,
+  or remove the download mark once with `xattr -dr com.apple.quarantine "/Applications/PR Zero.app"`.
+- **Windows**: SmartScreen shows "Windows protected your PC": choose **More info → Run anyway**.
+  (Not verified yet: the app has not been built on Windows.)
 
 ## Where things live on disk
 
@@ -54,6 +67,15 @@ Not yet: Windows verification. See `SPEC.md §16`.
 - Built-in roles: `assets/roles/*.md`. Your own: `<app config folder>/roles/*.md` (same id overrides a built-in).
 - A repository's own roles: `.review/roles/*.md`; its rules: `.claude/rules/*.md` and `.review/rules/*.md`.
   Both are read from the **base branch**, so a pull request cannot weaken its own review.
+- Mode thresholds: `assets/modes.yaml` documents the keys. Override them per repository in
+  `.review/modes.yaml` (base branch again) or for yourself in `<app config folder>/modes.yaml`.
+
+## Settings worth knowing
+
+- **Folder with your clones**: repositories up to two levels below it with a GitHub origin are remembered, so
+  the app stops asking for a clone path.
+- **Only these owners or repositories**: limits what is polled (`owner` or `owner/repo`, one per line).
+- **Tool locations**: set a path when `git`, `gh` or `claude` is not on the PATH of your login shell.
 
 ## macOS notifications
 

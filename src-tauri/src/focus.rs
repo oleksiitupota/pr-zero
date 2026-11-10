@@ -48,8 +48,6 @@ pub fn go(app: &tauri::AppHandle, target: Option<FocusTarget>) {
 }
 
 impl FocusTarget {
-    // Only the macOS notifier builds targets from notifications so far.
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub fn of(notification: &Notification) -> Self {
         match (
             notification.kind,
