@@ -2,6 +2,7 @@
 
 use pr_zero_core::app::abandon_run::abandon_run as abandon_run_use_case;
 use pr_zero_core::app::check_drift::check_drift as check_drift_use_case;
+use pr_zero_core::app::discover_clones::discover_clones as discover_clones_use_case;
 use pr_zero_core::app::ingest_review::ingest_review;
 use pr_zero_core::app::list_runs::{list_runs as list_runs_use_case, RunSummary};
 use pr_zero_core::app::load_review::{load_review as load_review_use_case, ReviewView};
@@ -230,6 +231,17 @@ pub async fn update_settings(
     Ok(saved)
 }
 
+/// Looks for local clones below a folder (the remembered one when none is given).
+#[tauri::command]
+#[specta::specta]
+pub async fn discover_clones(
+    state: State<'_, AppState>,
+    root: Option<String>,
+) -> Result<Settings, AppError> {
+    let deps = state.deps().await?;
+    Ok(discover_clones_use_case(&deps, root.as_deref()).await?)
+}
+
 /// Looks for the tools and the signed-in account; shown at first start and from the settings.
 #[tauri::command]
 #[specta::specta]
@@ -242,13 +254,22 @@ pub async fn check_environment(
     let path_env = shell_env::login_shell_path()
         .await
         .or_else(|| std::env::var("PATH").ok());
-    let agent_bin = settings::load(&deps)?
+    let chosen = settings::load(&deps)?;
+    let agent_bin = chosen
         .agents
         .first()
         .map_or_else(|| "claude".to_owned(), |agent| agent.bin.clone());
     let (git, gh, claude) = (
-        tool_status("git", path_env.as_deref()).await,
-        tool_status("gh", path_env.as_deref()).await,
+        tool_status(
+            chosen.git_path.as_deref().unwrap_or("git"),
+            path_env.as_deref(),
+        )
+        .await,
+        tool_status(
+            chosen.gh_path.as_deref().unwrap_or("gh"),
+            path_env.as_deref(),
+        )
+        .await,
         tool_status(&agent_bin, path_env.as_deref()).await,
     );
     let (account, account_problem) = match deps.git_host.viewer().await {

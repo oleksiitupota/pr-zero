@@ -30,8 +30,17 @@ pub struct RepoFile {
     pub text: String,
 }
 
+/// A git repository found on disk, with where its origin points.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FoundClone {
+    pub path: String,
+    pub origin: String,
+}
+
 #[async_trait]
 pub trait Vcs: Send + Sync {
+    /// Repositories below a folder, without descending into them.
+    async fn find_clones(&self, root: &Path) -> Result<Vec<FoundClone>, VcsError>;
     async fn fetch_pr(
         &self,
         clone: &Path,

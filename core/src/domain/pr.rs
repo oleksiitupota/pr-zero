@@ -84,6 +84,22 @@ pub enum PrUrlError {
     UnsafeName,
 }
 
+/// The "owner/repo" a git remote on the host points to, in any of the usual spellings.
+pub fn remote_slug(remote: &str) -> Option<String> {
+    let remote = remote.trim();
+    let path = [
+        "https://github.com/",
+        "git@github.com:",
+        "ssh://git@github.com/",
+    ]
+    .iter()
+    .find_map(|prefix| remote.strip_prefix(prefix))?;
+    let path = path.trim_end_matches('/');
+    let path = path.strip_suffix(".git").unwrap_or(path);
+    let (owner, repo) = path.split_once('/')?;
+    (is_safe_name(owner) && is_safe_name(repo)).then(|| format!("{owner}/{repo}"))
+}
+
 impl PrRef {
     /// Accepts a pull request page URL, with or without a trailing tab, query or fragment.
     pub fn parse_url(url: &str) -> Result<Self, PrUrlError> {
@@ -225,6 +241,26 @@ mod tests {
         ];
         for (url, error) in cases {
             assert_eq!(PrRef::parse_url(url), Err(error), "{url}");
+        }
+    }
+
+    #[test]
+    fn reads_the_repository_from_a_remote() {
+        let cases = [
+            ("https://github.com/acme/web.git", Some("acme/web")),
+            ("https://github.com/acme/web", Some("acme/web")),
+            ("git@github.com:acme/web.git\n", Some("acme/web")),
+            (
+                "ssh://git@github.com/acme/web.app.git",
+                Some("acme/web.app"),
+            ),
+            ("https://gitlab.com/acme/web.git", None),
+            ("https://github.com/acme", None),
+            ("https://github.com/acme/web/extra", None),
+            ("", None),
+        ];
+        for (remote, expected) in cases {
+            assert_eq!(remote_slug(remote).as_deref(), expected, "{remote}");
         }
     }
 }

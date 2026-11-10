@@ -7,7 +7,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use pr_zero_core::domain::config::Config;
 use pr_zero_core::domain::pr::{is_safe_branch_name, PrRef, Sha};
-use pr_zero_core::ports::vcs::{FetchedPr, RepoFile, Vcs, VcsError};
+use pr_zero_core::ports::vcs::{FetchedPr, FoundClone, RepoFile, Vcs, VcsError};
 use tokio::process::Command;
 
 use super::quoting::sh_quote;
@@ -25,6 +25,8 @@ pub struct GitCli {
     lock_retries: u32,
     max_repo_files: usize,
     max_repo_file_bytes: usize,
+    clone_search_depth: u32,
+    clone_search_max_dirs: usize,
 }
 
 impl GitCli {
@@ -38,6 +40,8 @@ impl GitCli {
             lock_retries: config.git_lock_retries,
             max_repo_files: config.max_repo_files,
             max_repo_file_bytes: config.max_repo_file_bytes,
+            clone_search_depth: config.clone_search_depth,
+            clone_search_max_dirs: config.clone_search_max_dirs,
         }
     }
 
@@ -100,12 +104,80 @@ impl GitCli {
     }
 }
 
+/// Folders with a git directory below the root, level by level; repositories are not entered.
+fn repositories_below(root: &Path, depth: u32, max_dirs: usize) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    let mut level = vec![root.to_path_buf()];
+    let mut visited = 0;
+    for remaining in (0..=depth).rev() {
+        let mut next = Vec::new();
+        for dir in level {
+            visited += 1;
+            if visited > max_dirs {
+                return found;
+            }
+            if dir.join(".git").exists() {
+                found.push(dir);
+            } else if remaining > 0 {
+                next.extend(plain_subfolders(&dir));
+            }
+        }
+        level = next;
+    }
+    found
+}
+
+/// Child folders worth looking into: no hidden ones, no dependency trees, no links.
+fn plain_subfolders(dir: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut folders: Vec<PathBuf> = entries
+        .flatten()
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+        .filter(|entry| {
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            !name.starts_with('.') && name != "node_modules"
+        })
+        .map(|entry| entry.path())
+        .collect();
+    folders.sort();
+    folders
+}
+
 fn args<const N: usize>(items: [&str; N]) -> Vec<OsString> {
     items.iter().map(OsString::from).collect()
 }
 
 #[async_trait]
 impl Vcs for GitCli {
+    async fn find_clones(&self, root: &Path) -> Result<Vec<FoundClone>, VcsError> {
+        let (start, depth, max_dirs) = (
+            root.to_path_buf(),
+            self.clone_search_depth,
+            self.clone_search_max_dirs,
+        );
+        let folders =
+            tokio::task::spawn_blocking(move || repositories_below(&start, depth, max_dirs))
+                .await
+                .map_err(|error| VcsError::Failed(error.to_string()))?;
+        let mut found = Vec::new();
+        for folder in folders {
+            // A repository without an origin is simply not a clone of anything.
+            let origin = self
+                .run_once(&folder, &args(["config", "--get", "remote.origin.url"]))
+                .await;
+            if let Ok(origin) = origin {
+                found.push(FoundClone {
+                    path: folder.to_string_lossy().into_owned(),
+                    origin,
+                });
+            }
+        }
+        Ok(found)
+    }
+
     async fn fetch_pr(
         &self,
         clone: &Path,
@@ -631,5 +703,54 @@ mod tests {
             f.git.fetch_pr(not_a_repo, &f.pr, "main").await,
             Err(VcsError::Failed(_))
         ));
+    }
+
+    #[tokio::test]
+    async fn finds_clones_below_a_folder_without_entering_them() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path().canonicalize().expect("canonical");
+        let repo = |path: &str, origin: Option<&str>| {
+            let folder = root.join(path);
+            std::fs::create_dir_all(&folder).expect("mkdir");
+            sh(&folder, &["init", "-q"]);
+            if let Some(origin) = origin {
+                sh(&folder, &["remote", "add", "origin", origin]);
+            }
+        };
+        repo("web", Some("git@github.com:acme/web.git"));
+        repo("work/api", Some("https://github.com/acme/api.git"));
+        repo(
+            "web/vendor/inner",
+            Some("https://github.com/acme/inner.git"),
+        );
+        repo("a/b/too-deep", Some("https://github.com/acme/deep.git"));
+        repo(".hidden/secret", Some("https://github.com/acme/secret.git"));
+        repo("local-only", None);
+
+        let git = GitCli::new(
+            PathBuf::from("git"),
+            PathBuf::from("gh"),
+            None,
+            &Config::default(),
+        );
+        let found = git.find_clones(&root).await.expect("searched");
+        let seen: Vec<(String, &str)> = found
+            .iter()
+            .map(|clone| {
+                let path = Path::new(&clone.path);
+                let relative = path.strip_prefix(&root).expect("below root");
+                (
+                    relative.to_string_lossy().into_owned(),
+                    clone.origin.as_str(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            seen,
+            vec![
+                ("web".to_owned(), "git@github.com:acme/web.git"),
+                ("work/api".to_owned(), "https://github.com/acme/api.git"),
+            ]
+        );
     }
 }

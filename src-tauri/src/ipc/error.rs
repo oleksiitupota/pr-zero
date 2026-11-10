@@ -1,6 +1,7 @@
 //! The one error shape that crosses the IPC boundary.
 
 use pr_zero_core::app::check_drift::CheckDriftError;
+use pr_zero_core::app::discover_clones::DiscoverError;
 use pr_zero_core::app::ingest_review::IngestError;
 use pr_zero_core::app::load_review::LoadReviewError;
 use pr_zero_core::app::lookup_pr::LookupError;
@@ -187,6 +188,17 @@ impl From<UpdateComposeError> for AppError {
             UpdateComposeError::State(state) => state.into(),
             UpdateComposeError::Compose(compose) => compose.into(),
             UpdateComposeError::Failed(_) => Self::new(ErrorKind::Internal, message),
+        }
+    }
+}
+
+impl From<DiscoverError> for AppError {
+    fn from(error: DiscoverError) -> Self {
+        let message = error.to_string();
+        match error {
+            DiscoverError::State(state) => state.into(),
+            DiscoverError::NoFolder => Self::invalid_input(message),
+            DiscoverError::Failed(_) => Self::new(ErrorKind::PrepareFailed, message),
         }
     }
 }

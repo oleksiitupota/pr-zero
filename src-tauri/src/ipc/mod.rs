@@ -29,6 +29,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             commands::take_focus_target,
             commands::get_settings,
             commands::update_settings,
+            commands::discover_clones,
             commands::check_environment,
             commands::test_terminal,
             commands::set_autostart,

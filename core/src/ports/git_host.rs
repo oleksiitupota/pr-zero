@@ -24,10 +24,12 @@ pub enum GitHostError {
 }
 
 /// Which review requests count as "for me".
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InboxScope {
     /// Also requests addressed to a team I belong to.
     pub include_team_requests: bool,
+    /// Only these owners or "owner/repo"; empty means everything.
+    pub only: Vec<String>,
 }
 
 /// A review that exists on the host.

@@ -2,6 +2,7 @@
 
 use serde::Serialize;
 
+use super::discover_clones::discover_clones;
 use super::runs::{self, StateError};
 use super::{settings, Deps};
 use crate::domain::pr::{PrRef, PrUrlError, PullRequest};
@@ -31,7 +32,14 @@ pub enum LookupError {
 pub async fn lookup_pr(deps: &Deps, url: &str) -> Result<PrLookup, LookupError> {
     let pr = PrRef::parse_url(url)?;
     let pull_request = deps.git_host.pr(&pr).await?;
-    let clone_path = settings::load(deps)?.clones.get(&pr.slug()).cloned();
+    let mut known = settings::load(deps)?;
+    // An unknown repository may simply be a clone nobody has looked for yet.
+    if !known.clones.contains_key(&pr.slug()) && known.clones_root.is_some() {
+        if let Ok(found) = discover_clones(deps, None).await {
+            known = found;
+        }
+    }
+    let clone_path = known.clones.get(&pr.slug()).cloned();
     let active_run = runs::all(deps)?
         .into_iter()
         .find(|run| run.pr == pr && run.status.is_active());

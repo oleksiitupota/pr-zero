@@ -90,13 +90,19 @@ async fn build_deps(
     let path_env = shell_env::login_shell_path()
         .await
         .or_else(|| std::env::var("PATH").ok());
-    let tool = |name: &str| {
-        path_env
-            .as_deref()
-            .and_then(|path| shell_env::find_tool(name, path))
-            .unwrap_or_else(|| PathBuf::from(name))
+    let store = Arc::new(JsonStore::new(config_dir.clone()));
+    // Unreadable settings are reported by the first command that needs them, not here.
+    let chosen = pr_zero_core::app::settings::read(store.as_ref()).unwrap_or_default();
+    // A path from the settings wins over what the search path offers.
+    let tool = |name: &str, chosen: Option<String>| {
+        chosen.map(PathBuf::from).unwrap_or_else(|| {
+            path_env
+                .as_deref()
+                .and_then(|path| shell_env::find_tool(name, path))
+                .unwrap_or_else(|| PathBuf::from(name))
+        })
     };
-    let (git, gh) = (tool("git"), tool("gh"));
+    let (git, gh) = (tool("git", chosen.git_path), tool("gh", chosen.gh_path));
     let git_host = GitHubHost::new(gh.clone(), path_env.clone()).map_err(AppError::internal)?;
     Ok(Arc::new(Deps {
         git_host: Arc::new(git_host),
@@ -104,7 +110,7 @@ async fn build_deps(
         terminal: Arc::new(PlatformTerminal),
         run_files: Arc::new(FsRunFiles::new(layout.clone())),
         roles: Arc::new(FileCatalog::new(config_dir.clone())),
-        store: Arc::new(JsonStore::new(config_dir)),
+        store,
         clock: Arc::new(SystemClock),
         run_ids: Arc::new(RandomRunIds),
         notifier: system_notifier(app),

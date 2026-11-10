@@ -12,6 +12,12 @@
   let saved = $state(false);
   let pollInterval = $state(0);
   let language = $state('');
+  let clonesRoot = $state('');
+  let repoFilter = $state('');
+  let gitPath = $state('');
+  let ghPath = $state('');
+  let agentPath = $state('');
+  let finding = $state(false);
 
   function accept(result: Awaited<ReturnType<typeof commands.getSettings>>) {
     if (result.status === 'error') {
@@ -21,6 +27,11 @@
     settings = result.data;
     pollInterval = result.data.pollIntervalSecs;
     language = result.data.reviewLanguage;
+    clonesRoot = result.data.clonesRoot ?? '';
+    repoFilter = result.data.repoFilter.join('\n');
+    gitPath = result.data.gitPath ?? '';
+    ghPath = result.data.ghPath ?? '';
+    agentPath = result.data.agents[0]?.bin ?? '';
     error = null;
   }
 
@@ -36,8 +47,20 @@
       pollIntervalSecs: null,
       reviewLanguage: null,
       forgetClone: null,
+      repoFilter: null,
+      gitPath: null,
+      ghPath: null,
+      agentPath: null,
     };
     accept(await commands.updateSettings({ ...empty, ...patch }));
+    saved = error === null;
+  }
+
+  async function findClones() {
+    saved = false;
+    finding = true;
+    accept(await commands.discoverClones(clonesRoot));
+    finding = false;
     saved = error === null;
   }
 </script>
@@ -88,6 +111,41 @@
       {/each}
     </div>
 
+    <label class="field">
+      <span>{t('settingsClonesRoot')}</span>
+      <span class="row">
+        <input type="text" bind:value={clonesRoot} spellcheck="false" />
+        <button type="button" onclick={findClones} disabled={finding || clonesRoot.trim() === ''}>
+          {finding ? t('settingsFinding') : t('settingsFindClones')}
+        </button>
+      </span>
+      <span class="hint">{t('settingsClonesRootHint')}</span>
+    </label>
+
+    <label class="field">
+      <span>{t('settingsRepoFilter')}</span>
+      <textarea rows="3" bind:value={repoFilter} spellcheck="false" onchange={() => save({ repoFilter: repoFilter.split('\n') })}
+      ></textarea>
+      <span class="hint">{t('settingsRepoFilterHint')}</span>
+    </label>
+
+    <div class="field">
+      <span>{t('settingsTools')}</span>
+      <label class="tool">
+        <span>{t('settingsToolGit')}</span>
+        <input type="text" bind:value={gitPath} spellcheck="false" onchange={() => save({ gitPath })} />
+      </label>
+      <label class="tool">
+        <span>{t('settingsToolGh')}</span>
+        <input type="text" bind:value={ghPath} spellcheck="false" onchange={() => save({ ghPath })} />
+      </label>
+      <label class="tool">
+        <span>{t('settingsToolAgent')}</span>
+        <input type="text" bind:value={agentPath} spellcheck="false" onchange={() => save({ agentPath })} />
+      </label>
+      <span class="hint">{t('settingsToolsHint')}</span>
+    </div>
+
     <button type="button" class="back" onclick={onsetup}>{t('settingsSetup')}</button>
 
     {#if saved}<p class="hint" role="status">{t('settingsSaved')}</p>{/if}
@@ -112,6 +170,29 @@
   h2 {
     margin: 0;
     font-size: 16px;
+  }
+
+  .row {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 8px;
+  }
+
+  .tool {
+    display: grid;
+    grid-template-columns: 60px 1fr;
+    gap: 8px;
+    align-items: baseline;
+  }
+
+  textarea {
+    font: inherit;
+    color: inherit;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 6px 8px;
+    resize: vertical;
   }
 
   .check {

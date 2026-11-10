@@ -2,6 +2,7 @@
 
 pub mod abandon_run;
 pub mod check_drift;
+pub mod discover_clones;
 pub mod housekeeping;
 pub mod ingest_review;
 pub mod list_runs;

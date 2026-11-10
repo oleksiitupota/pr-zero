@@ -37,6 +37,8 @@ export const commands = {
 	getSettings: () => typedError<Settings_Serialize, AppError_Serialize>(__TAURI_INVOKE("get_settings")),
 	/**  Saves a change from the settings screen and polls again, since it may change the inbox. */
 	updateSettings: (patch: SettingsPatch_Deserialize) => typedError<Settings_Serialize, AppError_Serialize>(__TAURI_INVOKE("update_settings", { patch })),
+	/**  Looks for local clones below a folder (the remembered one when none is given). */
+	discoverClones: (root: string | null) => typedError<Settings_Serialize, AppError_Serialize>(__TAURI_INVOKE("discover_clones", { root })),
 	/**  Looks for the tools and the signed-in account; shown at first start and from the settings. */
 	checkEnvironment: () => typedError<EnvironmentReport_Serialize, AppError_Serialize>(__TAURI_INVOKE("check_environment")),
 	/**  Opens the agent once in the session folder, to check the launch and accept the folder trust question. */
@@ -686,6 +688,11 @@ export type SettingsPatch_Deserialize = {
 	reviewLanguage?: string | null,
 	/**  Forget the local clone of this "owner/repo". */
 	forgetClone?: string | null,
+	repoFilter?: string[] | null,
+	/**  Tool locations; an empty text goes back to looking on the search path. */
+	gitPath?: string | null,
+	ghPath?: string | null,
+	agentPath?: string | null,
 };
 
 /**  Changes from the settings screen; an absent field stays as it is. */
@@ -696,6 +703,11 @@ export type SettingsPatch_Serialize = {
 	reviewLanguage: string | null,
 	/**  Forget the local clone of this "owner/repo". */
 	forgetClone: string | null,
+	repoFilter: string[] | null,
+	/**  Tool locations; an empty text goes back to looking on the search path. */
+	gitPath: string | null,
+	ghPath: string | null,
+	agentPath: string | null,
 };
 
 export type Settings_Deserialize = {
@@ -709,6 +721,13 @@ export type Settings_Deserialize = {
 	/**  Count review requests addressed to my teams, not only to me. */
 	includeTeamRequests?: boolean,
 	pollIntervalSecs?: number,
+	/**  The folder local clones are looked for in. */
+	clonesRoot?: string | null,
+	/**  Only these owners or "owner/repo" are polled; empty means everything. */
+	repoFilter?: string[],
+	/**  Where git and the host's command line tool are, when not on the search path. */
+	gitPath?: string | null,
+	ghPath?: string | null,
 };
 
 export type Settings_Serialize = {
@@ -722,6 +741,13 @@ export type Settings_Serialize = {
 	/**  Count review requests addressed to my teams, not only to me. */
 	includeTeamRequests: boolean,
 	pollIntervalSecs: number,
+	/**  The folder local clones are looked for in. */
+	clonesRoot: string | null,
+	/**  Only these owners or "owner/repo" are polled; empty means everything. */
+	repoFilter: string[],
+	/**  Where git and the host's command line tool are, when not on the search path. */
+	gitPath: string | null,
+	ghPath: string | null,
 };
 
 /**  Ordered from least to most severe. */

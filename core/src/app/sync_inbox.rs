@@ -59,6 +59,7 @@ pub async fn sync_inbox(deps: &Deps) -> Result<Synced, InboxError> {
     let settings = settings::load(deps)?;
     let scope = InboxScope {
         include_team_requests: settings.include_team_requests,
+        only: settings.repo_filter.clone(),
     };
     let snapshot = deps.git_host.inbox(&scope).await?;
     let runs = runs::all(deps)?;

@@ -8,11 +8,17 @@ use crate::domain::pr::PrRef;
 use crate::domain::settings::{
     Settings, OLDEST_READABLE_SETTINGS_VERSION, SETTINGS_SCHEMA_VERSION,
 };
+use crate::ports::store::Store;
 
 const KEY: &str = "settings";
 
 pub fn load(deps: &Deps) -> Result<Settings, StateError> {
-    let Some(json) = deps.store.load(KEY)? else {
+    read(deps.store.as_ref())
+}
+
+/// Reads the settings straight from a store; used before the other dependencies exist.
+pub fn read(store: &dyn Store) -> Result<Settings, StateError> {
+    let Some(json) = store.load(KEY)? else {
         return Ok(Settings::default());
     };
     let mut settings: Settings =

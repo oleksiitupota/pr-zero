@@ -25,7 +25,7 @@ use crate::ports::run_files::{AgentOutput, RunFiles, RunFilesError};
 use crate::ports::run_ids::RunIds;
 use crate::ports::store::{Store, StoreError};
 use crate::ports::terminal::{TerminalError, TerminalLauncher};
-use crate::ports::vcs::{FetchedPr, RepoFile, Vcs, VcsError};
+use crate::ports::vcs::{FetchedPr, FoundClone, RepoFile, Vcs, VcsError};
 
 pub const PATCH: &str = include_str!("../../tests/fixtures/pr-basic.patch");
 pub const REVIEW: &str = include_str!("../../tests/fixtures/review-basic.json");
@@ -208,6 +208,8 @@ pub struct FakeVcs {
     pub fail_at: FailAt,
     /// Folders that exist at the base commit.
     dirs: Mutex<BTreeMap<String, Vec<RepoFile>>>,
+    /// Repositories a search of the disk finds.
+    pub clones: Mutex<Vec<FoundClone>>,
 }
 
 impl FakeVcs {
@@ -232,6 +234,11 @@ impl FakeVcs {
 
 #[async_trait]
 impl Vcs for FakeVcs {
+    async fn find_clones(&self, root: &Path) -> Result<Vec<FoundClone>, VcsError> {
+        self.record("find_clones", root.display().to_string())?;
+        Ok(self.clones.lock().expect("lock").clone())
+    }
+
     async fn fetch_pr(
         &self,
         clone: &Path,

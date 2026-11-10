@@ -7,8 +7,9 @@ use serde::{Deserialize, Serialize};
 use super::config::Config;
 use super::run::AgentSpec;
 
-/// Version 2 added the inbox options; older documents get the defaults.
-pub const SETTINGS_SCHEMA_VERSION: u32 = 2;
+/// Version 2 added the inbox options, version 3 tool paths, the clone folder and the repository
+/// filter; older documents get the defaults.
+pub const SETTINGS_SCHEMA_VERSION: u32 = 3;
 pub const OLDEST_READABLE_SETTINGS_VERSION: u32 = 1;
 const DEFAULT_POLL_INTERVAL_SECS: u64 = 120;
 
@@ -29,6 +30,17 @@ pub struct Settings {
     #[serde(default = "default_poll_interval")]
     #[specta(type = u32)]
     pub poll_interval_secs: u64,
+    /// The folder local clones are looked for in.
+    #[serde(default)]
+    pub clones_root: Option<String>,
+    /// Only these owners or "owner/repo" are polled; empty means everything.
+    #[serde(default)]
+    pub repo_filter: Vec<String>,
+    /// Where git and the host's command line tool are, when not on the search path.
+    #[serde(default)]
+    pub git_path: Option<String>,
+    #[serde(default)]
+    pub gh_path: Option<String>,
 }
 
 fn default_poll_interval() -> u64 {
@@ -45,6 +57,10 @@ impl Default for Settings {
             show_drafts: false,
             include_team_requests: false,
             poll_interval_secs: DEFAULT_POLL_INTERVAL_SECS,
+            clones_root: None,
+            repo_filter: Vec::new(),
+            git_path: None,
+            gh_path: None,
         }
     }
 }
@@ -59,6 +75,38 @@ pub struct SettingsPatch {
     pub review_language: Option<String>,
     /// Forget the local clone of this "owner/repo".
     pub forget_clone: Option<String>,
+    pub repo_filter: Option<Vec<String>>,
+    /// Tool locations; an empty text goes back to looking on the search path.
+    pub git_path: Option<String>,
+    pub gh_path: Option<String>,
+    pub agent_path: Option<String>,
+}
+
+/// A text field where empty means "not set".
+fn optional(text: String) -> Option<String> {
+    Some(text.trim().to_owned()).filter(|text| !text.is_empty())
+}
+
+/// Keeps well-formed owners and "owner/repo" entries, each once.
+pub fn normalize_filter(entries: Vec<String>) -> Vec<String> {
+    let name = |part: &str| {
+        !part.is_empty()
+            && part
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+    };
+    let mut kept: Vec<String> = Vec::new();
+    for entry in entries {
+        let entry = entry.trim();
+        let valid = match entry.split_once('/') {
+            Some((owner, repo)) => name(owner) && name(repo),
+            None => name(entry),
+        };
+        if valid && !kept.iter().any(|known| known == entry) {
+            kept.push(entry.to_owned());
+        }
+    }
+    kept
 }
 
 impl Settings {
@@ -80,6 +128,18 @@ impl Settings {
         }
         if let Some(repo) = patch.forget_clone {
             self.clones.remove(&repo);
+        }
+        if let Some(entries) = patch.repo_filter {
+            self.repo_filter = normalize_filter(entries);
+        }
+        if let Some(path) = patch.git_path {
+            self.git_path = optional(path);
+        }
+        if let Some(path) = patch.gh_path {
+            self.gh_path = optional(path);
+        }
+        if let (Some(path), Some(agent)) = (patch.agent_path, self.agents.first_mut()) {
+            agent.bin = optional(path).unwrap_or_else(|| AgentSpec::claude().bin);
         }
     }
 }
@@ -106,6 +166,16 @@ mod tests {
                 poll_interval_secs: Some(5),
                 review_language: Some("  Ukrainian ".into()),
                 forget_clone: Some("acme/web".into()),
+                repo_filter: Some(vec![
+                    " acme ".into(),
+                    "acme/web".into(),
+                    "acme".into(),
+                    "bad name".into(),
+                    "a/b/c".into(),
+                ]),
+                git_path: Some(" /opt/git ".into()),
+                gh_path: Some(String::new()),
+                agent_path: Some("/opt/claude".into()),
             },
             &config,
         );
@@ -116,11 +186,18 @@ mod tests {
         );
         assert_eq!(settings.review_language, "Ukrainian");
         assert_eq!(settings.clones.keys().collect::<Vec<_>>(), vec!["acme/api"]);
+        assert_eq!(settings.repo_filter, vec!["acme", "acme/web"]);
+        assert_eq!(
+            (settings.git_path.as_deref(), settings.gh_path.as_deref()),
+            (Some("/opt/git"), None)
+        );
+        assert_eq!(settings.agents[0].bin, "/opt/claude");
 
         settings.apply(
             SettingsPatch {
                 poll_interval_secs: Some(300),
                 review_language: Some("   ".into()),
+                agent_path: Some(" ".into()),
                 ..SettingsPatch::default()
             },
             &config,
@@ -131,5 +208,7 @@ mod tests {
             "an empty language is ignored"
         );
         assert!(settings.show_drafts, "absent fields stay");
+        assert_eq!(settings.agents[0].bin, AgentSpec::claude().bin);
+        assert_eq!(settings.git_path.as_deref(), Some("/opt/git"));
     }
 }

@@ -18,10 +18,19 @@ pub fn variables(login: &str, scope: &InboxScope) -> Value {
     } else {
         "user-review-requested:@me"
     };
+    // Several owner and repository qualifiers in one search add up.
+    let only: String = scope
+        .only
+        .iter()
+        .map(|entry| match entry.contains('/') {
+            true => format!(" repo:{entry}"),
+            false => format!(" user:{entry}"),
+        })
+        .collect();
     json!({
-        "requested": format!("{BASE} {requested}"),
-        "reviewed": format!("{BASE} reviewed-by:@me -author:@me"),
-        "mine": format!("{BASE} author:@me"),
+        "requested": format!("{BASE} {requested}{only}"),
+        "reviewed": format!("{BASE} reviewed-by:@me -author:@me{only}"),
+        "mine": format!("{BASE} author:@me{only}"),
         "login": login,
     })
 }
@@ -301,6 +310,7 @@ mod tests {
             "octocat",
             &InboxScope {
                 include_team_requests: false,
+                only: Vec::new(),
             },
         );
         assert_eq!(
@@ -317,11 +327,16 @@ mod tests {
             "octocat",
             &InboxScope {
                 include_team_requests: true,
+                only: vec!["acme".into(), "octo/cat".into()],
             },
         );
         assert_eq!(
             with_teams["requested"],
-            "is:pr is:open archived:false review-requested:@me"
+            "is:pr is:open archived:false review-requested:@me user:acme repo:octo/cat"
+        );
+        assert_eq!(
+            with_teams["mine"],
+            "is:pr is:open archived:false author:@me user:acme repo:octo/cat"
         );
     }
 
