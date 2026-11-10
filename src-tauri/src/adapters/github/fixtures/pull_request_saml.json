@@ -1,0 +1,1 @@
+{"data":{"viewer":{"login":"octocat"},"repository":null},"errors":[{"type":"FORBIDDEN","path":["repository"],"extensions":{"saml_failure":true},"locations":[{"line":1,"column":40}],"message":"Resource protected by organization SAML enforcement. You must grant your OAuth token access to this organization."}]}

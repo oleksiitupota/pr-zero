@@ -3,6 +3,7 @@
     windows_subsystem = "windows"
 )]
 
+mod adapters;
 #[cfg(target_os = "macos")]
 mod app_menu;
 mod bootstrap;

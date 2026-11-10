@@ -8,6 +8,8 @@ pub enum GitHostError {
     NotFound,
     #[error("not signed in to the git host")]
     Unauthorized,
+    #[error("the organization requires single sign-on authorization for this account")]
+    SsoRequired,
     #[error("git host request failed: {0}")]
     Failed(String),
 }

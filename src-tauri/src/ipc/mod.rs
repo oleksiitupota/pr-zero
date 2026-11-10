@@ -1,12 +1,23 @@
-//! IPC surface: commands and DTOs, with TS bindings generated from them.
+//! IPC surface: commands, events and DTOs, with TS bindings generated from them.
 
 pub mod commands;
 pub mod dto;
+pub mod error;
+pub mod events;
 
-use tauri_specta::{collect_commands, Builder};
+use tauri_specta::{collect_commands, collect_events, Builder};
 
 pub fn builder() -> Builder<tauri::Wry> {
-    Builder::new().commands(collect_commands![commands::app_info])
+    Builder::new()
+        .commands(collect_commands![
+            commands::app_info,
+            commands::lookup_pr,
+            commands::start_review,
+            commands::list_runs,
+            commands::load_review,
+            commands::abandon_run,
+        ])
+        .events(collect_events![events::RunUpdated])
 }
 
 /// Writes the generated UI bindings; runs on debug startup and in debug tests.

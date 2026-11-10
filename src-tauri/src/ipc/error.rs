@@ -1,0 +1,127 @@
+//! The one error shape that crosses the IPC boundary.
+
+use pr_zero_core::app::ingest_review::IngestError;
+use pr_zero_core::app::load_review::LoadReviewError;
+use pr_zero_core::app::lookup_pr::LookupError;
+use pr_zero_core::app::runs::StateError;
+use pr_zero_core::app::start_review::StartReviewError;
+use pr_zero_core::domain::pr::RunId;
+use pr_zero_core::ports::git_host::GitHostError;
+use serde::Serialize;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum ErrorKind {
+    InvalidUrl,
+    NotFound,
+    Unauthorized,
+    SsoRequired,
+    HostFailed,
+    NoClone,
+    ActiveRunExists,
+    PrepareFailed,
+    InvalidInput,
+    Internal,
+}
+
+#[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct AppError {
+    pub kind: ErrorKind,
+    /// Technical detail in English; the UI shows its own text for the kind.
+    pub message: String,
+    pub retryable: bool,
+    /// The run the error is about, when there is one.
+    pub run_id: Option<RunId>,
+}
+
+impl AppError {
+    fn new(kind: ErrorKind, message: impl ToString) -> Self {
+        Self {
+            kind,
+            message: message.to_string(),
+            retryable: matches!(kind, ErrorKind::HostFailed | ErrorKind::PrepareFailed),
+            run_id: None,
+        }
+    }
+
+    pub fn internal(message: impl ToString) -> Self {
+        Self::new(ErrorKind::Internal, message)
+    }
+}
+
+impl From<GitHostError> for AppError {
+    fn from(error: GitHostError) -> Self {
+        let kind = match error {
+            GitHostError::NotFound => ErrorKind::NotFound,
+            GitHostError::Unauthorized => ErrorKind::Unauthorized,
+            GitHostError::SsoRequired => ErrorKind::SsoRequired,
+            GitHostError::Failed(_) => ErrorKind::HostFailed,
+        };
+        Self::new(kind, error)
+    }
+}
+
+impl From<StateError> for AppError {
+    fn from(error: StateError) -> Self {
+        let kind = match error {
+            StateError::UnknownRun | StateError::Transition(_) => ErrorKind::InvalidInput,
+            StateError::Store(_) | StateError::Corrupt(_) => ErrorKind::Internal,
+        };
+        Self::new(kind, error)
+    }
+}
+
+impl From<LookupError> for AppError {
+    fn from(error: LookupError) -> Self {
+        match error {
+            LookupError::Url(url) => Self::new(ErrorKind::InvalidUrl, url),
+            LookupError::GitHost(host) => host.into(),
+            LookupError::State(state) => state.into(),
+            LookupError::RolesUnavailable(_) => Self::internal(error),
+        }
+    }
+}
+
+impl From<StartReviewError> for AppError {
+    fn from(error: StartReviewError) -> Self {
+        let message = error.to_string();
+        match error {
+            StartReviewError::ActiveRunExists(run) => Self {
+                run_id: Some(run),
+                ..Self::new(ErrorKind::ActiveRunExists, message)
+            },
+            StartReviewError::PrepareFailed { run, .. } => Self {
+                run_id: Some(run),
+                ..Self::new(ErrorKind::PrepareFailed, message)
+            },
+            StartReviewError::NoClone => Self::new(ErrorKind::NoClone, message),
+            StartReviewError::NoRoles | StartReviewError::UnknownRole(_) => {
+                Self::new(ErrorKind::InvalidInput, message)
+            }
+            StartReviewError::GitHost(host) => host.into(),
+            StartReviewError::State(state) => state.into(),
+            StartReviewError::NoAgent | StartReviewError::RolesUnavailable(_) => {
+                Self::internal(message)
+            }
+        }
+    }
+}
+
+impl From<LoadReviewError> for AppError {
+    fn from(error: LoadReviewError) -> Self {
+        match error {
+            LoadReviewError::State(state) => state.into(),
+            LoadReviewError::Failed(_) => Self::internal(error),
+        }
+    }
+}
+
+impl From<IngestError> for AppError {
+    fn from(error: IngestError) -> Self {
+        match error {
+            IngestError::State(state) => state.into(),
+            IngestError::RunFiles(_) => Self::internal(error),
+        }
+    }
+}

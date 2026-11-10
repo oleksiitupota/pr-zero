@@ -1,0 +1,470 @@
+//! Git through the command line. Uses refs of its own and never touches the user's branches.
+
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use async_trait::async_trait;
+use pr_zero_core::domain::config::Config;
+use pr_zero_core::domain::pr::{is_safe_branch_name, PrRef, Sha};
+use pr_zero_core::ports::vcs::{FetchedPr, Vcs, VcsError};
+use tokio::process::Command;
+
+use super::quoting::sh_quote;
+
+const GITHUB_BASE: &str = "https://github.com/";
+const LOCK_RETRY_DELAY: Duration = Duration::from_millis(400);
+
+pub struct GitCli {
+    git: PathBuf,
+    /// Answers git's credential requests for the host, so no remote, key or prompt is involved.
+    gh: PathBuf,
+    path_env: Option<String>,
+    remote_base: String,
+    timeout: Duration,
+    lock_retries: u32,
+}
+
+impl GitCli {
+    pub fn new(git: PathBuf, gh: PathBuf, path_env: Option<String>, config: &Config) -> Self {
+        Self {
+            git,
+            gh,
+            path_env,
+            remote_base: GITHUB_BASE.to_owned(),
+            timeout: Duration::from_secs(config.git_timeout_secs),
+            lock_retries: config.git_lock_retries,
+        }
+    }
+
+    /// Runs git in the clone and returns its trimmed standard output.
+    async fn run(&self, clone: &Path, args: &[OsString]) -> Result<String, VcsError> {
+        let mut attempt = 0;
+        loop {
+            match self.run_once(clone, args).await {
+                Err(VcsError::Failed(message))
+                    if message.contains("index.lock") && attempt < self.lock_retries =>
+                {
+                    attempt += 1;
+                    tokio::time::sleep(LOCK_RETRY_DELAY * attempt).await;
+                }
+                other => return other,
+            }
+        }
+    }
+
+    async fn run_once(&self, clone: &Path, args: &[OsString]) -> Result<String, VcsError> {
+        let mut command = Command::new(&self.git);
+        command
+            .arg("-C")
+            .arg(clone)
+            // The first empty value drops helpers from the user's config; then ours is the only one.
+            .args(["-c", "credential.helper="])
+            .arg("-c")
+            .arg(format!(
+                "credential.helper=!{} auth git-credential",
+                sh_quote(&self.gh.to_string_lossy())
+            ))
+            .args(args)
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .env("GIT_LFS_SKIP_SMUDGE", "1")
+            .env("LC_ALL", "C")
+            .stdin(std::process::Stdio::null())
+            .kill_on_drop(true);
+        if let Some(path_env) = &self.path_env {
+            command.env("PATH", path_env);
+        }
+        let output = tokio::time::timeout(self.timeout, command.output())
+            .await
+            .map_err(|_| VcsError::Timeout)?
+            .map_err(|error| VcsError::Failed(error.to_string()))?;
+        if !output.status.success() {
+            return Err(VcsError::Failed(
+                String::from_utf8_lossy(&output.stderr).trim().to_owned(),
+            ));
+        }
+        Ok(String::from_utf8_lossy(&output.stdout)
+            .trim_end()
+            .to_owned())
+    }
+
+    async fn rev_parse(&self, clone: &Path, rev: &str) -> Result<Sha, VcsError> {
+        let commit = format!("{rev}^{{commit}}");
+        self.run(clone, &args(["rev-parse", "--verify", "--quiet", &commit]))
+            .await
+            .map(Sha::new)
+    }
+}
+
+fn args<const N: usize>(items: [&str; N]) -> Vec<OsString> {
+    items.iter().map(OsString::from).collect()
+}
+
+#[async_trait]
+impl Vcs for GitCli {
+    async fn fetch_pr(
+        &self,
+        clone: &Path,
+        pr: &PrRef,
+        base_ref: &str,
+    ) -> Result<FetchedPr, VcsError> {
+        if !is_safe_branch_name(base_ref) {
+            return Err(VcsError::UnsafeRef);
+        }
+        let number = pr.number;
+        let url = format!("{}{}/{}.git", self.remote_base, pr.owner, pr.repo);
+        let head_ref = format!("refs/pr-zero/{number}/head");
+        let base_local = format!("refs/pr-zero/{number}/base");
+        // The plus sign lets a force-push replace what was fetched before.
+        let head_spec = format!("+refs/pull/{number}/head:{head_ref}");
+        let base_spec = format!("+refs/heads/{base_ref}:{base_local}");
+        let fetch = args([
+            "fetch",
+            "--no-tags",
+            "--no-recurse-submodules",
+            &url,
+            &head_spec,
+            &base_spec,
+        ]);
+        self.run(clone, &fetch).await?;
+
+        let head = self.rev_parse(clone, &head_ref).await?;
+        let base = self.rev_parse(clone, &base_local).await?;
+        let merge_base_args = args(["merge-base", base.as_str(), head.as_str()]);
+        let merge_base = match self.run(clone, &merge_base_args).await {
+            Ok(sha) => sha,
+            // A shallow clone may lack the common ancestor: get the missing history once.
+            Err(_) => {
+                let unshallow = args([
+                    "fetch",
+                    "--no-tags",
+                    "--unshallow",
+                    &url,
+                    &head_spec,
+                    &base_spec,
+                ]);
+                self.run(clone, &unshallow).await?;
+                self.run(clone, &merge_base_args).await?
+            }
+        };
+        Ok(FetchedPr {
+            head,
+            merge_base: Sha::new(merge_base),
+        })
+    }
+
+    async fn add_worktree(&self, clone: &Path, at: &Sha, path: &Path) -> Result<(), VcsError> {
+        let mut command = args(["-c", "core.longpaths=true", "worktree", "add", "--detach"]);
+        command.push(path.into());
+        command.push(at.as_str().into());
+        self.run(clone, &command).await.map(drop)
+    }
+
+    async fn diff(&self, clone: &Path, from: &Sha, to: &Sha) -> Result<String, VcsError> {
+        // Fixed flags: the result must not depend on the user's git configuration.
+        let command = args([
+            "-c",
+            "core.quotepath=false",
+            "diff",
+            "--no-color",
+            "--no-ext-diff",
+            "--no-textconv",
+            "-M",
+            "-U3",
+            "--src-prefix=a/",
+            "--dst-prefix=b/",
+            from.as_str(),
+            to.as_str(),
+        ]);
+        let mut text = self.run(clone, &command).await?;
+        if !text.is_empty() {
+            text.push('\n');
+        }
+        Ok(text)
+    }
+
+    async fn remove_worktree(&self, clone: &Path, path: &Path) -> Result<(), VcsError> {
+        let mut command = args(["worktree", "remove", "--force"]);
+        command.push(path.into());
+        self.run(clone, &command).await?;
+        self.run(clone, &args(["worktree", "prune"]))
+            .await
+            .map(drop)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::process::Command as StdCommand;
+
+    /// A bare "remote" with a PR ref, and the user's clone of it.
+    struct Fixture {
+        _dir: tempfile::TempDir,
+        remote: PathBuf,
+        author: PathBuf,
+        clone: PathBuf,
+        git: GitCli,
+        pr: PrRef,
+    }
+
+    fn sh(dir: &Path, args: &[&str]) -> String {
+        let output = StdCommand::new("git")
+            .current_dir(dir)
+            .args([
+                "-c",
+                "user.name=T",
+                "-c",
+                "user.email=t@example.com",
+                "-c",
+                "commit.gpgsign=false",
+            ])
+            .args(args)
+            .output()
+            .expect("git runs");
+        assert!(
+            output.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8_lossy(&output.stdout).trim().to_owned()
+    }
+
+    fn commit(dir: &Path, file: &str, content: &str, message: &str) -> String {
+        std::fs::write(dir.join(file), content).expect("write");
+        sh(dir, &["add", "-A"]);
+        sh(dir, &["commit", "-q", "-m", message]);
+        sh(dir, &["rev-parse", "HEAD"])
+    }
+
+    fn publish_pr(author: &Path) {
+        sh(
+            author,
+            &["push", "-q", "--force", "origin", "HEAD:refs/pull/7/head"],
+        );
+    }
+
+    fn fixture(clone_args: &[&str]) -> Fixture {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path().canonicalize().expect("canonical");
+        let remote = root.join("acme").join("web.git");
+        std::fs::create_dir_all(&remote).expect("mkdir");
+        sh(&remote, &["init", "-q", "--bare", "-b", "main"]);
+
+        let author = root.join("author");
+        sh(&root, &["clone", "-q", &remote.to_string_lossy(), "author"]);
+        sh(&author, &["checkout", "-q", "-b", "main"]);
+        commit(&author, "a.txt", "one\n", "base 1");
+        commit(&author, "b.txt", "two\n", "base 2");
+        sh(&author, &["push", "-q", "origin", "main"]);
+        sh(&author, &["checkout", "-q", "-b", "feature"]);
+        commit(&author, "a.txt", "one\nchanged\n", "feature 1");
+        publish_pr(&author);
+
+        let remote_url = format!("file://{}", remote.display());
+        let mut clone_command = vec!["clone", "-q"];
+        clone_command.extend_from_slice(clone_args);
+        clone_command.extend_from_slice(&[&remote_url, "clone"]);
+        sh(&root, &clone_command);
+        let clone = root.join("clone");
+
+        let mut git = GitCli::new(
+            PathBuf::from("git"),
+            PathBuf::from("gh"),
+            None,
+            &Config::default(),
+        );
+        git.remote_base = format!("file://{}/", root.display());
+        Fixture {
+            _dir: dir,
+            remote,
+            author,
+            clone,
+            git,
+            pr: PrRef {
+                owner: "acme".into(),
+                repo: "web".into(),
+                number: 7,
+            },
+        }
+    }
+
+    async fn fetch(f: &Fixture) -> FetchedPr {
+        f.git
+            .fetch_pr(&f.clone, &f.pr, "main")
+            .await
+            .expect("fetch")
+    }
+
+    #[tokio::test]
+    async fn fetches_into_its_own_refs_and_leaves_the_clone_alone() {
+        let f = fixture(&[]);
+        let branches_before = sh(&f.clone, &["branch", "-a"]);
+        let head_before = sh(&f.clone, &["rev-parse", "HEAD"]);
+
+        let fetched = fetch(&f).await;
+        assert_eq!(
+            fetched.head.as_str(),
+            sh(&f.author, &["rev-parse", "feature"])
+        );
+        assert_eq!(
+            fetched.merge_base.as_str(),
+            sh(&f.author, &["rev-parse", "main"])
+        );
+
+        assert_eq!(sh(&f.clone, &["branch", "-a"]), branches_before);
+        assert_eq!(sh(&f.clone, &["rev-parse", "HEAD"]), head_before);
+        assert_eq!(sh(&f.clone, &["status", "--porcelain"]), "");
+        let refs = sh(
+            &f.clone,
+            &["for-each-ref", "--format=%(refname)", "refs/pr-zero"],
+        );
+        assert_eq!(refs, "refs/pr-zero/7/base\nrefs/pr-zero/7/head");
+    }
+
+    #[tokio::test]
+    async fn repeated_fetch_follows_new_commits_and_force_pushes() {
+        let f = fixture(&[]);
+        let first = fetch(&f).await;
+        assert_eq!(fetch(&f).await, first, "fetching twice is harmless");
+
+        let pushed = commit(&f.author, "c.txt", "three\n", "feature 2");
+        publish_pr(&f.author);
+        assert_eq!(fetch(&f).await.head.as_str(), pushed);
+
+        sh(&f.author, &["reset", "-q", "--hard", "main"]);
+        let rewritten = commit(&f.author, "a.txt", "rewritten\n", "feature rewritten");
+        publish_pr(&f.author);
+        let after_force = fetch(&f).await;
+        assert_eq!(after_force.head.as_str(), rewritten);
+        assert_ne!(after_force.head, first.head);
+    }
+
+    #[tokio::test]
+    async fn merge_of_base_into_the_branch_moves_the_merge_base() {
+        let f = fixture(&[]);
+        let before = fetch(&f).await;
+
+        sh(&f.author, &["checkout", "-q", "main"]);
+        let new_base = commit(&f.author, "d.txt", "base moved\n", "base 3");
+        sh(&f.author, &["push", "-q", "origin", "main"]);
+        sh(&f.author, &["checkout", "-q", "feature"]);
+        sh(&f.author, &["merge", "-q", "--no-edit", "main"]);
+        publish_pr(&f.author);
+
+        let after = fetch(&f).await;
+        assert_ne!(after.merge_base, before.merge_base);
+        assert_eq!(after.merge_base.as_str(), new_base);
+        let diff = f
+            .git
+            .diff(&f.clone, &after.merge_base, &after.head)
+            .await
+            .expect("diff");
+        assert!(
+            diff.contains("a.txt") && !diff.contains("d.txt"),
+            "base changes are not part of the PR diff"
+        );
+    }
+
+    #[tokio::test]
+    async fn shallow_clone_gets_the_history_it_needs() {
+        let f = fixture(&["--depth", "1"]);
+        assert_eq!(
+            sh(&f.clone, &["rev-parse", "--is-shallow-repository"]),
+            "true"
+        );
+        // Branch off an older base commit: the common ancestor is then outside the shallow history.
+        sh(&f.author, &["checkout", "-q", "-B", "feature", "main~1"]);
+        commit(&f.author, "e.txt", "more\n", "feature from an old base");
+        publish_pr(&f.author);
+        let fetched = fetch(&f).await;
+        assert_eq!(
+            fetched.merge_base.as_str(),
+            sh(&f.author, &["rev-parse", "main~1"])
+        );
+        assert_eq!(
+            sh(&f.clone, &["rev-parse", "--is-shallow-repository"]),
+            "false"
+        );
+    }
+
+    #[tokio::test]
+    async fn worktree_is_detached_and_removable() {
+        let f = fixture(&[]);
+        let fetched = fetch(&f).await;
+        let worktree = f
+            .remote
+            .parent()
+            .expect("parent")
+            .join("wt dir")
+            .join("run 1");
+
+        f.git
+            .add_worktree(&f.clone, &fetched.head, &worktree)
+            .await
+            .expect("add");
+        assert_eq!(
+            std::fs::read_to_string(worktree.join("a.txt")).expect("file"),
+            "one\nchanged\n"
+        );
+        assert_eq!(sh(&worktree, &["rev-parse", "HEAD"]), fetched.head.as_str());
+        assert_eq!(sh(&worktree, &["branch", "--show-current"]), "", "detached");
+
+        f.git
+            .remove_worktree(&f.clone, &worktree)
+            .await
+            .expect("remove");
+        assert!(!worktree.exists());
+        assert!(!sh(&f.clone, &["worktree", "list"]).contains("run 1"));
+    }
+
+    #[tokio::test]
+    async fn diff_uses_fixed_flags_whatever_the_user_configured() {
+        let f = fixture(&[]);
+        sh(&f.clone, &["config", "diff.noprefix", "true"]);
+        sh(&f.clone, &["config", "color.ui", "always"]);
+        sh(&f.clone, &["config", "core.quotepath", "true"]);
+        std::fs::write(f.author.join("файл з пробілом.txt"), "вміст\n").expect("write");
+        commit(&f.author, "a.txt", "one\nchanged again\n", "feature 2");
+        publish_pr(&f.author);
+
+        let fetched = fetch(&f).await;
+        let diff = f
+            .git
+            .diff(&f.clone, &fetched.merge_base, &fetched.head)
+            .await
+            .expect("diff");
+        assert!(diff.starts_with("diff --git a/a.txt b/a.txt\n"), "{diff}");
+        assert!(diff.contains("+++ b/файл з пробілом.txt"), "{diff}");
+        assert!(!diff.contains('\u{1b}'), "no colour codes");
+        assert!(diff.ends_with('\n'));
+        let parsed = pr_zero_core::domain::diff_parser::parse(&diff);
+        let paths: Vec<_> = parsed.files.iter().map(|file| file.path.as_str()).collect();
+        assert_eq!(paths, vec!["a.txt", "файл з пробілом.txt"]);
+    }
+
+    #[tokio::test]
+    async fn refuses_unsafe_branch_names_and_reports_git_errors() {
+        let f = fixture(&[]);
+        for base in ["--upload-pack=touch /tmp/x", "a b", "main..x"] {
+            assert_eq!(
+                f.git.fetch_pr(&f.clone, &f.pr, base).await,
+                Err(VcsError::UnsafeRef),
+                "{base}"
+            );
+        }
+        let missing = PrRef {
+            number: 999,
+            ..f.pr.clone()
+        };
+        assert!(matches!(
+            f.git.fetch_pr(&f.clone, &missing, "main").await,
+            Err(VcsError::Failed(_))
+        ));
+        let not_a_repo = f.remote.parent().expect("parent");
+        assert!(matches!(
+            f.git.fetch_pr(not_a_repo, &f.pr, "main").await,
+            Err(VcsError::Failed(_))
+        ));
+    }
+}

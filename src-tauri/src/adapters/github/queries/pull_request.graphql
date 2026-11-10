@@ -1,0 +1,23 @@
+query PullRequest($owner: String!, $repo: String!, $number: Int!) {
+  viewer {
+    login
+  }
+  repository(owner: $owner, name: $repo) {
+    pullRequest(number: $number) {
+      title
+      body
+      url
+      isDraft
+      state
+      author {
+        login
+      }
+      headRefOid
+      headRefName
+      baseRefName
+      additions
+      deletions
+      changedFiles
+    }
+  }
+}

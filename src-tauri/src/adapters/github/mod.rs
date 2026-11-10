@@ -1,0 +1,113 @@
+//! GitHub over HTTPS. The token comes from the GitHub CLI and lives only in memory.
+
+mod graphql;
+
+use std::path::PathBuf;
+use std::time::Duration;
+
+use async_trait::async_trait;
+use pr_zero_core::domain::pr::{PrRef, PullRequest};
+use pr_zero_core::ports::git_host::{GitHost, GitHostError};
+use reqwest::StatusCode;
+use tokio::process::Command;
+use tokio::sync::Mutex;
+
+const GRAPHQL_URL: &str = "https://api.github.com/graphql";
+const USER_AGENT: &str = "pr-zero";
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+const TOKEN_TIMEOUT: Duration = Duration::from_secs(10);
+
+pub struct GitHubHost {
+    http: reqwest::Client,
+    gh: PathBuf,
+    path_env: Option<String>,
+    token: Mutex<Option<String>>,
+}
+
+impl GitHubHost {
+    pub fn new(gh: PathBuf, path_env: Option<String>) -> Result<Self, reqwest::Error> {
+        let http = reqwest::Client::builder()
+            .user_agent(USER_AGENT)
+            .timeout(REQUEST_TIMEOUT)
+            .build()?;
+        Ok(Self {
+            http,
+            gh,
+            path_env,
+            token: Mutex::new(None),
+        })
+    }
+
+    /// Asks the GitHub CLI for the active account's token; `refresh` drops the cached one first.
+    async fn token(&self, refresh: bool) -> Result<String, GitHostError> {
+        let mut cached = self.token.lock().await;
+        if refresh {
+            *cached = None;
+        }
+        if let Some(token) = cached.as_ref() {
+            return Ok(token.clone());
+        }
+        let mut command = Command::new(&self.gh);
+        command
+            .args(["auth", "token"])
+            .stdin(std::process::Stdio::null())
+            .kill_on_drop(true);
+        if let Some(path_env) = &self.path_env {
+            command.env("PATH", path_env);
+        }
+        let output = tokio::time::timeout(TOKEN_TIMEOUT, command.output())
+            .await
+            .map_err(|_| GitHostError::Failed("the GitHub CLI did not answer".into()))?
+            .map_err(|error| {
+                GitHostError::Failed(format!("the GitHub CLI cannot be started: {error}"))
+            })?;
+        let token = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+        if !output.status.success() || token.is_empty() {
+            return Err(GitHostError::Unauthorized);
+        }
+        *cached = Some(token.clone());
+        Ok(token)
+    }
+
+    async fn graphql(
+        &self,
+        query: &str,
+        variables: serde_json::Value,
+    ) -> Result<String, GitHostError> {
+        let payload = serde_json::json!({ "query": query, "variables": variables });
+        let failed = |error: reqwest::Error| GitHostError::Failed(error.without_url().to_string());
+        // A rejected token may simply be stale: ask the CLI again once.
+        for refresh in [false, true] {
+            let token = self.token(refresh).await?;
+            let response = self
+                .http
+                .post(GRAPHQL_URL)
+                .bearer_auth(token)
+                .json(&payload)
+                .send()
+                .await
+                .map_err(failed)?;
+            match response.status() {
+                StatusCode::UNAUTHORIZED if !refresh => continue,
+                StatusCode::UNAUTHORIZED => return Err(GitHostError::Unauthorized),
+                status if status.is_success() => return response.text().await.map_err(failed),
+                status => {
+                    return Err(GitHostError::Failed(format!(
+                        "the git host answered {status}"
+                    )))
+                }
+            }
+        }
+        Err(GitHostError::Unauthorized)
+    }
+}
+
+#[async_trait]
+impl GitHost for GitHubHost {
+    async fn pr(&self, pr: &PrRef) -> Result<PullRequest, GitHostError> {
+        let variables =
+            serde_json::json!({ "owner": pr.owner, "repo": pr.repo, "number": pr.number });
+        let body = self.graphql(graphql::PULL_REQUEST_QUERY, variables).await?;
+        graphql::parse_pull_request(&body, pr)
+    }
+}

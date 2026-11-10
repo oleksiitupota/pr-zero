@@ -1,0 +1,25 @@
+{
+  "data": {
+    "viewer": {
+      "login": "octocat"
+    },
+    "repository": {
+      "pullRequest": {
+        "title": "feat(readme) init",
+        "body": "Just the facts. And a picture. With a few links. And thankyous. And a license or three.",
+        "url": "https://github.com/tauri-apps/tauri/pull/1",
+        "isDraft": false,
+        "state": "MERGED",
+        "author": {
+          "login": "nothingismagick"
+        },
+        "headRefOid": "8540f28b82cf2e6d3b0d17f7df8d955dc50f2517",
+        "headRefName": "readme-init",
+        "baseRefName": "master",
+        "additions": 78,
+        "deletions": 0,
+        "changedFiles": 1
+      }
+    }
+  }
+}

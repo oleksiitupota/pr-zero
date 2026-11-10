@@ -10,6 +10,10 @@ pub struct Config {
     pub max_description_chars: usize,
     /// Diff lines shown above and below a finding.
     pub snippet_context_lines: u32,
+    /// A git command that runs longer is stopped (it must never wait for a password).
+    pub git_timeout_secs: u64,
+    /// Retries when another git process holds the repository lock.
+    pub git_lock_retries: u32,
 }
 
 impl Default for Config {
@@ -20,6 +24,8 @@ impl Default for Config {
             max_title_chars: 120,
             max_description_chars: 4000,
             snippet_context_lines: 3,
+            git_timeout_secs: 120,
+            git_lock_retries: 3,
         }
     }
 }

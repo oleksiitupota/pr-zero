@@ -72,7 +72,7 @@ pub struct PullRequest {
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, specta::Type,
 )]
 #[serde(transparent)]
-pub struct Timestamp(pub i64);
+pub struct Timestamp(#[specta(type = f64)] pub i64);
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum PrUrlError {

@@ -1,4 +1,18 @@
-use super::dto::AppInfo;
+//! Thin command handlers: call a use case, convert the error.
+
+use pr_zero_core::app::abandon_run::abandon_run as abandon_run_use_case;
+use pr_zero_core::app::ingest_review::ingest_review;
+use pr_zero_core::app::load_review::{load_review as load_review_use_case, ReviewView};
+use pr_zero_core::app::lookup_pr::{lookup_pr as lookup_pr_use_case, PrLookup};
+use pr_zero_core::app::runs;
+use pr_zero_core::app::start_review::{start_review as start_review_use_case, StartReviewInput};
+use pr_zero_core::domain::pr::RunId;
+use pr_zero_core::domain::run::Run;
+use tauri::State;
+
+use super::dto::{AppInfo, StartReviewRequest};
+use super::error::AppError;
+use crate::bootstrap::AppState;
 
 #[tauri::command]
 #[specta::specta]
@@ -6,4 +20,53 @@ pub fn app_info(app: tauri::AppHandle) -> AppInfo {
     AppInfo {
         version: app.package_info().version.to_string(),
     }
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn lookup_pr(state: State<'_, AppState>, url: String) -> Result<PrLookup, AppError> {
+    let deps = state.deps().await?;
+    Ok(lookup_pr_use_case(&deps, &url).await?)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn start_review(
+    state: State<'_, AppState>,
+    request: StartReviewRequest,
+) -> Result<Run, AppError> {
+    let deps = state.deps().await?;
+    let input = StartReviewInput {
+        pr: request.pr,
+        mode: request.mode,
+        role_ids: request.role_ids,
+        clone_path: request.clone_path,
+    };
+    Ok(start_review_use_case(&deps, input).await?)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn list_runs(state: State<'_, AppState>) -> Result<Vec<Run>, AppError> {
+    let deps = state.deps().await?;
+    Ok(runs::all(&deps)?)
+}
+
+/// Checks for output first, so the view is right even if a file event was missed.
+#[tauri::command]
+#[specta::specta]
+pub async fn load_review(
+    state: State<'_, AppState>,
+    run_id: RunId,
+) -> Result<ReviewView, AppError> {
+    let deps = state.deps().await?;
+    ingest_review(&deps, &run_id)?;
+    Ok(load_review_use_case(&deps, &run_id).await?)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn abandon_run(state: State<'_, AppState>, run_id: RunId) -> Result<Run, AppError> {
+    let deps = state.deps().await?;
+    Ok(abandon_run_use_case(&deps, &run_id)?)
 }
