@@ -3,8 +3,10 @@
 use std::path::Path;
 
 use super::Deps;
+use crate::domain::config::Config;
 use crate::domain::diff_parser::{self, ParsedDiff};
 use crate::domain::inbox::significant_review;
+use crate::domain::modes;
 use crate::domain::pr::PrRef;
 use crate::domain::pr::Sha;
 use crate::domain::rereview::{self, ChangedRange, PreviousThread};
@@ -14,6 +16,8 @@ use crate::domain::smart_diff::classify;
 use crate::ports::vcs::FetchedPr;
 
 const REPO_ROLES_DIR: &str = ".review/roles";
+const REPO_MODES_FILE: &str = ".review/modes.yaml";
+const PERSONAL_MODES_NAME: &str = "personal/modes.yaml";
 /// Rule folders, with the name each gets inside the run folder.
 const RULE_DIRS: [(&str, &str); 2] = [
     (".claude/rules", "claude-rules"),
@@ -26,6 +30,10 @@ pub(crate) struct ReviewContext {
     pub roles: Vec<Role>,
     pub role_warnings: Vec<RoleWarning>,
     pub rules: Vec<RuleFile>,
+    /// The thresholds for this repository: bundled, then the base branch's, then the user's own.
+    pub config: Config,
+    /// Lines of modes files that were not understood, each with its file.
+    pub mode_warnings: Vec<String>,
 }
 
 impl ReviewContext {
@@ -85,7 +93,26 @@ pub(crate) async fn gather(
             text: file.text,
         }));
     }
+    let mut config = deps.config.clone();
+    let mut mode_warnings = Vec::new();
+    let repo_modes = deps
+        .vcs
+        .read_file_at(clone, &fetched.base, REPO_MODES_FILE)
+        .await
+        .map_err(|e| text(&e))?;
+    let personal_modes = deps.roles.personal_modes().map_err(|e| text(&e))?;
+    let layers = [
+        ("built-in/modes.yaml", Some(deps.roles.built_in_modes())),
+        (REPO_MODES_FILE, repo_modes),
+        (PERSONAL_MODES_NAME, personal_modes),
+    ];
+    for (name, file) in layers {
+        let unused = file.map_or_else(Vec::new, |file| modes::apply_file(&mut config, &file));
+        mode_warnings.extend(unused.into_iter().map(|line| format!("{name}: {line}")));
+    }
     Ok(ReviewContext {
+        config,
+        mode_warnings,
         fetched,
         diff: diff_parser::parse(&diff_text),
         roles,

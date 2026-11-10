@@ -111,7 +111,7 @@ pub async fn review_options(
             deletions: file.deletions,
         })
         .collect();
-    let smart_diff = smart_diff::summarize(&changes, &deps.config);
+    let smart_diff = smart_diff::summarize(&changes, &context.config);
     let core_lines = changes
         .iter()
         .filter(|file| smart_diff::classify(file.path) == FileClass::Core)
@@ -180,13 +180,13 @@ pub async fn review_options(
                     &paths,
                     preset_mode(*mode),
                     rules_present,
-                    &deps.config,
+                    &context.config,
                 ),
             })
             .collect(),
         suggested_mode: match re_review {
             Some(_) => Mode::ReReview,
-            None => suggest(facts, &deps.config),
+            None => suggest(facts, &context.config),
         },
         re_review,
         smart_diff,
@@ -195,6 +195,7 @@ pub async fn review_options(
             .role_warnings
             .into_iter()
             .map(|warning| warning.name)
+            .chain(context.mode_warnings)
             .collect(),
     })
 }
@@ -289,6 +290,26 @@ mod tests {
                 (Mode::Standard, "general,api-contract".to_owned()),
                 (Mode::Deep, "general,api-contract".to_owned()),
             ]
+        );
+    }
+
+    #[test]
+    fn the_repository_s_modes_file_changes_the_suggestion() {
+        let h = harness();
+        h.vcs.files.lock().expect("lock").insert(
+            ".review/modes.yaml".into(),
+            "quick_max_core_lines: 0\nbogus: 1\n".into(),
+        );
+        let options =
+            block_on(review_options(&h.deps, &sample_pr(), Some("/code/web"))).expect("options");
+        assert_eq!(
+            options.suggested_mode,
+            Mode::Standard,
+            "no change is small enough for a quick review now"
+        );
+        assert_eq!(
+            options.skipped_role_files,
+            vec![".review/modes.yaml: bogus: 1"]
         );
     }
 

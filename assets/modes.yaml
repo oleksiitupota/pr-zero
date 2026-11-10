@@ -1,0 +1,15 @@
+# Thresholds for suggesting a review mode and preselecting roles.
+# Override per repository in `.review/modes.yaml` (read from the base branch),
+# or for yourself in `modes.yaml` inside the app's config folder. Later layers win.
+# Only the keys below are understood; one `key: number` per line.
+
+# A quick review is suggested up to this many changed lines in core files.
+quick_max_core_lines: 200
+# A deep review is suggested from this many security-sensitive files.
+deep_min_security_matches: 2
+# Roles a standard review preselects besides the general one.
+standard_extra_roles: 2
+# A pull request is "large" above this many changed lines (core and wiring files only)...
+large_pr_lines: 400
+# ...or above this many core and wiring files.
+large_pr_files: 12

@@ -29,6 +29,8 @@ const BUILT_IN_ROLES: &[(&str, &str)] = &[
 ];
 const SESSION_SETTINGS_TEMPLATE: &str =
     include_str!("../../../assets/session-settings.template.json");
+const BUILT_IN_MODES: &str = include_str!("../../../assets/modes.yaml");
+const PERSONAL_MODES_FILE: &str = "modes.yaml";
 const PERSONAL_ROLES_DIR: &str = "roles";
 const PERSONAL_TEMPLATE_FILE: &str = "session-settings.template.json";
 
@@ -79,6 +81,18 @@ impl RoleCatalog for FileCatalog {
         Ok(sources)
     }
 
+    fn built_in_modes(&self) -> String {
+        BUILT_IN_MODES.to_owned()
+    }
+
+    fn personal_modes(&self) -> Result<Option<String>, RoleCatalogError> {
+        match std::fs::read_to_string(self.config_dir.join(PERSONAL_MODES_FILE)) {
+            Ok(personal) => Ok(Some(personal)),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(RoleCatalogError(error.to_string())),
+        }
+    }
+
     fn session_settings_template(&self) -> Result<String, RoleCatalogError> {
         match std::fs::read_to_string(self.config_dir.join(PERSONAL_TEMPLATE_FILE)) {
             Ok(personal) => Ok(personal),
@@ -106,6 +120,12 @@ mod tests {
         assert_eq!(
             catalog.session_settings_template().expect("template"),
             SESSION_SETTINGS_TEMPLATE
+        );
+        assert_eq!(catalog.personal_modes(), Ok(None));
+        std::fs::write(dir.path().join("modes.yaml"), "large_pr_files: 3\n").expect("write");
+        assert_eq!(
+            catalog.personal_modes(),
+            Ok(Some("large_pr_files: 3\n".to_owned()))
         );
     }
 

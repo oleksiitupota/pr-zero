@@ -59,5 +59,12 @@ pub trait Vcs: Send + Sync {
         at: &Sha,
         dir: &str,
     ) -> Result<Vec<RepoFile>, VcsError>;
+    /// One small text file at a commit; none when it is missing, a link, or too large.
+    async fn read_file_at(
+        &self,
+        clone: &Path,
+        at: &Sha,
+        path: &str,
+    ) -> Result<Option<String>, VcsError>;
     async fn remove_worktree(&self, clone: &Path, path: &Path) -> Result<(), VcsError>;
 }

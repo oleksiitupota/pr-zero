@@ -274,6 +274,7 @@ mod tests {
                 "read-dir base-tip .review/roles".to_owned(),
                 "read-dir base-tip .claude/rules".to_owned(),
                 "read-dir base-tip .review/rules".to_owned(),
+                "read-file base-tip .review/modes.yaml".to_owned(),
                 format!("worktree {FETCHED_HEAD} /data/.pr-zero/wt/run00001"),
             ]
         );

@@ -210,6 +210,8 @@ pub struct FakeVcs {
     dirs: Mutex<BTreeMap<String, Vec<RepoFile>>>,
     /// Repositories a search of the disk finds.
     pub clones: Mutex<Vec<FoundClone>>,
+    /// Single files that exist at the base commit.
+    pub files: Mutex<BTreeMap<String, String>>,
 }
 
 impl FakeVcs {
@@ -274,6 +276,16 @@ impl Vcs for FakeVcs {
             PATCH
         };
         Ok(text.to_owned())
+    }
+
+    async fn read_file_at(
+        &self,
+        _clone: &Path,
+        at: &Sha,
+        path: &str,
+    ) -> Result<Option<String>, VcsError> {
+        self.record("read-file", format!("{} {path}", at.as_str()))?;
+        Ok(self.files.lock().expect("lock").get(path).cloned())
     }
 
     async fn read_dir_at(
@@ -411,6 +423,14 @@ impl RoleCatalog for FakeCatalog {
                 text: (*text).to_owned(),
             })
             .collect())
+    }
+
+    fn built_in_modes(&self) -> String {
+        include_str!("../../../assets/modes.yaml").into()
+    }
+
+    fn personal_modes(&self) -> Result<Option<String>, RoleCatalogError> {
+        Ok(None)
     }
 
     fn session_settings_template(&self) -> Result<String, RoleCatalogError> {

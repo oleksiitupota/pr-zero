@@ -273,6 +273,35 @@ impl Vcs for GitCli {
         Ok(text)
     }
 
+    async fn read_file_at(
+        &self,
+        clone: &Path,
+        at: &Sha,
+        path: &str,
+    ) -> Result<Option<String>, VcsError> {
+        let listing = self
+            .run(clone, &args(["ls-tree", "-z", at.as_str(), "--", path]))
+            .await?;
+        let entry = listing.split('\0').next().unwrap_or_default();
+        let mut fields = entry.split('\t').next().unwrap_or_default().split(' ');
+        // A regular file only: a link could point anywhere.
+        let (Some("100644" | "100755"), Some("blob"), Some(object)) =
+            (fields.next(), fields.next(), fields.next())
+        else {
+            return Ok(None);
+        };
+        let size = self.run(clone, &args(["cat-file", "-s", object])).await?;
+        if size
+            .parse::<usize>()
+            .map_or(true, |bytes| bytes > self.max_repo_file_bytes)
+        {
+            return Ok(None);
+        }
+        self.run(clone, &args(["cat-file", "blob", object]))
+            .await
+            .map(Some)
+    }
+
     async fn read_dir_at(
         &self,
         clone: &Path,
@@ -533,6 +562,7 @@ mod tests {
         std::fs::create_dir_all(f.author.join(".review/roles/nested")).expect("mkdir");
         std::fs::write(f.author.join(".review/roles/security.md"), "BASE ROLE\n").expect("write");
         std::fs::write(f.author.join(".review/roles/notes.txt"), "not markdown").expect("write");
+        std::fs::write(f.author.join(".review/modes.yaml"), "large_pr_files: 3\n").expect("write");
         std::fs::write(f.author.join(".review/roles/nested/deep.md"), "nested").expect("write");
         std::fs::write(
             f.author.join(".review/roles/huge.md"),
@@ -559,6 +589,8 @@ mod tests {
             "tamper",
         );
         std::fs::write(f.author.join(".review/roles/added-by-pr.md"), "new").expect("write");
+        std::fs::write(f.author.join(".review/modes.yaml"), "large_pr_files: 999\n")
+            .expect("write");
         commit(&f.author, "z.txt", "z\n", "more");
         publish_pr(&f.author);
 
@@ -595,6 +627,18 @@ mod tests {
             .await
             .expect("read");
         assert!(missing.is_empty());
+
+        let file = |path: &'static str| f.git.read_file_at(&f.clone, &fetched.base, path);
+        assert_eq!(
+            file(".review/modes.yaml").await,
+            Ok(Some("large_pr_files: 3".to_owned())),
+            "the base version, not the pull request's"
+        );
+        assert_eq!(file(".review/missing.yaml").await, Ok(None));
+        assert_eq!(file(".review/roles/huge.md").await, Ok(None), "too large");
+        #[cfg(unix)]
+        assert_eq!(file(".review/roles/link.md").await, Ok(None), "a link");
+        assert_eq!(file(".review/roles").await, Ok(None), "a folder");
     }
 
     #[tokio::test]
