@@ -31,6 +31,8 @@ Not yet: Windows verification. See `SPEC.md §16`.
 | `cargo clippy --workspace --all-targets -- -D warnings` | lints |
 | `cargo fmt --all` | format |
 
+CI (`.github/workflows/ci.yml`) runs all of the above and a release build on macOS and Windows.
+
 `ui/src/lib/bindings.ts` is generated from the Rust IPC types (on debug startup and by `cargo test`); never edit it.
 
 ## Behaviour

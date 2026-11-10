@@ -13,6 +13,30 @@
   let report = $state<EnvironmentReport | null>(null);
   let error = $state<AppError | null>(null);
   let checking = $state(false);
+  let clonesRoot = $state('');
+  let knownClones = $state<number | null>(null);
+  let finding = $state(false);
+
+  $effect(() => {
+    void commands.getSettings().then((result) => {
+      if (result.status === 'ok') {
+        clonesRoot = result.data.clonesRoot ?? '';
+        knownClones = Object.keys(result.data.clones).length;
+      }
+    });
+  });
+
+  async function findClones() {
+    finding = true;
+    const result = await commands.discoverClones(clonesRoot);
+    finding = false;
+    if (result.status === 'ok') {
+      knownClones = Object.keys(result.data.clones).length;
+      error = null;
+    } else {
+      error = result.error;
+    }
+  }
 
   const tools = $derived<ToolRow[]>(
     report
@@ -89,6 +113,18 @@
       <button type="button" onclick={testTerminal} disabled={!report.claude.found}>{t('setupTerminalTest')}</button>
     </div>
 
+    <div class="block">
+      <p class="name">{t('setupClones')}</p>
+      <p class="hint">{t('setupClonesHint')}</p>
+      <div class="find">
+        <input type="text" bind:value={clonesRoot} spellcheck="false" aria-label={t('settingsClonesRoot')} />
+        <button type="button" onclick={findClones} disabled={finding || clonesRoot.trim() === ''}>
+          {finding ? t('settingsFinding') : t('settingsFindClones')}
+        </button>
+      </div>
+      {#if knownClones !== null}<p class="hint">{knownClones} {t('setupClonesFound')}</p>{/if}
+    </div>
+
     <label class="check">
       <input
         type="checkbox"
@@ -110,6 +146,12 @@
 </section>
 
 <style>
+  .find {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 8px;
+  }
+
   section {
     display: grid;
     gap: 14px;
