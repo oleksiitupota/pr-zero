@@ -24,7 +24,7 @@ use crate::adapters::run_files::FsRunFiles;
 use crate::adapters::run_ids::RandomRunIds;
 use crate::adapters::shell_env;
 use crate::adapters::terminal::PlatformTerminal;
-use crate::focus::FocusTargets;
+use crate::focus::PendingFocus;
 use crate::ipc::error::AppError;
 use crate::ipc::events::FocusRequested;
 use crate::{background, ipc, tray, window};
@@ -53,7 +53,7 @@ pub struct AppState {
     /// The last inbox count, for a window that opens later.
     pub badge: AtomicU32,
     /// What a clicked notification asks the window to show.
-    pub focus: Arc<FocusTargets>,
+    pub focus: PendingFocus,
 }
 
 impl AppState {
@@ -116,9 +116,7 @@ async fn build_deps(
 /// The platform's own notification API where the plugin's does not show banners.
 fn system_notifier(app: AppHandle) -> Arc<dyn Notifier> {
     #[cfg(target_os = "macos")]
-    let targets = app.state::<AppState>().focus.clone();
-    #[cfg(target_os = "macos")]
-    if let Some(notifier) = crate::adapters::notifier_macos::MacNotifier::new(targets) {
+    if let Some(notifier) = crate::adapters::notifier_macos::MacNotifier::new() {
         return Arc::new(notifier);
     }
     Arc::new(SystemNotifier::new(app))
@@ -149,7 +147,7 @@ pub fn run() -> Result<(), StartupError> {
                 deps: OnceCell::new(),
                 watcher: Mutex::new(None),
                 badge: AtomicU32::new(0),
-                focus: Arc::default(),
+                focus: PendingFocus::default(),
             });
             // A click on a notification brings the window up.
             let handle = app.handle().clone();
@@ -158,8 +156,9 @@ pub fn run() -> Result<(), StartupError> {
             #[cfg(target_os = "macos")]
             {
                 let handle = app.handle().clone();
-                crate::adapters::notifier_macos::on_notification_click(move |event_id| {
-                    handle.state::<AppState>().focus.request(&event_id);
+                crate::adapters::notifier_macos::on_notification_click(move |subject| {
+                    let target = crate::focus::FocusTarget::decode(&subject);
+                    handle.state::<AppState>().focus.request(target);
                     let window_handle = handle.clone();
                     // The system may call from any thread; windows belong to the main one.
                     let scheduled = handle.run_on_main_thread(move || {

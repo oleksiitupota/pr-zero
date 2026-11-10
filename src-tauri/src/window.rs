@@ -19,6 +19,9 @@ pub fn open_main(app: &AppHandle) -> tauri::Result<()> {
     window.unminimize()?;
     window.show()?;
     window.set_focus()?;
+    // A window that already exists behind other apps does not come forward by focus alone.
+    #[cfg(target_os = "macos")]
+    crate::dock::activate();
     // A window created just now has not seen the current count yet.
     #[cfg(not(target_os = "macos"))]
     {

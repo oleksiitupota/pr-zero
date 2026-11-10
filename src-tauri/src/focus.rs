@@ -1,15 +1,14 @@
 //! Where a click on a notification should take the user.
 
-use std::collections::VecDeque;
 use std::sync::{Mutex, PoisonError};
 
 use pr_zero_core::domain::notify_diff::{Notification, NotifyKind};
 use pr_zero_core::domain::pr::{PrRef, RunId};
 use serde::Serialize;
 
-/// Enough clicks' worth: older notifications just open the window.
-const REMEMBERED: usize = 200;
 const READY_PREFIX: &str = "ready:";
+const RUN_TAG: &str = "run:";
+const PR_TAG: &str = "pr:";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase", tag = "kind")]
@@ -21,9 +20,9 @@ pub enum FocusTarget {
     PullRequest { pr: PrRef },
 }
 
+// Only the macOS notifier carries targets in its notifications so far.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 impl FocusTarget {
-    // Only the macOS notifier links notifications to their targets so far.
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub fn of(notification: &Notification) -> Self {
         match (
             notification.kind,
@@ -37,47 +36,47 @@ impl FocusTarget {
             },
         }
     }
-}
 
-/// Links shown notifications to their targets, and holds the one the window should act on next.
-#[derive(Default)]
-pub struct FocusTargets {
-    shown: Mutex<VecDeque<(String, FocusTarget)>>,
-    pending: Mutex<Option<FocusTarget>>,
-}
-
-impl FocusTargets {
-    // Only the macOS notifier links notifications to their targets so far.
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-    pub fn remember(&self, notification: &Notification) {
-        let mut shown = self.shown.lock().unwrap_or_else(PoisonError::into_inner);
-        shown.retain(|(id, _)| *id != notification.id);
-        shown.push_back((notification.id.clone(), FocusTarget::of(notification)));
-        while shown.len() > REMEMBERED {
-            shown.pop_front();
+    /// A short text that travels inside the notification, so the target survives an app restart.
+    pub fn encode(&self) -> String {
+        match self {
+            Self::Run { run_id } => format!("{RUN_TAG}{}", run_id.as_str()),
+            Self::PullRequest { pr } => format!("{PR_TAG}{}#{}", pr.slug(), pr.number),
         }
     }
 
-    /// Marks the clicked notification's target as the next thing to show; false if it is not known.
-    // Only the macOS notifier links notifications to their targets so far.
+    pub fn decode(text: &str) -> Option<Self> {
+        if let Some(run) = text.strip_prefix(RUN_TAG).filter(|run| !run.is_empty()) {
+            return Some(Self::Run {
+                run_id: RunId::new(run),
+            });
+        }
+        let (slug, number) = text.strip_prefix(PR_TAG)?.rsplit_once('#')?;
+        let (owner, repo) = slug.split_once('/')?;
+        Some(Self::PullRequest {
+            pr: PrRef {
+                owner: owner.to_owned(),
+                repo: repo.to_owned(),
+                number: number.parse().ok()?,
+            },
+        })
+    }
+}
+
+/// Holds the target the window should act on next.
+#[derive(Default)]
+pub struct PendingFocus(Mutex<Option<FocusTarget>>);
+
+impl PendingFocus {
+    // Only the macOS notifier reports clicks with a target so far.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-    pub fn request(&self, notification_id: &str) -> bool {
-        let shown = self.shown.lock().unwrap_or_else(PoisonError::into_inner);
-        let target = shown
-            .iter()
-            .find(|(id, _)| id == notification_id)
-            .map(|(_, target)| target.clone());
-        let known = target.is_some();
-        *self.pending.lock().unwrap_or_else(PoisonError::into_inner) = target;
-        known
+    pub fn request(&self, target: Option<FocusTarget>) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = target;
     }
 
     /// Hands the pending target to the window, once.
     pub fn take(&self) -> Option<FocusTarget> {
-        self.pending
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take()
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).take()
     }
 }
 
@@ -85,60 +84,60 @@ impl FocusTargets {
 mod tests {
     use super::*;
 
-    fn notification(id: &str, kind: NotifyKind, number: u32) -> Notification {
+    fn notification(id: &str, kind: NotifyKind) -> Notification {
         Notification {
             id: id.into(),
             kind,
             pr: PrRef {
                 owner: "acme".into(),
-                repo: "web".into(),
-                number,
+                repo: "web.app".into(),
+                number: 7,
             },
             title: "t".into(),
         }
     }
 
     #[test]
-    fn a_click_leads_to_the_run_or_the_pull_request() {
-        let targets = FocusTargets::default();
-        targets.remember(&notification(
+    fn targets_travel_as_text_and_come_back() {
+        let ready = FocusTarget::of(&notification(
             "ready:ab12cd34",
             NotifyKind::AgentReviewReady,
-            1,
         ));
-        targets.remember(&notification(
+        assert_eq!(ready.encode(), "run:ab12cd34");
+        assert_eq!(FocusTarget::decode("run:ab12cd34"), Some(ready));
+
+        let updated = FocusTarget::of(&notification(
             "updated:PR_1:h2",
             NotifyKind::UpdatedAfterMyReview,
-            7,
         ));
+        assert_eq!(updated.encode(), "pr:acme/web.app#7");
+        assert_eq!(FocusTarget::decode("pr:acme/web.app#7"), Some(updated));
 
-        assert!(targets.request("ready:ab12cd34"));
-        assert_eq!(
-            targets.take(),
-            Some(FocusTarget::Run {
-                run_id: RunId::new("ab12cd34")
-            })
-        );
-        assert_eq!(targets.take(), None, "handed over once");
-
-        assert!(targets.request("updated:PR_1:h2"));
-        assert!(matches!(targets.take(), Some(FocusTarget::PullRequest { pr }) if pr.number == 7));
-
-        assert!(!targets.request("from-before-a-restart"));
-        assert_eq!(targets.take(), None);
+        for junk in [
+            "",
+            "run:",
+            "pr:acme#7",
+            "pr:acme/web",
+            "pr:acme/web#x",
+            "something else",
+        ] {
+            assert_eq!(FocusTarget::decode(junk), None, "{junk}");
+        }
     }
 
     #[test]
-    fn remembers_a_bounded_number_of_notifications() {
-        let targets = FocusTargets::default();
-        for index in 0..(REMEMBERED + 5) {
-            targets.remember(&notification(
-                &format!("updated:{index}"),
-                NotifyKind::UpdatedAfterMyReview,
-                1,
-            ));
-        }
-        assert!(!targets.request("updated:0"));
-        assert!(targets.request(&format!("updated:{}", REMEMBERED + 4)));
+    fn a_pending_target_is_handed_over_once() {
+        let pending = PendingFocus::default();
+        assert_eq!(pending.take(), None);
+        pending.request(FocusTarget::decode("run:ab12cd34"));
+        assert!(matches!(pending.take(), Some(FocusTarget::Run { .. })));
+        assert_eq!(pending.take(), None);
+        pending.request(FocusTarget::decode("pr:acme/web#7"));
+        pending.request(None);
+        assert_eq!(
+            pending.take(),
+            None,
+            "a click without a target clears an older one"
+        );
     }
 }

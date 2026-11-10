@@ -1,8 +1,6 @@
 //! macOS notifications through the current system API. The older one no longer shows banners.
 //! This is the only file where `unsafe` is allowed: the click delegate is an Objective-C class.
 
-use std::sync::Arc;
-
 use block2::{DynBlock, RcBlock};
 use objc2::rc::Retained;
 use objc2::runtime::{Bool, NSObject, NSObjectProtocol, ProtocolObject};
@@ -17,7 +15,7 @@ use pr_zero_core::domain::notify_diff::Notification;
 use pr_zero_core::ports::notifier::{Notifier, NotifierError};
 
 use super::notifier::text;
-use crate::focus::FocusTargets;
+use crate::focus::FocusTarget;
 
 /// None outside an app bundle (a development run): the system API aborts the process there.
 fn center() -> Option<Retained<UNUserNotificationCenter>> {
@@ -25,20 +23,17 @@ fn center() -> Option<Retained<UNUserNotificationCenter>> {
     Some(UNUserNotificationCenter::currentNotificationCenter())
 }
 
-pub struct MacNotifier {
-    /// Told about every notification shown, so a later click can be led to its subject.
-    targets: Arc<FocusTargets>,
-}
+pub struct MacNotifier;
 
 impl MacNotifier {
-    pub fn new(targets: Arc<FocusTargets>) -> Option<Self> {
+    pub fn new() -> Option<Self> {
         // The first call makes the system ask the user; later calls are silent.
         let options = UNAuthorizationOptions::Alert
             | UNAuthorizationOptions::Sound
             | UNAuthorizationOptions::Badge;
         let answered = RcBlock::new(|_granted: Bool, _error: *mut NSError| {});
         center()?.requestAuthorizationWithOptions_completionHandler(options, &answered);
-        Some(Self { targets })
+        Some(Self)
     }
 }
 
@@ -52,6 +47,8 @@ impl Notifier for MacNotifier {
         content.setTitle(&NSString::from_str(title));
         content.setBody(&NSString::from_str(&body));
         content.setSound(Some(&UNNotificationSound::defaultSound()));
+        // Groups banners by subject, and tells a later click where to go, even after a restart.
+        content.setThreadIdentifier(&NSString::from_str(&FocusTarget::of(notification).encode()));
         // The event id replaces an earlier banner for the same event instead of stacking.
         let identifier = NSString::from_str(&notification.id);
         let request = UNNotificationRequest::requestWithIdentifier_content_trigger(
@@ -64,13 +61,12 @@ impl Notifier for MacNotifier {
                 eprintln!("the system refused a notification");
             }
         });
-        self.targets.remember(notification);
         center.addNotificationRequest_withCompletionHandler(&request, Some(&delivered));
         Ok(())
     }
 }
 
-/// What the delegate keeps: the code to run with the id of a clicked notification.
+/// What the delegate keeps: the code to run with the subject of a clicked notification.
 struct ClickHandler {
     on_click: Box<dyn Fn(String)>,
 }
@@ -94,8 +90,13 @@ define_class!(
             response: &UNNotificationResponse,
             done: &DynBlock<dyn Fn()>,
         ) {
-            let id = response.notification().request().identifier().to_string();
-            (self.ivars().on_click)(id);
+            let subject = response
+                .notification()
+                .request()
+                .content()
+                .threadIdentifier()
+                .to_string();
+            (self.ivars().on_click)(subject);
             done.call(());
         }
 
@@ -114,7 +115,7 @@ define_class!(
     }
 );
 
-/// Calls `on_click` with the notification's id when the user clicks a banner. Call once, at startup.
+/// Calls `on_click` with the notification's subject when the user clicks one. Call once, at startup.
 pub fn on_notification_click(on_click: impl Fn(String) + 'static) {
     let Some(center) = center() else {
         return;
