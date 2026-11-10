@@ -126,6 +126,39 @@ pub fn launch(spec: &AgentSpec, layout: &DataLayout, run: &RunId) -> Launch {
     }
 }
 
+/// The run id of the setup check; its folder only holds the launch script.
+pub const TRIAL_RUN: &str = "setup-check";
+const TRIAL_PROMPT: &str = "This is a setup check of PR Zero. Reply with the single word: ready";
+
+/// The same command as a review, without session settings: it shows that the agent starts
+/// in the session folder, and lets the user accept the folder trust question once.
+pub fn trial_launch(spec: &AgentSpec, layout: &DataLayout) -> Launch {
+    let mut args = Vec::new();
+    let mut skip_next = false;
+    for (index, arg) in spec.args.iter().enumerate() {
+        if skip_next {
+            skip_next = false;
+        } else if spec
+            .args
+            .get(index + 1)
+            .is_some_and(|next| next == SETTINGS_PLACEHOLDER)
+        {
+            // The flag that introduces the settings file goes together with the file.
+            skip_next = true;
+        } else if arg == BOOTSTRAP_PLACEHOLDER {
+            args.push(TRIAL_PROMPT.to_owned());
+        } else {
+            args.push(arg.clone());
+        }
+    }
+    Launch {
+        cwd: layout.workspace(),
+        program: spec.bin.clone(),
+        args,
+        run_dir: layout.run_dir(&RunId::new(TRIAL_RUN)),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -180,5 +213,27 @@ mod tests {
         for forbidden in ["-p", "--print", "--bare", "--add-dir"] {
             assert!(!args.iter().any(|arg| arg == forbidden), "{forbidden}");
         }
+    }
+
+    #[test]
+    fn trial_launch_starts_the_agent_without_review_settings() {
+        let layout = DataLayout::new("/data/.pr-zero");
+        let command = trial_launch(&AgentSpec::claude(), &layout);
+        assert_eq!(command.cwd, PathBuf::from("/data/.pr-zero/workspace"));
+        assert_eq!(
+            command.run_dir,
+            PathBuf::from("/data/.pr-zero/runs/setup-check")
+        );
+        assert_eq!(
+            command.args,
+            vec![
+                "--setting-sources",
+                "user",
+                "--strict-mcp-config",
+                "--permission-mode",
+                "dontAsk",
+                "This is a setup check of PR Zero. Reply with the single word: ready",
+            ]
+        );
     }
 }

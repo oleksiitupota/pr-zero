@@ -4,8 +4,8 @@
   import type { AppError, Settings, SettingsPatch } from '../../lib/types';
   import ErrorNotice from '../../shared/components/ErrorNotice.svelte';
 
-  type Props = { onback: () => void };
-  const { onback }: Props = $props();
+  type Props = { onback: () => void; onsetup: () => void };
+  const { onback, onsetup }: Props = $props();
 
   let settings = $state<Settings | null>(null);
   let error = $state<AppError | null>(null);
@@ -87,6 +87,8 @@
         <span class="hint">{t('settingsNoClones')}</span>
       {/each}
     </div>
+
+    <button type="button" class="back" onclick={onsetup}>{t('settingsSetup')}</button>
 
     {#if saved}<p class="hint" role="status">{t('settingsSaved')}</p>{/if}
   {/if}

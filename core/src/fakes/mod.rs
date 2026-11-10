@@ -115,6 +115,10 @@ impl Notifier for FakeNotifier {
 
 #[async_trait]
 impl GitHost for FakeGitHost {
+    async fn viewer(&self) -> Result<String, GitHostError> {
+        Ok("me".to_owned())
+    }
+
     async fn inbox(&self, _scope: &InboxScope) -> Result<InboxSnapshot, GitHostError> {
         if self.fail_at.hits("inbox") {
             return Err(GitHostError::Failed("offline".into()));

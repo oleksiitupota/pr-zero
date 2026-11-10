@@ -115,21 +115,21 @@ impl GitHubHost {
 
 #[async_trait]
 impl GitHost for GitHubHost {
+    async fn viewer(&self) -> Result<String, GitHostError> {
+        let mut cached = self.viewer.lock().await;
+        if let Some(login) = cached.as_ref() {
+            return Ok(login.clone());
+        }
+        let body = self
+            .graphql(inbox::VIEWER_QUERY, serde_json::json!({}))
+            .await?;
+        let login = inbox::parse_viewer(&body)?;
+        *cached = Some(login.clone());
+        Ok(login)
+    }
+
     async fn inbox(&self, scope: &InboxScope) -> Result<InboxSnapshot, GitHostError> {
-        let login = {
-            let mut cached = self.viewer.lock().await;
-            match cached.as_ref() {
-                Some(login) => login.clone(),
-                None => {
-                    let body = self
-                        .graphql(inbox::VIEWER_QUERY, serde_json::json!({}))
-                        .await?;
-                    let login = inbox::parse_viewer(&body)?;
-                    *cached = Some(login.clone());
-                    login
-                }
-            }
-        };
+        let login = self.viewer().await?;
         let body = self
             .graphql(inbox::INBOX_QUERY, inbox::variables(&login, scope))
             .await?;

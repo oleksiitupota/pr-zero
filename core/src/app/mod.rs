@@ -12,6 +12,7 @@ pub mod runs;
 pub mod settings;
 pub mod start_review;
 pub mod sync_inbox;
+pub mod trial_launch;
 pub mod update_compose;
 
 use std::sync::{Arc, Mutex};

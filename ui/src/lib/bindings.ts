@@ -31,6 +31,12 @@ export const commands = {
 	getSettings: () => typedError<Settings_Serialize, AppError_Serialize>(__TAURI_INVOKE("get_settings")),
 	/**  Saves a change from the settings screen and polls again, since it may change the inbox. */
 	updateSettings: (patch: SettingsPatch_Deserialize) => typedError<Settings_Serialize, AppError_Serialize>(__TAURI_INVOKE("update_settings", { patch })),
+	/**  Looks for the tools and the signed-in account; shown at first start and from the settings. */
+	checkEnvironment: () => typedError<EnvironmentReport_Serialize, AppError_Serialize>(__TAURI_INVOKE("check_environment")),
+	/**  Opens the agent once in the session folder, to check the launch and accept the folder trust question. */
+	testTerminal: () => typedError<null, AppError_Serialize>(__TAURI_INVOKE("test_terminal")),
+	/**  Starts the app at login (in the tray, without a window), or stops doing so. */
+	setAutostart: (enabled: boolean) => typedError<boolean, AppError_Serialize>(__TAURI_INVOKE("set_autostart", { enabled })),
 };
 
 /** Events */
@@ -103,6 +109,37 @@ export type ComposeState_Serialize = {
 };
 
 export type Decision = "pending" | "accepted" | "dismissed";
+
+/**  What the setup screen shows: tools, the signed-in account, launch at login. */
+export type EnvironmentReport = EnvironmentReport_Serialize | EnvironmentReport_Deserialize;
+
+/**  What the setup screen shows: tools, the signed-in account, launch at login. */
+export type EnvironmentReport_Deserialize = {
+	git: ToolStatus_Deserialize,
+	gh: ToolStatus_Deserialize,
+	claude: ToolStatus_Deserialize,
+	/**  The GitHub account the app acts as. */
+	account?: string | null,
+	/**  Why the account could not be read, when it could not. */
+	accountProblem?: ErrorKind | null,
+	autostart: boolean,
+	/**  Everything a review needs is in place. */
+	ready: boolean,
+};
+
+/**  What the setup screen shows: tools, the signed-in account, launch at login. */
+export type EnvironmentReport_Serialize = {
+	git: ToolStatus_Serialize,
+	gh: ToolStatus_Serialize,
+	claude: ToolStatus_Serialize,
+	/**  The GitHub account the app acts as. */
+	account: string | null,
+	/**  Why the account could not be read, when it could not. */
+	accountProblem: ErrorKind | null,
+	autostart: boolean,
+	/**  Everything a review needs is in place. */
+	ready: boolean,
+};
 
 export type ErrorKind = "invalidUrl" | "notFound" | "unauthorized" | "ssoRequired" | "hostFailed" | "noClone" | "activeRunExists" | "prepareFailed" | 
 /**  The host refused the review itself. */
@@ -645,6 +682,23 @@ export type StartReviewRequest_Serialize = {
 
 /**  Milliseconds since the Unix epoch. */
 export type Timestamp = number | null;
+
+/**  One command line tool the app relies on. */
+export type ToolStatus = ToolStatus_Serialize | ToolStatus_Deserialize;
+
+/**  One command line tool the app relies on. */
+export type ToolStatus_Deserialize = {
+	found: boolean,
+	path?: string | null,
+	version?: string | null,
+};
+
+/**  One command line tool the app relies on. */
+export type ToolStatus_Serialize = {
+	found: boolean,
+	path: string | null,
+	version: string | null,
+};
 
 export type Verdict = "APPROVE" | "COMMENT" | "REQUEST_CHANGES";
 

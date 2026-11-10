@@ -2,6 +2,7 @@
   import InboxView from './features/inbox/InboxView.svelte';
   import RunList from './features/run/RunList.svelte';
   import RunView from './features/run/RunView.svelte';
+  import SetupView from './features/onboarding/SetupView.svelte';
   import SettingsView from './features/settings/SettingsView.svelte';
   import ReviewByUrl, { type ReviewRequest } from './features/start-review/ReviewByUrl.svelte';
   import { commands, events, type AppInfo } from './lib/bindings';
@@ -16,6 +17,7 @@
   let reviewRequest = $state<ReviewRequest | null>(null);
   let focusPr = $state<PrRef | null>(null);
   let showSettings = $state(false);
+  let showSetup = $state(false);
 
   // A clicked notification names a run or a pull request; go there.
   async function followFocus() {
@@ -33,6 +35,10 @@
     void runs.refresh();
     void inbox.load();
     void followFocus();
+    // The setup screen comes up by itself only when something a review needs is missing.
+    void commands.checkEnvironment().then((result) => {
+      showSetup = result.status === 'ok' && !result.data.ready;
+    });
     const stops = [runs.listen(), inbox.listen(), events.focusRequested.listen(() => void followFocus())];
     return () => stops.forEach((stop) => void stop.then((unlisten) => unlisten()));
   });
@@ -50,8 +56,10 @@
 
 <main>
   <div class="content">
-    {#if showSettings}
-      <SettingsView onback={() => (showSettings = false)} />
+    {#if showSetup}
+      <SetupView onback={() => (showSetup = false)} />
+    {:else if showSettings}
+      <SettingsView onback={() => (showSettings = false)} onsetup={() => (showSetup = true)} />
     {:else if openRunId}
       <RunView runId={openRunId} onback={() => (openRunId = null)} />
     {:else}

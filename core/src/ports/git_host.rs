@@ -36,6 +36,8 @@ pub struct PostedReview {
 
 #[async_trait]
 pub trait GitHost: Send + Sync {
+    /// The login of the signed-in account.
+    async fn viewer(&self) -> Result<String, GitHostError>;
     /// The pull requests waiting for my review, reviewed by me, and written by me.
     async fn inbox(&self, scope: &InboxScope) -> Result<InboxSnapshot, GitHostError>;
     async fn pr(&self, pr: &PrRef) -> Result<PullRequest, GitHostError>;

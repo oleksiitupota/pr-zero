@@ -8,6 +8,7 @@ use pr_zero_core::app::post_review::post_review as post_review_use_case;
 use pr_zero_core::app::review_options::{review_options as review_options_use_case, ReviewOptions};
 use pr_zero_core::app::start_review::{start_review as start_review_use_case, StartReviewInput};
 use pr_zero_core::app::sync_inbox::{current_inbox, set_hidden};
+use pr_zero_core::app::trial_launch::{trial_launch, TrialLaunchError};
 use pr_zero_core::app::update_compose::update_compose as update_compose_use_case;
 use pr_zero_core::app::{runs, settings};
 use pr_zero_core::domain::compose::ComposeChange;
@@ -17,8 +18,9 @@ use pr_zero_core::domain::run::Run;
 use pr_zero_core::domain::settings::{Settings, SettingsPatch};
 use tauri::State;
 
-use super::dto::{AppInfo, StartReviewRequest};
+use super::dto::{AppInfo, EnvironmentReport, StartReviewRequest, ToolStatus};
 use super::error::AppError;
+use crate::adapters::shell_env;
 use crate::background;
 use crate::bootstrap::AppState;
 use crate::focus::FocusTarget;
@@ -191,4 +193,84 @@ pub async fn update_settings(
         let _ = background::refresh_inbox(&app).await;
     });
     Ok(saved)
+}
+
+/// Looks for the tools and the signed-in account; shown at first start and from the settings.
+#[tauri::command]
+#[specta::specta]
+pub async fn check_environment(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<EnvironmentReport, AppError> {
+    use tauri_plugin_autostart::ManagerExt;
+    let deps = state.deps().await?;
+    let path_env = shell_env::login_shell_path()
+        .await
+        .or_else(|| std::env::var("PATH").ok());
+    let agent_bin = settings::load(&deps)?
+        .agents
+        .first()
+        .map_or_else(|| "claude".to_owned(), |agent| agent.bin.clone());
+    let (git, gh, claude) = (
+        tool_status("git", path_env.as_deref()).await,
+        tool_status("gh", path_env.as_deref()).await,
+        tool_status(&agent_bin, path_env.as_deref()).await,
+    );
+    let (account, account_problem) = match deps.git_host.viewer().await {
+        Ok(login) => (Some(login), None),
+        Err(error) => (None, Some(AppError::from(error).kind)),
+    };
+    Ok(EnvironmentReport {
+        ready: git.found && gh.found && claude.found && account.is_some(),
+        git,
+        gh,
+        claude,
+        account,
+        account_problem,
+        autostart: app.autolaunch().is_enabled().unwrap_or(false),
+    })
+}
+
+/// A name is looked up on the login shell's PATH; a path is used as it is.
+async fn tool_status(name: &str, path_env: Option<&str>) -> ToolStatus {
+    let path = if name.contains(std::path::MAIN_SEPARATOR) {
+        Some(std::path::PathBuf::from(name)).filter(|path| path.is_file())
+    } else {
+        path_env.and_then(|path_env| shell_env::find_tool(name, path_env))
+    };
+    let version = match &path {
+        Some(path) => shell_env::tool_version(path, path_env).await,
+        None => None,
+    };
+    ToolStatus {
+        found: path.is_some(),
+        path: path.map(|path| path.to_string_lossy().into_owned()),
+        version,
+    }
+}
+
+/// Opens the agent once in the session folder, to check the launch and accept the folder trust question.
+#[tauri::command]
+#[specta::specta]
+pub async fn test_terminal(state: State<'_, AppState>) -> Result<(), AppError> {
+    let deps = state.deps().await?;
+    trial_launch(&deps).map_err(|error| match error {
+        TrialLaunchError::State(state) => state.into(),
+        other => AppError::internal(other),
+    })
+}
+
+/// Starts the app at login (in the tray, without a window), or stops doing so.
+#[tauri::command]
+#[specta::specta]
+pub fn set_autostart(app: tauri::AppHandle, enabled: bool) -> Result<bool, AppError> {
+    use tauri_plugin_autostart::ManagerExt;
+    let manager = app.autolaunch();
+    let changed = if enabled {
+        manager.enable()
+    } else {
+        manager.disable()
+    };
+    changed.map_err(AppError::internal)?;
+    manager.is_enabled().map_err(AppError::internal)
 }

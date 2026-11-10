@@ -10,7 +10,8 @@ The inbox: four lists polled in the background, my-review status per row, hide u
 tray and on the Dock icon, notifications for new events.
 Re-review: looks at what changed since your last review and judges your earlier comments.
 Settings screen; stuck runs time out after 2 hours, finished ones are removed after 7 days.
-Not yet: onboarding, launch at login. See `SPEC.md §16`.
+Setup check: finds `git`, `gh` and `claude`, shows the GitHub account, opens a test terminal, launch at login.
+Not yet: Windows verification, logs in a file. See `SPEC.md §16`.
 
 ## Prerequisites
 

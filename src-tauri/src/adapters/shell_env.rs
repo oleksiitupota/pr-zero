@@ -6,6 +6,7 @@ use std::time::Duration;
 use tokio::process::Command;
 
 const PROBE_TIMEOUT: Duration = Duration::from_secs(3);
+const VERSION_TIMEOUT: Duration = Duration::from_secs(5);
 /// Shell startup files may print their own text; the markers isolate the value.
 const MARKER: &str = "__PR_ZERO_PATH__";
 
@@ -31,6 +32,25 @@ fn extract(output: &str) -> Option<String> {
     let start = output.find(MARKER)? + MARKER.len();
     let length = output[start..].find(MARKER)?;
     Some(output[start..start + length].to_owned()).filter(|path| !path.is_empty())
+}
+
+/// The first line a tool prints for `--version`; none when it cannot be run.
+pub async fn tool_version(tool: &Path, path_env: Option<&str>) -> Option<String> {
+    let mut command = Command::new(tool);
+    command
+        .arg("--version")
+        .stdin(std::process::Stdio::null())
+        .kill_on_drop(true);
+    if let Some(path_env) = path_env {
+        command.env("PATH", path_env);
+    }
+    let output = tokio::time::timeout(VERSION_TIMEOUT, command.output())
+        .await
+        .ok()?
+        .ok()?;
+    let text = String::from_utf8_lossy(&output.stdout);
+    let line = text.lines().next()?.trim();
+    (output.status.success() && !line.is_empty()).then(|| line.to_owned())
 }
 
 /// The first executable with this name on the given PATH.
@@ -72,6 +92,25 @@ mod tests {
         assert_eq!(extract(&noisy).as_deref(), Some("/opt/bin:/usr/bin"));
         assert_eq!(extract("no markers"), None);
         assert_eq!(extract(&format!("{MARKER}{MARKER}")), None);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn reads_the_version_line_of_a_tool() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().expect("tempdir");
+        let tool = dir.path().join("mytool");
+        std::fs::write(
+            &tool,
+            "#!/bin/sh\necho 'mytool 1.2.3'\necho 'second line'\n",
+        )
+        .expect("write");
+        std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+        assert_eq!(
+            tool_version(&tool, None).await.as_deref(),
+            Some("mytool 1.2.3")
+        );
+        assert_eq!(tool_version(&dir.path().join("missing"), None).await, None);
     }
 
     #[cfg(unix)]
