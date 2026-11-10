@@ -56,6 +56,8 @@ pub struct ReviewView {
     pub previous: Vec<PreviousView>,
     /// How the pull request moved since the run, as of the last check with the host.
     pub drift: Drift,
+    /// The agent rewrote its output after the human's decisions; they must choose what to keep.
+    pub output_changed: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -74,6 +76,8 @@ pub(crate) enum Loaded {
         review: ProcessedReview,
         diff: ParsedDiff,
         previous: Vec<PreviousView>,
+        /// Which version of the output this is.
+        fingerprint: String,
     },
 }
 
@@ -117,6 +121,7 @@ pub(crate) async fn load_output(deps: &Deps, run: &Run) -> Result<Loaded, LoadRe
                 review,
                 diff,
                 previous,
+                fingerprint: review::output_fingerprint(&raw),
             }
         }
         Err(invalid) => Loaded::Invalid(invalid.reasons),
@@ -147,6 +152,7 @@ pub async fn load_review(deps: &Deps, run_id: &RunId) -> Result<ReviewView, Load
         repair_message: None,
         previous: Vec::new(),
         drift,
+        output_changed: false,
         run,
     };
     match load_output(deps, &view.run).await? {
@@ -160,8 +166,10 @@ pub async fn load_review(deps: &Deps, run_id: &RunId) -> Result<ReviewView, Load
             review,
             diff,
             previous,
+            fingerprint,
         } => {
             let state = &view.run.compose;
+            view.output_changed = state.output_changed(&fingerprint);
             view.previous = previous;
             view.finished = true;
             view.summary = state.summary(&review).to_owned();

@@ -37,6 +37,17 @@
 </script>
 
 <div class="panel">
+  {#if view.outputChanged}
+    <div class="drift" role="alert">
+      <p class="heading">{t('outputChangedTitle')}</p>
+      <p class="hint">{t('outputChangedHint')}</p>
+      <div class="post">
+        <button type="button" onclick={() => onchange({ kind: 'keepDecisions' })}>{t('keepDecisions')}</button>
+        <button type="button" onclick={() => onchange({ kind: 'startOver' })}>{t('startOver')}</button>
+      </div>
+    </div>
+  {/if}
+
   {#if view.drift.kind !== 'current'}
     <div class="drift" role="alert">
       {#if view.drift.kind === 'commitsAdded'}
@@ -77,7 +88,7 @@
   {/if}
 
   <div class="post">
-    <button type="button" class="primary" disabled={posting} onclick={onpost}>
+    <button type="button" class="primary" disabled={posting || view.outputChanged} onclick={onpost}>
       {posting ? t('posting') : t(postKey[view.drift.kind])}
     </button>
     <span class="hint">{view.acceptedCount} {t('acceptedCount')} · {t('postHint')}</span>

@@ -9,6 +9,7 @@ use pr_zero_core::app::review_options::ReviewOptionsError;
 use pr_zero_core::app::runs::StateError;
 use pr_zero_core::app::start_review::StartReviewError;
 use pr_zero_core::app::sync_inbox::InboxError;
+use pr_zero_core::app::update_compose::UpdateComposeError;
 use pr_zero_core::domain::compose::ComposeError;
 use pr_zero_core::domain::pr::RunId;
 use pr_zero_core::ports::git_host::GitHostError;
@@ -30,6 +31,8 @@ pub enum ErrorKind {
     PendingReviewExists,
     /// The pull request moved between the last look and the click on "post".
     PrChanged,
+    /// The agent rewrote its output after the human's decisions.
+    OutputChanged,
     VerdictNotAllowed,
     EmptySummary,
     InvalidInput,
@@ -151,12 +154,29 @@ impl From<PostReviewError> for AppError {
                 Self::new(ErrorKind::PendingReviewExists, message)
             }
             PostReviewError::PrChanged => Self::new(ErrorKind::PrChanged, message),
-            PostReviewError::Compose(ComposeError::VerdictNotAllowed) => {
-                Self::new(ErrorKind::VerdictNotAllowed, message)
-            }
-            PostReviewError::Compose(ComposeError::EmptySummary) => {
-                Self::new(ErrorKind::EmptySummary, message)
-            }
+            PostReviewError::Compose(compose) => compose.into(),
+        }
+    }
+}
+
+impl From<ComposeError> for AppError {
+    fn from(error: ComposeError) -> Self {
+        let kind = match error {
+            ComposeError::VerdictNotAllowed => ErrorKind::VerdictNotAllowed,
+            ComposeError::EmptySummary => ErrorKind::EmptySummary,
+            ComposeError::OutputChanged => ErrorKind::OutputChanged,
+        };
+        Self::new(kind, error)
+    }
+}
+
+impl From<UpdateComposeError> for AppError {
+    fn from(error: UpdateComposeError) -> Self {
+        let message = error.to_string();
+        match error {
+            UpdateComposeError::State(state) => state.into(),
+            UpdateComposeError::Compose(compose) => compose.into(),
+            UpdateComposeError::Failed(_) => Self::new(ErrorKind::Internal, message),
         }
     }
 }

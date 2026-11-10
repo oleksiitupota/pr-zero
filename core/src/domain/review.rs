@@ -289,13 +289,22 @@ pub fn finding_id(file: &str, start_line: u32, end_line: u32, title: &str) -> Fi
         "{file}\0{start_line}\0{end_line}\0{}",
         normalize_title(title)
     );
+    FindingId(stable_hash(&key))
+}
+
+/// Tells one version of the agent's output from another.
+pub fn output_fingerprint(raw: &str) -> String {
+    stable_hash(raw)
+}
+
+fn stable_hash(text: &str) -> String {
     // FNV-1a, 64 bit: deterministic across runs and platforms, unlike the std hasher.
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for byte in key.bytes() {
+    for byte in text.bytes() {
         hash ^= u64::from(byte);
         hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
     }
-    FindingId(format!("{hash:016x}"))
+    format!("{hash:016x}")
 }
 
 /// Case and spacing do not make two titles different.

@@ -38,10 +38,15 @@ pub async fn post_review(deps: &Deps, run_id: &RunId, seen: Drift) -> Result<Run
         review,
         diff,
         previous,
+        fingerprint,
     } = load_output(deps, &run).await?
     else {
         return Err(StateError::NotReady.into());
     };
+    // Otherwise text the human never saw could go out under their name.
+    if run.compose.output_changed(&fingerprint) {
+        return Err(ComposeError::OutputChanged.into());
+    }
 
     let (pull_request, drift) = check_drift::fetch(deps, &run).await?;
     // Publishing into a situation the human has not seen would not be their decision.

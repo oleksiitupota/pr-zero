@@ -163,6 +163,11 @@ export const en = {
   posting: 'Posting…',
   postHint: 'Publishes the accepted findings as inline comments, from your account.',
   acceptedCount: 'accepted',
+  outputChangedTitle: 'The agent rewrote the review after your decisions',
+  outputChangedHint:
+    'Decisions stay with findings that are still there, but their texts may have changed — read them again. Nothing can be edited or published until you choose.',
+  keepDecisions: 'Keep my decisions',
+  startOver: 'Start over',
   driftAddedTitle: 'new commits were pushed after this review',
   driftAddedOrMore: 'or more',
   driftAddedHint:
@@ -208,6 +213,7 @@ export const en = {
   errorPendingReviewExists:
     'You have an unsubmitted review draft on this pull request. Submit or delete it on GitHub, then try again.',
   errorPrChanged: 'The pull request changed a moment ago. Look at the notice above, then publish again.',
+  errorOutputChanged: 'The agent rewrote the review. Choose what to do with your decisions in the notice above.',
   errorVerdictNotAllowed:
     'This verdict is not available: the pull request is yours, or commits were added after the review.',
   errorEmptySummary: 'A comment or a change request needs a summary.',

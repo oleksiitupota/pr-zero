@@ -68,9 +68,13 @@
     if (result.status === 'ok') {
       view = result.data;
       error = null;
-    } else {
-      error = result.error;
+      return;
     }
+    // The refusal means the screen is behind the agent's output: show the current one.
+    if (result.error.kind === 'outputChanged') {
+      await load();
+    }
+    error = result.error;
   }
 
   // Runs only from the click on the post button.
@@ -88,7 +92,7 @@
       return;
     }
     // The refused attempt has already learned what changed: show it.
-    if (result.error.kind === 'prChanged') {
+    if (result.error.kind === 'prChanged' || result.error.kind === 'outputChanged') {
       await load();
     }
     error = result.error;

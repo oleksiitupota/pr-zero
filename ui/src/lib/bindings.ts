@@ -91,9 +91,17 @@ export type CommitsAfter =
 
 export type ComposeChange = ComposeChange_Serialize | ComposeChange_Deserialize;
 
-export type ComposeChange_Deserialize = { kind: "decide"; finding: FindingId; decision: Decision } | { kind: "editBody"; finding: FindingId; body: string } | { kind: "editSummary"; summary: string } | { kind: "chooseVerdict"; verdict?: Verdict | null };
+export type ComposeChange_Deserialize = { kind: "decide"; finding: FindingId; decision: Decision } | { kind: "editBody"; finding: FindingId; body: string } | { kind: "editSummary"; summary: string } | { kind: "chooseVerdict"; verdict?: Verdict | null } | 
+/**  The agent rewrote its output: carry the decisions over to the new version. */
+{ kind: "keepDecisions" } | 
+/**  The agent rewrote its output: forget every decision and edit. */
+{ kind: "startOver" };
 
-export type ComposeChange_Serialize = { kind: "decide"; finding: FindingId; decision: Decision } | { kind: "editBody"; finding: FindingId; body: string } | { kind: "editSummary"; summary: string } | { kind: "chooseVerdict"; verdict: Verdict | null };
+export type ComposeChange_Serialize = { kind: "decide"; finding: FindingId; decision: Decision } | { kind: "editBody"; finding: FindingId; body: string } | { kind: "editSummary"; summary: string } | { kind: "chooseVerdict"; verdict: Verdict | null } | 
+/**  The agent rewrote its output: carry the decisions over to the new version. */
+{ kind: "keepDecisions" } | 
+/**  The agent rewrote its output: forget every decision and edit. */
+{ kind: "startOver" };
 
 /**  Stored with the run, keyed by finding id; everything else is recomputed from the output file. */
 export type ComposeState = ComposeState_Serialize | ComposeState_Deserialize;
@@ -106,6 +114,8 @@ export type ComposeState_Deserialize = {
 	summary?: string | null,
 	/**  Set only by an explicit choice; otherwise the suggestion applies. */
 	verdict?: Verdict | null,
+	/**  The version of the agent's output the decisions were made on; none before the first one. */
+	basedOn?: string | null,
 };
 
 /**  Stored with the run, keyed by finding id; everything else is recomputed from the output file. */
@@ -116,6 +126,8 @@ export type ComposeState_Serialize = {
 	summary: string | null,
 	/**  Set only by an explicit choice; otherwise the suggestion applies. */
 	verdict: Verdict | null,
+	/**  The version of the agent's output the decisions were made on; none before the first one. */
+	basedOn: string | null,
 };
 
 export type Decision = "pending" | "accepted" | "dismissed";
@@ -164,7 +176,9 @@ export type ErrorKind = "invalidUrl" | "notFound" | "unauthorized" | "ssoRequire
 /**  The host refused the review itself. */
 "rejected" | "pendingReviewExists" | 
 /**  The pull request moved between the last look and the click on "post". */
-"prChanged" | "verdictNotAllowed" | "emptySummary" | "invalidInput" | "internal";
+"prChanged" | 
+/**  The agent rewrote its output after the human's decisions. */
+"outputChanged" | "verdictNotAllowed" | "emptySummary" | "invalidInput" | "internal";
 
 /**  A finding that passed validation. */
 export type Finding = Finding_Serialize | Finding_Deserialize;
@@ -505,6 +519,8 @@ export type ReviewView_Deserialize = {
 	previous: PreviousView_Deserialize[],
 	/**  How the pull request moved since the run, as of the last check with the host. */
 	drift: Drift,
+	/**  The agent rewrote its output after the human's decisions; they must choose what to keep. */
+	outputChanged: boolean,
 };
 
 export type ReviewView_Serialize = {
@@ -534,6 +550,8 @@ export type ReviewView_Serialize = {
 	previous: PreviousView_Serialize[],
 	/**  How the pull request moved since the run, as of the last check with the host. */
 	drift: Drift,
+	/**  The agent rewrote its output after the human's decisions; they must choose what to keep. */
+	outputChanged: boolean,
 };
 
 /**  Where a role comes from; a later layer overrides an earlier one with the same id. */

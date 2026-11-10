@@ -32,6 +32,9 @@ pub struct ComposeState {
     pub summary: Option<String>,
     /// Set only by an explicit choice; otherwise the suggestion applies.
     pub verdict: Option<Verdict>,
+    /// The version of the agent's output the decisions were made on; none before the first one.
+    #[serde(default)]
+    pub based_on: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, specta::Type)]
@@ -51,11 +54,44 @@ pub enum ComposeChange {
     ChooseVerdict {
         verdict: Option<Verdict>,
     },
+    /// The agent rewrote its output: carry the decisions over to the new version.
+    KeepDecisions,
+    /// The agent rewrote its output: forget every decision and edit.
+    StartOver,
 }
 
 impl ComposeState {
-    pub fn apply(&mut self, change: ComposeChange) {
+    /// The agent's output is no longer the one the decisions were made on.
+    pub fn output_changed(&self, fingerprint: &str) -> bool {
+        self.based_on
+            .as_deref()
+            .is_some_and(|based_on| based_on != fingerprint)
+    }
+
+    /// Applies a change made while looking at the given version of the output.
+    pub fn apply_on(
+        &mut self,
+        change: ComposeChange,
+        fingerprint: &str,
+    ) -> Result<(), ComposeError> {
         match change {
+            ComposeChange::KeepDecisions => self.based_on = Some(fingerprint.to_owned()),
+            ComposeChange::StartOver => *self = Self::default(),
+            edit => {
+                // An edit on a screen that shows an older version would be a blind one.
+                if self.output_changed(fingerprint) {
+                    return Err(ComposeError::OutputChanged);
+                }
+                self.based_on = Some(fingerprint.to_owned());
+                self.apply(edit);
+            }
+        }
+        Ok(())
+    }
+
+    fn apply(&mut self, change: ComposeChange) {
+        match change {
+            ComposeChange::KeepDecisions | ComposeChange::StartOver => {}
             ComposeChange::Decide { finding, decision } => {
                 self.decisions.insert(finding.as_str().to_owned(), decision);
             }
@@ -221,6 +257,8 @@ pub enum ComposeError {
     VerdictNotAllowed,
     #[error("a comment or a change request needs a summary")]
     EmptySummary,
+    #[error("the agent rewrote the review after the decisions were made")]
+    OutputChanged,
 }
 
 /// Builds the review from accepted findings only; the explicit verdict wins over the suggestion.
@@ -547,6 +585,34 @@ mod tests {
             "Two blocking problems in the user service.\n\n---\n\n`src/users/routes handler.ts:4`\n\n\
              **Warning: limit 0 becomes 50**\n\n`||` treats 0 as absent."
         );
+    }
+
+    #[test]
+    fn decisions_belong_to_one_version_of_the_output() {
+        let (review, _) = processed();
+        let accept = || ComposeChange::Decide {
+            finding: review.findings[0].id.clone(),
+            decision: Decision::Accepted,
+        };
+        let mut state = ComposeState::default();
+        assert!(!state.output_changed("v1"), "nothing decided yet");
+        state.apply_on(accept(), "v1").expect("first decision");
+        assert!(!state.output_changed("v1") && state.output_changed("v2"));
+
+        assert_eq!(
+            state.apply_on(accept(), "v2"),
+            Err(ComposeError::OutputChanged)
+        );
+        state
+            .apply_on(ComposeChange::KeepDecisions, "v2")
+            .expect("kept");
+        assert!(!state.output_changed("v2"));
+        assert_eq!(state.decision(&review.findings[0].id), Decision::Accepted);
+
+        state
+            .apply_on(ComposeChange::StartOver, "v3")
+            .expect("reset");
+        assert_eq!(state, ComposeState::default());
     }
 
     #[test]
