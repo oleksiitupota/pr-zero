@@ -1,5 +1,6 @@
 //! GitHub over HTTPS. The token comes from the GitHub CLI and lives only in memory.
 
+mod details;
 mod graphql;
 mod inbox;
 mod rest;
@@ -9,7 +10,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use pr_zero_core::domain::compose::OutgoingReview;
-use pr_zero_core::domain::inbox::{InboxSnapshot, ReviewRecord};
+use pr_zero_core::domain::inbox::{InboxSnapshot, PrDetails, ReviewRecord};
 use pr_zero_core::domain::pr::{PrRef, PullRequest, Sha};
 use pr_zero_core::domain::rereview::PreviousThread;
 use pr_zero_core::ports::git_host::{GitHost, GitHostError, InboxScope, PostedReview};
@@ -134,6 +135,16 @@ impl GitHost for GitHubHost {
             .graphql(inbox::INBOX_QUERY, inbox::variables(&login, scope))
             .await?;
         inbox::parse_inbox(&body, &login)
+    }
+
+    async fn pr_details(&self, prs: &[PrRef]) -> Result<Vec<(PrRef, PrDetails)>, GitHostError> {
+        if prs.is_empty() {
+            return Ok(Vec::new());
+        }
+        let body = self
+            .graphql(&details::query(prs.len()), details::variables(prs))
+            .await?;
+        details::parse(&body, prs)
     }
 
     async fn pr(&self, pr: &PrRef) -> Result<PullRequest, GitHostError> {

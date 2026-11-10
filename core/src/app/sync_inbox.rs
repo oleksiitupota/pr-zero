@@ -7,8 +7,10 @@ use serde::{Deserialize, Serialize};
 
 use super::runs::{self, StateError};
 use super::{settings, Deps};
-use crate::domain::inbox::{self, HiddenMark, Inbox, InboxOptions, InboxSnapshot};
+use crate::domain::inbox::{self, HiddenMark, Inbox, InboxOptions, InboxPr, InboxSnapshot};
 use crate::domain::notify_diff;
+use crate::domain::pr::PrRef;
+use crate::domain::run::Run;
 use crate::ports::git_host::{GitHostError, InboxScope};
 
 const KEY: &str = "inbox";
@@ -56,6 +58,8 @@ pub async fn sync_inbox(deps: &Deps) -> Result<Inbox, InboxError> {
         show_drafts: settings.show_drafts,
     };
 
+    load_details(deps, &snapshot).await;
+
     let (inbox, news) = {
         let _guard = deps
             .state_lock
@@ -63,7 +67,7 @@ pub async fn sync_inbox(deps: &Deps) -> Result<Inbox, InboxError> {
             .unwrap_or_else(PoisonError::into_inner);
         let mut document = load(deps)?;
         inbox::prune_hidden(&mut document.hidden, &snapshot);
-        let inbox = inbox::classify(&snapshot, &document.hidden, &runs, options);
+        let inbox = build(deps, &snapshot, &document.hidden, &runs, options);
         let events = notify_diff::events(&snapshot, &inbox);
         let news: Vec<_> = events
             .iter()
@@ -98,7 +102,8 @@ pub fn current_inbox(deps: &Deps) -> Result<Option<Inbox>, InboxError> {
     let options = InboxOptions {
         show_drafts: settings.show_drafts,
     };
-    Ok(Some(inbox::classify(
+    Ok(Some(build(
+        deps,
         &snapshot,
         &document.hidden,
         &runs,
@@ -133,6 +138,64 @@ pub fn set_hidden(deps: &Deps, pr_id: &str, hidden: bool) -> Result<Inbox, Inbox
         save(deps, &document)?;
     }
     current_inbox(deps)?.ok_or(InboxError::UnknownPullRequest)
+}
+
+/// The classified inbox with whatever details are already loaded.
+fn build(
+    deps: &Deps,
+    snapshot: &InboxSnapshot,
+    hidden: &BTreeMap<String, HiddenMark>,
+    runs: &[Run],
+    options: InboxOptions,
+) -> Inbox {
+    let mut inbox = inbox::classify(snapshot, hidden, runs, options);
+    let details = deps
+        .details_cache
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    inbox::enrich(&mut inbox, snapshot, &details, &deps.config);
+    inbox
+}
+
+/// Loads files and commits for pull requests whose head is new to the cache.
+/// A failure only leaves rows without their extras; the inbox itself is already known.
+async fn load_details(deps: &Deps, snapshot: &InboxSnapshot) {
+    let others: Vec<&InboxPr> = snapshot
+        .reviewed
+        .iter()
+        .chain(&snapshot.requested)
+        .collect();
+    let wanted: Vec<PrRef> = {
+        let mut cache = deps
+            .details_cache
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        cache.retain(|id, _| others.iter().any(|pr| pr.id == *id));
+        let mut wanted: Vec<PrRef> = Vec::new();
+        for pr in &others {
+            let current = cache
+                .get(&pr.id)
+                .is_some_and(|found| found.head_sha == pr.head_sha);
+            if !current && !wanted.contains(&pr.pr) {
+                wanted.push(pr.pr.clone());
+            }
+        }
+        wanted
+    };
+    for batch in wanted.chunks(deps.config.details_batch.max(1)) {
+        let Ok(loaded) = deps.git_host.pr_details(batch).await else {
+            return;
+        };
+        let mut cache = deps
+            .details_cache
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        for (pr, details) in loaded {
+            if let Some(found) = others.iter().find(|other| other.pr == pr) {
+                cache.insert(found.id.clone(), details);
+            }
+        }
+    }
 }
 
 fn cached(deps: &Deps) -> Option<InboxSnapshot> {
@@ -282,5 +345,89 @@ mod tests {
             current_inbox(&h.deps).expect("cached").is_some(),
             "the last inbox stays available"
         );
+    }
+
+    #[test]
+    fn details_are_loaded_once_per_head() {
+        use crate::domain::inbox::{ChangedFile, CommitsAfter, PrDetails};
+        let h = harness();
+        h.git_host.set_inbox(snapshot());
+        let details = |head: &str, commits: &[&str]| PrDetails {
+            head_sha: Sha::new(head),
+            files: vec![ChangedFile {
+                path: "src/a.ts".into(),
+                additions: 5,
+                deletions: 1,
+            }],
+            more_files: false,
+            commits: commits.iter().map(|sha| Sha::new(*sha)).collect(),
+            all_commits: true,
+        };
+        h.git_host
+            .details
+            .lock()
+            .expect("lock")
+            .insert(4, details("h2", &["h1", "h2"]));
+        h.git_host
+            .details
+            .lock()
+            .expect("lock")
+            .insert(1, details("h1", &["h1"]));
+
+        let inbox = sync(&h);
+        let updated = inbox
+            .items
+            .iter()
+            .find(|item| item.id == "updated")
+            .expect("item");
+        assert_eq!(updated.commits_after, Some(CommitsAfter::Exactly(1)));
+        assert!(updated.smart_diff.is_some());
+        sync(&h);
+        assert_eq!(
+            h.git_host.details_requests.lock().expect("lock").len(),
+            1,
+            "unchanged heads are not asked again"
+        );
+
+        // A push moves one head: only that pull request is asked for again.
+        let mut pushed = snapshot();
+        pushed.reviewed[0].head_sha = Sha::new("h3");
+        h.git_host.set_inbox(pushed);
+        h.git_host
+            .details
+            .lock()
+            .expect("lock")
+            .insert(4, details("h3", &["h1", "h2", "h3"]));
+        let inbox = sync(&h);
+        assert_eq!(
+            h.git_host.details_requests.lock().expect("lock").last(),
+            Some(&vec![4])
+        );
+        let updated = inbox
+            .items
+            .iter()
+            .find(|item| item.id == "updated")
+            .expect("item");
+        assert_eq!(updated.commits_after, Some(CommitsAfter::Exactly(2)));
+        assert_eq!(
+            current_inbox(&h.deps)
+                .expect("cached")
+                .expect("inbox")
+                .items,
+            inbox.items
+        );
+    }
+
+    #[test]
+    fn a_failed_details_request_leaves_the_inbox_usable() {
+        let h = harness();
+        h.git_host.set_inbox(snapshot());
+        h.git_host.fail_at.set("details");
+        let inbox = sync(&h);
+        assert_eq!(inbox.badge, 2);
+        assert!(inbox
+            .items
+            .iter()
+            .all(|item| item.smart_diff.is_none() && item.commits_after.is_none()));
     }
 }

@@ -10,7 +10,7 @@ use async_trait::async_trait;
 use crate::app::Deps;
 use crate::domain::compose::OutgoingReview;
 use crate::domain::config::Config;
-use crate::domain::inbox::{InboxSnapshot, ReviewRecord};
+use crate::domain::inbox::{InboxSnapshot, PrDetails, ReviewRecord};
 use crate::domain::notify_diff::Notification;
 use crate::domain::pr::{PrRef, PrState, PullRequest, RunId, Sha, Timestamp};
 use crate::domain::rereview::PreviousThread;
@@ -93,6 +93,9 @@ pub struct FakeGitHost {
     /// My earlier reviews and review threads on the sample pull request.
     pub my_reviews: Mutex<Vec<ReviewRecord>>,
     pub threads: Mutex<Vec<PreviousThread>>,
+    /// Details by pull request number, and the numbers each request asked for.
+    pub details: Mutex<BTreeMap<u32, PrDetails>>,
+    pub details_requests: Mutex<Vec<Vec<u32>>>,
 }
 
 impl FakeGitHost {
@@ -124,6 +127,25 @@ impl GitHost for FakeGitHost {
             return Err(GitHostError::Failed("offline".into()));
         }
         Ok(self.inbox.lock().expect("lock").clone())
+    }
+
+    async fn pr_details(&self, prs: &[PrRef]) -> Result<Vec<(PrRef, PrDetails)>, GitHostError> {
+        self.details_requests
+            .lock()
+            .expect("lock")
+            .push(prs.iter().map(|pr| pr.number).collect());
+        if self.fail_at.hits("details") {
+            return Err(GitHostError::Failed("details broke".into()));
+        }
+        let known = self.details.lock().expect("lock");
+        Ok(prs
+            .iter()
+            .filter_map(|pr| {
+                known
+                    .get(&pr.number)
+                    .map(|found| (pr.clone(), found.clone()))
+            })
+            .collect())
     }
 
     async fn pr(&self, _pr: &PrRef) -> Result<PullRequest, GitHostError> {
@@ -454,6 +476,8 @@ pub fn harness_at(start: i64) -> Harness {
         inbox: Mutex::default(),
         my_reviews: Mutex::default(),
         threads: Mutex::default(),
+        details: Mutex::default(),
+        details_requests: Mutex::default(),
     });
     let notifier = Arc::new(FakeNotifier::default());
     let vcs = Arc::new(FakeVcs::default());
@@ -474,6 +498,7 @@ pub fn harness_at(start: i64) -> Harness {
         config: Config::default(),
         state_lock: Mutex::new(()),
         inbox_cache: Mutex::new(None),
+        details_cache: Mutex::default(),
     };
     Harness {
         deps,

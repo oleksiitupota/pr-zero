@@ -31,6 +31,24 @@
     const state = t(reviewStateKey[status.state]);
     return status.kind === 'reviewed' ? `${t('reviewDone')}: ${state}` : `${t('reviewThenUpdated')} (${state})`;
   });
+  const commitsText = $derived.by(() => {
+    const after = item.commitsAfter;
+    if (!after) {
+      return null;
+    }
+    if (after.kind === 'rewritten') {
+      return t('commitsRewritten');
+    }
+    return `+${after.count}${after.kind === 'atLeast' ? '+' : ''} ${t('commitsAfter')}`;
+  });
+  const diffText = $derived.by(() => {
+    const diff = item.smartDiff;
+    if (!diff) {
+      return null;
+    }
+    const parts = [`${t('diffCore')} ${diff.core}`, `${t('diffWiring')} ${diff.wiring}`, `${t('diffBoilerplate')} ${diff.boilerplate}`];
+    return parts.join(' · ');
+  });
 </script>
 
 <li class:hidden={item.hidden} class:highlighted bind:this={row}>
@@ -43,6 +61,11 @@
     </p>
     <p class="tags">
       {#if item.reviewable}<span class="tag">{reviewText}</span>{/if}
+      {#if commitsText}<span class="tag strong">{commitsText}</span>{/if}
+      {#if diffText}
+        <span class="tag">{diffText}</span>
+        {#if item.smartDiff?.large}<span class="tag strong">{t('diffLarge')}</span>{/if}
+      {/if}
       {#if item.reRequested}<span class="tag strong">{t('rowReRequested')}</span>{/if}
       {#if item.isDraft}<span class="tag">{t('rowDraft')}</span>{/if}
       {#if item.hidden}<span class="tag">{t('rowHidden')}</span>{/if}

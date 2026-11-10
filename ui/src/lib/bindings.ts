@@ -79,6 +79,14 @@ export type AppInfo = {
 	version: string,
 };
 
+export type CommitsAfter = 
+/**  Exactly this many commits came after the reviewed one. */
+{ kind: "exactly"; count: number } | 
+/**  At least this many: the reviewed commit is older than the loaded ones. */
+{ kind: "atLeast"; count: number } | 
+/**  The reviewed commit is no longer part of the pull request. */
+{ kind: "rewritten" };
+
 export type ComposeChange = ComposeChange_Serialize | ComposeChange_Deserialize;
 
 export type ComposeChange_Deserialize = { kind: "decide"; finding: FindingId; decision: Decision } | { kind: "editBody"; finding: FindingId; body: string } | { kind: "editSummary"; summary: string } | { kind: "chooseVerdict"; verdict?: Verdict | null };
@@ -231,6 +239,10 @@ export type InboxItem_Deserialize = {
 	hidden: boolean,
 	/**  Someone else's pull request: it can be reviewed, and hidden until it changes. */
 	reviewable: boolean,
+	/**  How much was pushed after my review; known once the details are loaded. */
+	commitsAfter?: CommitsAfter | null,
+	/**  File classes of the change; known once the details are loaded. */
+	smartDiff?: SmartDiffSummary | null,
 };
 
 export type InboxItem_Serialize = {
@@ -253,6 +265,10 @@ export type InboxItem_Serialize = {
 	hidden: boolean,
 	/**  Someone else's pull request: it can be reviewed, and hidden until it changes. */
 	reviewable: boolean,
+	/**  How much was pushed after my review; known once the details are loaded. */
+	commitsAfter: CommitsAfter | null,
+	/**  File classes of the change; known once the details are loaded. */
+	smartDiff: SmartDiffSummary | null,
 };
 
 export type InboxList = "needsMyReview" | "updatedAfterMyReview" | "changesRequested" | "readyToMerge";

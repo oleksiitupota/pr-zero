@@ -1,0 +1,767 @@
+{
+  "data": {
+    "p0": {
+      "pullRequest": {
+        "headRefOid": "9907ffb6cdb2c8fe981257b6dc9212fa6c89c4e5",
+        "changedFiles": 65,
+        "files": {
+          "nodes": [
+            {
+              "path": ".claude/skills/README.md",
+              "additions": 1,
+              "deletions": 0
+            },
+            {
+              "path": ".claude/skills/engineering-insights/SKILL.md",
+              "additions": 14,
+              "deletions": 0
+            },
+            {
+              "path": ".gitignore",
+              "additions": 4,
+              "deletions": 0
+            },
+            {
+              "path": "CLAUDE.md",
+              "additions": 98,
+              "deletions": 0
+            },
+            {
+              "path": "INSIGHTS.md",
+              "additions": 54,
+              "deletions": 0
+            },
+            {
+              "path": "client/CLAUDE.md",
+              "additions": 28,
+              "deletions": 0
+            },
+            {
+              "path": "client/INSIGHTS.md",
+              "additions": 36,
+              "deletions": 0
+            },
+            {
+              "path": "client/messages/en/prReview.json",
+              "additions": 1,
+              "deletions": 0
+            },
+            {
+              "path": "client/messages/en/runs.json",
+              "additions": 1,
+              "deletions": 0
+            },
+            {
+              "path": "client/src/app/repos/[repoId]/pulls/[number]/_components/ReviewRunAccordion/ReviewRunAccordion.tsx",
+              "additions": 3,
+              "deletions": 0
+            },
+            {
+              "path": "client/src/app/repos/[repoId]/pulls/[number]/_components/RunHistory/RunHistory.test.tsx",
+              "additions": 12,
+              "deletions": 0
+            },
+            {
+              "path": "client/src/app/repos/[repoId]/pulls/[number]/_components/RunHistory/RunHistory.tsx",
+              "additions": 6,
+              "deletions": 0
+            },
+            {
+              "path": "client/src/app/repos/[repoId]/pulls/[number]/_components/RunTraceDrawer/RunTraceDrawer.test.tsx",
+              "additions": 4,
+              "deletions": 1
+            },
+            {
+              "path": "client/src/app/repos/[repoId]/pulls/[number]/_components/RunTraceDrawer/_components/TraceBody/TraceBody.tsx",
+              "additions": 2,
+              "deletions": 0
+            },
+            {
+              "path": "client/src/app/repos/[repoId]/pulls/[number]/_components/VerdictBanner/VerdictBanner.test.tsx",
+              "additions": 32,
+              "deletions": 0
+            },
+            {
+              "path": "client/src/app/repos/[repoId]/pulls/[number]/_components/VerdictBanner/VerdictBanner.tsx",
+              "additions": 14,
+              "deletions": 0
+            },
+            {
+              "path": "client/src/app/repos/[repoId]/pulls/_components/PRRow/PRRow.tsx",
+              "additions": 4,
+              "deletions": 0
+            },
+            {
+              "path": "client/src/app/repos/[repoId]/pulls/constants.ts",
+              "additions": 2,
+              "deletions": 1
+            },
+            {
+              "path": "client/src/app/repos/[repoId]/pulls/styles.ts",
+              "additions": 5,
+              "deletions": 0
+            },
+            {
+              "path": "client/src/components/run-cost-badge/RunCostBadge.test.tsx",
+              "additions": 54,
+              "deletions": 0
+            },
+            {
+              "path": "client/src/components/run-cost-badge/RunCostBadge.tsx",
+              "additions": 84,
+              "deletions": 0
+            },
+            {
+              "path": "client/src/components/run-cost-badge/index.ts",
+              "additions": 7,
+              "deletions": 0
+            },
+            {
+              "path": "client/src/vendor/shared/contracts/platform.ts",
+              "additions": 3,
+              "deletions": 0
+            },
+            {
+              "path": "client/src/vendor/shared/contracts/review-api.ts",
+              "additions": 3,
+              "deletions": 0
+            },
+            {
+              "path": "client/src/vendor/shared/contracts/trace.ts",
+              "additions": 2,
+              "deletions": 0
+            },
+            {
+              "path": "docs/agent-prompts/general-reviewer.md",
+              "additions": 4,
+              "deletions": 0
+            },
+            {
+              "path": "docs/superpowers/specs/2026-06-18-engineering-insights-design.md",
+              "additions": 103,
+              "deletions": 0
+            },
+            {
+              "path": "e2e/CLAUDE.md",
+              "additions": 24,
+              "deletions": 0
+            },
+            {
+              "path": "e2e/INSIGHTS.md",
+              "additions": 34,
+              "deletions": 0
+            },
+            {
+              "path": "e2e/specs/02-repo-pulls-detail.flow.json",
+              "additions": 2,
+              "deletions": 0
+            },
+            {
+              "path": "openspec/changes/add-run-cost-badge/design.md",
+              "additions": 84,
+              "deletions": 0
+            },
+            {
+              "path": "openspec/changes/add-run-cost-badge/proposal.md",
+              "additions": 57,
+              "deletions": 0
+            },
+            {
+              "path": "openspec/changes/add-run-cost-badge/specs/run-cost/spec.md",
+              "additions": 121,
+              "deletions": 0
+            },
+            {
+              "path": "openspec/changes/add-run-cost-badge/tasks.md",
+              "additions": 57,
+              "deletions": 0
+            },
+            {
+              "path": "openspec/project.md",
+              "additions": 26,
+              "deletions": 0
+            },
+            {
+              "path": "reviewer-core/CLAUDE.md",
+              "additions": 31,
+              "deletions": 0
+            },
+            {
+              "path": "reviewer-core/INSIGHTS.md",
+              "additions": 36,
+              "deletions": 0
+            },
+            {
+              "path": "reviewer-core/src/llm/openrouter.ts",
+              "additions": 7,
+              "deletions": 0
+            },
+            {
+              "path": "server/CLAUDE.md",
+              "additions": 40,
+              "deletions": 0
+            },
+            {
+              "path": "server/INSIGHTS.md",
+              "additions": 41,
+              "deletions": 0
+            },
+            {
+              "path": "server/src/adapters/github/octokit.ts",
+              "additions": 5,
+              "deletions": 0
+            },
+            {
+              "path": "server/src/adapters/llm/anthropic.ts",
+              "additions": 8,
+              "deletions": 1
+            },
+            {
+              "path": "server/src/adapters/llm/openai.ts",
+              "additions": 9,
+              "deletions": 1
+            },
+            {
+              "path": "server/src/adapters/mocks.ts",
+              "additions": 2,
+              "deletions": 0
+            },
+            {
+              "path": "server/src/db/migrations/0010_first_microbe.sql",
+              "additions": 1,
+              "deletions": 0
+            },
+            {
+              "path": "server/src/db/migrations/meta/0010_snapshot.json",
+              "additions": 3443,
+              "deletions": 0
+            },
+            {
+              "path": "server/src/db/migrations/meta/_journal.json",
+              "additions": 7,
+              "deletions": 0
+            },
+            {
+              "path": "server/src/db/schema/runs.ts",
+              "additions": 2,
+              "deletions": 1
+            },
+            {
+              "path": "server/src/db/seed-prompts.ts",
+              "additions": 4,
+              "deletions": 0
+            },
+            {
+              "path": "server/src/db/seed.ts",
+              "additions": 65,
+              "deletions": 2
+            },
+            {
+              "path": "server/src/modules/pulls/routes.ts",
+              "additions": 8,
+              "deletions": 3
+            },
+            {
+              "path": "server/src/modules/reviews/helpers.ts",
+              "additions": 7,
+              "deletions": 0
+            },
+            {
+              "path": "server/src/modules/reviews/repository.ts",
+              "additions": 6,
+              "deletions": 2
+            },
+            {
+              "path": "server/src/modules/reviews/repository/review.repo.ts",
+              "additions": 27,
+              "deletions": 9
+            },
+            {
+              "path": "server/src/modules/reviews/repository/run.repo.ts",
+              "additions": 3,
+              "deletions": 0
+            },
+            {
+              "path": "server/src/modules/reviews/run-executor.ts",
+              "additions": 6,
+              "deletions": 2
+            },
+            {
+              "path": "server/src/modules/reviews/service.ts",
+              "additions": 2,
+              "deletions": 2
+            },
+            {
+              "path": "server/src/platform/jobs.ts",
+              "additions": 7,
+              "deletions": 0
+            },
+            {
+              "path": "server/src/vendor/shared/contracts/platform.ts",
+              "additions": 3,
+              "deletions": 0
+            },
+            {
+              "path": "server/src/vendor/shared/contracts/review-api.ts",
+              "additions": 3,
+              "deletions": 0
+            },
+            {
+              "path": "server/src/vendor/shared/contracts/trace.ts",
+              "additions": 2,
+              "deletions": 0
+            },
+            {
+              "path": "server/test/contracts.test.ts",
+              "additions": 2,
+              "deletions": 1
+            },
+            {
+              "path": "server/test/integration.it.test.ts",
+              "additions": 6,
+              "deletions": 0
+            },
+            {
+              "path": "tasks/add-run-cost-badge/mission.md",
+              "additions": 67,
+              "deletions": 0
+            },
+            {
+              "path": "tasks/add-run-cost-badge/progress.md",
+              "additions": 33,
+              "deletions": 0
+            }
+          ]
+        },
+        "commits": {
+          "totalCount": 7,
+          "nodes": [
+            {
+              "commit": {
+                "oid": "277e35a69a89dcee2050c0f99eea72156cdf3b93"
+              }
+            },
+            {
+              "commit": {
+                "oid": "b8f17c66794de3de01e1041cb62ec1e70ba2b2bb"
+              }
+            },
+            {
+              "commit": {
+                "oid": "40f73e33c5ed41659a3388ea48284336addd9ea0"
+              }
+            },
+            {
+              "commit": {
+                "oid": "d4a865066b9f4d64cc6e5859222c1f2ea7a6a000"
+              }
+            },
+            {
+              "commit": {
+                "oid": "0ceafe91e7a124d0eed94fa18e8210c89150b071"
+              }
+            },
+            {
+              "commit": {
+                "oid": "3c8126a188ca8e0ed78764b0fbcb160146479b81"
+              }
+            },
+            {
+              "commit": {
+                "oid": "9907ffb6cdb2c8fe981257b6dc9212fa6c89c4e5"
+              }
+            }
+          ]
+        }
+      }
+    },
+    "p1": {
+      "pullRequest": {
+        "headRefOid": "1c2d64c3e5be5a14a5836c3f9b09d9c6ac05441a",
+        "changedFiles": 70,
+        "files": {
+          "nodes": [
+            {
+              "path": ".claude/agents/README.md",
+              "additions": 73,
+              "deletions": 0
+            },
+            {
+              "path": ".claude/agents/architecture-reviewer.md",
+              "additions": 47,
+              "deletions": 0
+            },
+            {
+              "path": ".claude/agents/brainstorm.md",
+              "additions": 25,
+              "deletions": 0
+            },
+            {
+              "path": ".claude/agents/doc-writer.md",
+              "additions": 35,
+              "deletions": 0
+            },
+            {
+              "path": ".claude/agents/implementer.md",
+              "additions": 45,
+              "deletions": 0
+            },
+            {
+              "path": ".claude/agents/plan-verifier.md",
+              "additions": 41,
+              "deletions": 0
+            },
+            {
+              "path": ".claude/agents/planner.md",
+              "additions": 64,
+              "deletions": 0
+            },
+            {
+              "path": ".claude/agents/researcher.md",
+              "additions": 79,
+              "deletions": 0
+            },
+            {
+              "path": ".claude/agents/security-reviewer.md",
+              "additions": 27,
+              "deletions": 0
+            },
+            {
+              "path": ".claude/agents/test-writer.md",
+              "additions": 30,
+              "deletions": 0
+            },
+            {
+              "path": "client/messages/en/brief.json",
+              "additions": 11,
+              "deletions": 0
+            },
+            {
+              "path": "client/messages/en/prReview.json",
+              "additions": 8,
+              "deletions": 2
+            },
+            {
+              "path": "client/package.json",
+              "additions": 3,
+              "deletions": 2
+            },
+            {
+              "path": "client/src/app/repos/[repoId]/pulls/[number]/_components/DiffTab/DiffTab.tsx",
+              "additions": 13,
+              "deletions": 7
+            },
+            {
+              "path": "client/src/app/repos/[repoId]/pulls/[number]/_components/IntentCard/IntentCard.tsx",
+              "additions": 101,
+              "deletions": 0
+            },
+            {
+              "path": "client/src/app/repos/[repoId]/pulls/[number]/_components/IntentCard/index.ts",
+              "additions": 1,
+              "deletions": 0
+            },
+            {
+              "path": "client/src/app/repos/[repoId]/pulls/[number]/_components/IntentCard/styles.ts",
+              "additions": 63,
+              "deletions": 0
+            },
+            {
+              "path": "client/src/app/repos/[repoId]/pulls/[number]/_components/OverviewTab/OverviewTab.tsx",
+              "additions": 16,
+              "deletions": 1
+            },
+            {
+              "path": "client/src/app/repos/[repoId]/pulls/[number]/page.tsx",
+              "additions": 5,
+              "deletions": 1
+            },
+            {
+              "path": "client/src/components/diff-viewer/CodeLine/CodeLine.tsx",
+              "additions": 24,
+              "deletions": 1
+            },
+            {
+              "path": "client/src/components/diff-viewer/DiffViewer/DiffViewer.tsx",
+              "additions": 9,
+              "deletions": 2
+            },
+            {
+              "path": "client/src/components/diff-viewer/FileCard/FileCard.tsx",
+              "additions": 67,
+              "deletions": 7
+            },
+            {
+              "path": "client/src/components/diff-viewer/index.ts",
+              "additions": 1,
+              "deletions": 0
+            },
+            {
+              "path": "client/src/components/smart-diff-viewer/SmartDiffGroup.tsx",
+              "additions": 76,
+              "deletions": 0
+            },
+            {
+              "path": "client/src/components/smart-diff-viewer/SmartDiffViewer.test.tsx",
+              "additions": 69,
+              "deletions": 0
+            },
+            {
+              "path": "client/src/components/smart-diff-viewer/SmartDiffViewer.tsx",
+              "additions": 158,
+              "deletions": 0
+            },
+            {
+              "path": "client/src/components/smart-diff-viewer/index.ts",
+              "additions": 1,
+              "deletions": 0
+            },
+            {
+              "path": "client/src/components/smart-diff-viewer/styles.ts",
+              "additions": 54,
+              "deletions": 0
+            },
+            {
+              "path": "client/src/lib/feature-models.ts",
+              "additions": 2,
+              "deletions": 2
+            },
+            {
+              "path": "client/src/lib/hooks/index.ts",
+              "additions": 1,
+              "deletions": 0
+            },
+            {
+              "path": "client/src/lib/hooks/reviews.ts",
+              "additions": 26,
+              "deletions": 1
+            },
+            {
+              "path": "client/src/lib/hooks/smart-diff.ts",
+              "additions": 14,
+              "deletions": 0
+            },
+            {
+              "path": "client/src/test/smoke.test.tsx",
+              "additions": 2,
+              "deletions": 1
+            },
+            {
+              "path": "client/src/vendor/shared/contracts/brief.ts",
+              "additions": 13,
+              "deletions": 3
+            },
+            {
+              "path": "client/src/vendor/shared/contracts/platform.ts",
+              "additions": 2,
+              "deletions": 2
+            },
+            {
+              "path": "client/src/vendor/shared/contracts/review-api.ts",
+              "additions": 7,
+              "deletions": 2
+            },
+            {
+              "path": "client/src/vendor/shared/contracts/trace.ts",
+              "additions": 2,
+              "deletions": 0
+            },
+            {
+              "path": "docs/agent-prompts/api-contract-reviewer.md",
+              "additions": 4,
+              "deletions": 0
+            },
+            {
+              "path": "docs/agent-prompts/performance-reviewer.md",
+              "additions": 4,
+              "deletions": 0
+            },
+            {
+              "path": "docs/agent-prompts/security-reviewer.md",
+              "additions": 4,
+              "deletions": 0
+            },
+            {
+              "path": "reviewer-core/src/prompt.ts",
+              "additions": 18,
+              "deletions": 1
+            },
+            {
+              "path": "reviewer-core/src/review/run.ts",
+              "additions": 6,
+              "deletions": 0
+            },
+            {
+              "path": "reviewer-core/test/prompt.test.ts",
+              "additions": 27,
+              "deletions": 0
+            },
+            {
+              "path": "scripts/dev.sh",
+              "additions": 16,
+              "deletions": 3
+            },
+            {
+              "path": "server/package.json",
+              "additions": 1,
+              "deletions": 0
+            },
+            {
+              "path": "server/src/db/migrations/0012_pr_intent_meta.sql",
+              "additions": 3,
+              "deletions": 0
+            },
+            {
+              "path": "server/src/db/migrations/meta/_journal.json",
+              "additions": 7,
+              "deletions": 0
+            },
+            {
+              "path": "server/src/db/schema/reviews.ts",
+              "additions": 6,
+              "deletions": 0
+            },
+            {
+              "path": "server/src/db/seed-prompts.ts",
+              "additions": 8,
+              "deletions": 0
+            },
+            {
+              "path": "server/src/db/seed.ts",
+              "additions": 29,
+              "deletions": 2
+            },
+            {
+              "path": "server/src/modules/index.ts",
+              "additions": 4,
+              "deletions": 0
+            },
+            {
+              "path": "server/src/modules/intent/helpers.ts",
+              "additions": 110,
+              "deletions": 0
+            },
+            {
+              "path": "server/src/modules/intent/routes.ts",
+              "additions": 41,
+              "deletions": 0
+            },
+            {
+              "path": "server/src/modules/intent/service.ts",
+              "additions": 183,
+              "deletions": 0
+            },
+            {
+              "path": "server/src/modules/reviews/prompt-log.ts",
+              "additions": 21,
+              "deletions": 0
+            },
+            {
+              "path": "server/src/modules/reviews/repository.ts",
+              "additions": 6,
+              "deletions": 2
+            },
+            {
+              "path": "server/src/modules/reviews/repository/pull.repo.ts",
+              "additions": 39,
+              "deletions": 4
+            },
+            {
+              "path": "server/src/modules/reviews/run-executor.ts",
+              "additions": 33,
+              "deletions": 10
+            },
+            {
+              "path": "server/src/modules/smart-diff/classify.ts",
+              "additions": 36,
+              "deletions": 0
+            },
+            {
+              "path": "server/src/modules/smart-diff/constants.ts",
+              "additions": 60,
+              "deletions": 0
+            },
+            {
+              "path": "server/src/modules/smart-diff/routes.ts",
+              "additions": 25,
+              "deletions": 0
+            },
+            {
+              "path": "server/src/modules/smart-diff/service.ts",
+              "additions": 98,
+              "deletions": 0
+            },
+            {
+              "path": "server/src/prompts/intent.system.md",
+              "additions": 21,
+              "deletions": 0
+            },
+            {
+              "path": "server/src/vendor/shared/contracts/brief.ts",
+              "additions": 13,
+              "deletions": 3
+            },
+            {
+              "path": "server/src/vendor/shared/contracts/platform.ts",
+              "additions": 2,
+              "deletions": 2
+            },
+            {
+              "path": "server/src/vendor/shared/contracts/review-api.ts",
+              "additions": 7,
+              "deletions": 2
+            },
+            {
+              "path": "server/src/vendor/shared/contracts/trace.ts",
+              "additions": 2,
+              "deletions": 0
+            },
+            {
+              "path": "server/test/intent.helpers.test.ts",
+              "additions": 59,
+              "deletions": 0
+            },
+            {
+              "path": "server/test/smart-diff.classify.test.ts",
+              "additions": 28,
+              "deletions": 0
+            },
+            {
+              "path": "server/test/smart-diff.it.test.ts",
+              "additions": 58,
+              "deletions": 0
+            }
+          ]
+        },
+        "commits": {
+          "totalCount": 4,
+          "nodes": [
+            {
+              "commit": {
+                "oid": "e1178ffd1941bead48d4eaefa195a1edf247859b"
+              }
+            },
+            {
+              "commit": {
+                "oid": "1b84787d61c933795f489c82bca90d24758af82d"
+              }
+            },
+            {
+              "commit": {
+                "oid": "fddb6c8cda743e5d746b4f3d7712fa294f1c3fe7"
+              }
+            },
+            {
+              "commit": {
+                "oid": "1c2d64c3e5be5a14a5836c3f9b09d9c6ac05441a"
+              }
+            }
+          ]
+        }
+      }
+    },
+    "p2": {
+      "pullRequest": null
+    }
+  }
+}

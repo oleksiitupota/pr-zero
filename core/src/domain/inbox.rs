@@ -4,8 +4,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
+use super::config::Config;
 use super::pr::{PrRef, RunId, Sha};
 use super::run::Run;
+use super::smart_diff::{self, FileChange, SmartDiffSummary};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -111,6 +113,94 @@ pub struct InboxItem {
     pub hidden: bool,
     /// Someone else's pull request: it can be reviewed, and hidden until it changes.
     pub reviewable: bool,
+    /// How much was pushed after my review; known once the details are loaded.
+    pub commits_after: Option<CommitsAfter>,
+    /// File classes of the change; known once the details are loaded.
+    pub smart_diff: Option<SmartDiffSummary>,
+}
+
+/// Files and recent commits of one pull request, loaded apart from the inbox itself.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PrDetails {
+    /// The head these details describe; details of an older head are not used.
+    pub head_sha: Sha,
+    pub files: Vec<ChangedFile>,
+    /// The pull request has more files than were loaded.
+    pub more_files: bool,
+    /// The latest commits, oldest first.
+    pub commits: Vec<Sha>,
+    /// The list holds every commit of the pull request, not just the latest ones.
+    pub all_commits: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChangedFile {
+    pub path: String,
+    pub additions: u32,
+    pub deletions: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase", tag = "kind", content = "count")]
+pub enum CommitsAfter {
+    /// Exactly this many commits came after the reviewed one.
+    Exactly(u32),
+    /// At least this many: the reviewed commit is older than the loaded ones.
+    AtLeast(u32),
+    /// The reviewed commit is no longer part of the pull request.
+    Rewritten,
+}
+
+pub fn commits_after(details: &PrDetails, reviewed: Option<&Sha>) -> CommitsAfter {
+    let position = reviewed.and_then(|sha| details.commits.iter().position(|commit| commit == sha));
+    let count = |commits: usize| u32::try_from(commits).unwrap_or(u32::MAX);
+    match position {
+        Some(index) => CommitsAfter::Exactly(count(details.commits.len() - 1 - index)),
+        None if reviewed.is_some() && !details.all_commits => {
+            CommitsAfter::AtLeast(count(details.commits.len()))
+        }
+        None => CommitsAfter::Rewritten,
+    }
+}
+
+/// Adds what the details tell to the items they belong to; other items stay as they are.
+pub fn enrich(
+    inbox: &mut Inbox,
+    snapshot: &InboxSnapshot,
+    details: &BTreeMap<String, PrDetails>,
+    config: &Config,
+) {
+    for item in inbox.items.iter_mut().filter(|item| item.reviewable) {
+        // The review search carries my reviews, so its copy is looked up first.
+        let pr = snapshot
+            .reviewed
+            .iter()
+            .chain(&snapshot.requested)
+            .find(|pr| pr.id == item.id);
+        let (Some(pr), Some(found)) = (pr, details.get(&item.id)) else {
+            continue;
+        };
+        if found.head_sha != pr.head_sha {
+            continue;
+        }
+        let changes: Vec<FileChange<'_>> = found
+            .files
+            .iter()
+            .map(|file| FileChange {
+                path: &file.path,
+                additions: file.additions,
+                deletions: file.deletions,
+            })
+            .collect();
+        let mut summary = smart_diff::summarize(&changes, config);
+        summary.large |= found.more_files;
+        item.smart_diff = Some(summary);
+        if matches!(item.my_review, MyReviewStatus::ReviewedThenUpdated { .. }) {
+            let reviewed =
+                significant_review(&pr.my_reviews).and_then(|review| review.commit.as_ref());
+            item.commits_after = Some(commits_after(found, reviewed));
+        }
+    }
 }
 
 /// What made the user hide a pull request; it comes back when any of this changes.
@@ -226,6 +316,8 @@ pub fn classify(
                 list,
                 InboxList::NeedsMyReview | InboxList::UpdatedAfterMyReview
             ),
+            commits_after: None,
+            smart_diff: None,
         });
     };
 
@@ -593,5 +685,99 @@ pub(crate) mod tests {
         // The pull request left the inbox (merged, closed): its mark goes too.
         prune_hidden(&mut kept, &InboxSnapshot::default());
         assert!(kept.is_empty());
+    }
+
+    fn details(head: &str, commits: &[&str], all_commits: bool) -> PrDetails {
+        PrDetails {
+            head_sha: Sha::new(head),
+            files: vec![
+                ChangedFile {
+                    path: "src/a.ts".into(),
+                    additions: 300,
+                    deletions: 150,
+                },
+                ChangedFile {
+                    path: "pnpm-lock.yaml".into(),
+                    additions: 900,
+                    deletions: 10,
+                },
+                ChangedFile {
+                    path: "package.json".into(),
+                    additions: 1,
+                    deletions: 1,
+                },
+            ],
+            more_files: false,
+            commits: commits.iter().map(|sha| Sha::new(*sha)).collect(),
+            all_commits,
+        }
+    }
+
+    #[test]
+    fn counts_commits_after_the_reviewed_one() {
+        let recent = details("h4", &["h1", "h2", "h3", "h4"], true);
+        let cases = [
+            (Some("h1"), CommitsAfter::Exactly(3)),
+            (Some("h3"), CommitsAfter::Exactly(1)),
+            (Some("h4"), CommitsAfter::Exactly(0)),
+            (Some("gone"), CommitsAfter::Rewritten),
+            (None, CommitsAfter::Rewritten),
+        ];
+        for (reviewed, expected) in cases {
+            let reviewed = reviewed.map(Sha::new);
+            assert_eq!(
+                commits_after(&recent, reviewed.as_ref()),
+                expected,
+                "{reviewed:?}"
+            );
+        }
+        let partial = details("h4", &["h2", "h3", "h4"], false);
+        assert_eq!(
+            commits_after(&partial, Some(&Sha::new("h0"))),
+            CommitsAfter::AtLeast(3)
+        );
+    }
+
+    #[test]
+    fn details_fill_in_commit_counts_and_file_classes() {
+        let snapshot = snapshot();
+        let mut inbox = classify(&snapshot, &BTreeMap::new(), &[], OPTIONS);
+        let mut loaded = BTreeMap::new();
+        loaded.insert("updated".to_owned(), details("h2", &["h1", "h2"], true));
+        loaded.insert("new".to_owned(), details("h1", &["h1"], true));
+        // Details of an older head must not be shown for the current one.
+        loaded.insert("rr".to_owned(), details("stale-head", &["h1"], true));
+        enrich(&mut inbox, &snapshot, &loaded, &Config::default());
+
+        let item = |id: &str| inbox.items.iter().find(|item| item.id == id).expect("item");
+        assert_eq!(
+            item("updated").commits_after,
+            Some(CommitsAfter::Exactly(1))
+        );
+        let summary = item("updated").smart_diff.expect("summary");
+        assert_eq!(
+            (
+                summary.core,
+                summary.wiring,
+                summary.boilerplate,
+                summary.large
+            ),
+            (1, 1, 1, true)
+        );
+        assert_eq!(
+            item("new").commits_after,
+            None,
+            "never reviewed: nothing to count from"
+        );
+        assert!(item("new").smart_diff.is_some());
+        assert_eq!(
+            (item("rr").commits_after, item("rr").smart_diff),
+            (None, None)
+        );
+        assert_eq!(
+            item("mine-ok").smart_diff,
+            None,
+            "own pull requests are not enriched"
+        );
     }
 }

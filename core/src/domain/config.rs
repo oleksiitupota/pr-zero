@@ -31,6 +31,8 @@ pub struct Config {
     pub run_timeout_mins: u32,
     /// Finished runs, with their folders and checkouts, are removed after this many days.
     pub retention_days: u32,
+    /// Pull requests whose details are asked for in one request.
+    pub details_batch: usize,
 }
 
 impl Default for Config {
@@ -52,6 +54,7 @@ impl Default for Config {
             min_poll_interval_secs: 60,
             run_timeout_mins: 120,
             retention_days: 7,
+            details_batch: 20,
         }
     }
 }

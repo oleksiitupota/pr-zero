@@ -61,6 +61,8 @@ export const en = {
   reviewNone: 'not reviewed',
   reviewDone: 'reviewed',
   reviewThenUpdated: 'reviewed, then updated',
+  commitsAfter: 'commits since',
+  commitsRewritten: 'history rewritten',
   stateApproved: 'approved',
   stateChangesRequested: 'changes requested',
   stateCommented: 'commented',

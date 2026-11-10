@@ -15,10 +15,11 @@ pub mod sync_inbox;
 pub mod trial_launch;
 pub mod update_compose;
 
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use crate::domain::config::Config;
-use crate::domain::inbox::InboxSnapshot;
+use crate::domain::inbox::{InboxSnapshot, PrDetails};
 use crate::domain::run::DataLayout;
 use crate::ports::clock::Clock;
 use crate::ports::git_host::GitHost;
@@ -47,4 +48,6 @@ pub struct Deps {
     pub state_lock: Mutex<()>,
     /// What the last poll returned; review state itself is never stored on disk.
     pub inbox_cache: Mutex<Option<InboxSnapshot>>,
+    /// Details by pull request id; reloaded only when a head changes.
+    pub details_cache: Mutex<BTreeMap<String, PrDetails>>,
 }

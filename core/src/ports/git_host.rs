@@ -1,7 +1,7 @@
 use async_trait::async_trait;
 
 use crate::domain::compose::OutgoingReview;
-use crate::domain::inbox::{InboxSnapshot, ReviewRecord};
+use crate::domain::inbox::{InboxSnapshot, PrDetails, ReviewRecord};
 use crate::domain::pr::{PrRef, PullRequest, Sha};
 use crate::domain::rereview::PreviousThread;
 
@@ -40,6 +40,8 @@ pub trait GitHost: Send + Sync {
     async fn viewer(&self) -> Result<String, GitHostError>;
     /// The pull requests waiting for my review, reviewed by me, and written by me.
     async fn inbox(&self, scope: &InboxScope) -> Result<InboxSnapshot, GitHostError>;
+    /// Files and recent commits of several pull requests in one request; a missing one is left out.
+    async fn pr_details(&self, prs: &[PrRef]) -> Result<Vec<(PrRef, PrDetails)>, GitHostError>;
     async fn pr(&self, pr: &PrRef) -> Result<PullRequest, GitHostError>;
     /// All of the viewer's reviews of a pull request, oldest first.
     async fn my_reviews(&self, pr: &PrRef) -> Result<Vec<ReviewRecord>, GitHostError>;
