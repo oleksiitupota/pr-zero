@@ -1,0 +1,34 @@
+//! IPC surface: commands and DTOs, with TS bindings generated from them.
+
+pub mod commands;
+pub mod dto;
+
+use tauri_specta::{collect_commands, Builder};
+
+pub fn builder() -> Builder<tauri::Wry> {
+    Builder::new().commands(collect_commands![commands::app_info])
+}
+
+/// Writes the generated UI bindings; runs on debug startup and in debug tests.
+#[cfg(debug_assertions)]
+pub fn export_bindings(builder: &Builder<tauri::Wry>) -> Result<(), BindingsError> {
+    const PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../ui/src/lib/bindings.ts");
+    builder
+        .export(specta_typescript::Typescript::default(), PATH)
+        .map_err(|error| BindingsError(error.to_string()))
+}
+
+#[cfg(debug_assertions)]
+#[derive(Debug, thiserror::Error)]
+#[error("bindings export failed: {0}")]
+pub struct BindingsError(String);
+
+#[cfg(all(test, debug_assertions))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bindings_export_succeeds() {
+        export_bindings(&builder()).expect("bindings should export");
+    }
+}
