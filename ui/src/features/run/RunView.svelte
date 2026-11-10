@@ -4,9 +4,10 @@
   import { t } from '../../lib/i18n';
   import { invalidKey, rejectKey, statusKey } from '../../lib/i18n/labels';
   import { runs } from '../../lib/stores/runs.svelte';
-  import type { AppError, ReviewView, RunId } from '../../lib/types';
+  import type { AppError, ComposeChange, ReviewView, RunId } from '../../lib/types';
   import ErrorNotice from '../../shared/components/ErrorNotice.svelte';
   import SafeMarkdown from '../../shared/components/SafeMarkdown.svelte';
+  import ComposePanel from '../compose-review/ComposePanel.svelte';
   import FindingCard from '../compose-review/FindingCard.svelte';
 
   type Props = { runId: RunId; onback: () => void };
@@ -17,6 +18,7 @@
   let view = $state<ReviewView | null>(null);
   let error = $state<AppError | null>(null);
   let copied = $state(false);
+  let posting = $state(false);
   let now = $state(Date.now());
 
   async function load() {
@@ -46,6 +48,30 @@
       error = result.error;
     }
     await Promise.all([load(), runs.refresh()]);
+  }
+
+  async function change(update: ComposeChange) {
+    const result = await commands.updateCompose(runId, update);
+    if (result.status === 'ok') {
+      view = result.data;
+      error = null;
+    } else {
+      error = result.error;
+    }
+  }
+
+  // Runs only from the click on the post button.
+  async function post() {
+    posting = true;
+    const result = await commands.postReview(runId);
+    posting = false;
+    if (result.status === 'ok') {
+      view = result.data;
+      error = null;
+      void runs.refresh();
+    } else {
+      error = result.error;
+    }
   }
 
   async function copyRepairMessage(message: string) {
@@ -101,17 +127,24 @@
         {/if}
       </div>
     {:else if view.finished}
-      <div class="block">
-        <h3>{t('summaryTitle')}</h3>
-        <SafeMarkdown source={view.summary} />
-      </div>
+      {#if view.canPost}
+        <ComposePanel {view} {posting} onchange={change} onpost={post} />
+      {:else}
+        <div class="block">
+          <h3>{t('summaryTitle')}</h3>
+          <SafeMarkdown source={view.summary} />
+          {#if run.postedUrl}
+            <p class="hint">{t('postedAt')}: <span class="location">{run.postedUrl}</span></p>
+          {/if}
+        </div>
+      {/if}
 
       <h3>{t('findingsTitle')} ({view.findings.length})</h3>
       {#if view.findings.length === 0}
         <p class="hint">{t('noFindings')}</p>
       {/if}
       {#each view.findings as item (item.finding.id)}
-        <FindingCard {item} />
+        <FindingCard {item} editable={view.canPost} onchange={change} />
       {/each}
 
       {#if view.rejected.length > 0}

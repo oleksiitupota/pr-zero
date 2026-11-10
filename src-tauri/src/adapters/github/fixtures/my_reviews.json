@@ -1,0 +1,23 @@
+{
+  "data": {
+    "viewer": { "login": "octocat" },
+    "repository": {
+      "pullRequest": {
+        "reviews": {
+          "nodes": [
+            { "url": "https://github.com/acme/web/pull/42#pullrequestreview-1", "body": "Earlier round.", "state": "COMMENTED",
+              "author": { "login": "octocat" }, "commit": { "oid": "1111111111111111111111111111111111111111" } },
+            { "url": "https://github.com/acme/web/pull/42#pullrequestreview-2", "body": "From someone else.", "state": "APPROVED",
+              "author": { "login": "hubot" }, "commit": { "oid": "2222222222222222222222222222222222222222" } },
+            { "url": "https://github.com/acme/web/pull/42#pullrequestreview-3", "body": "Two blocking problems.", "state": "CHANGES_REQUESTED",
+              "author": { "login": "octocat" }, "commit": { "oid": "2222222222222222222222222222222222222222" } },
+            { "url": "https://github.com/acme/web/pull/42#pullrequestreview-4", "body": "Draft, not submitted.", "state": "PENDING",
+              "author": { "login": "octocat" }, "commit": { "oid": "2222222222222222222222222222222222222222" } },
+            { "url": "https://github.com/acme/web/pull/42#pullrequestreview-5", "body": "", "state": "COMMENTED",
+              "author": { "login": "octocat" }, "commit": null }
+          ]
+        }
+      }
+    }
+  }
+}

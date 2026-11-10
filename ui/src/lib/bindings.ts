@@ -12,6 +12,10 @@ export const commands = {
 	/**  Checks for output first, so the view is right even if a file event was missed. */
 	loadReview: (runId: RunId) => typedError<ReviewView_Serialize, AppError_Serialize>(__TAURI_INVOKE("load_review", { runId })),
 	abandonRun: (runId: RunId) => typedError<Run_Serialize, AppError_Serialize>(__TAURI_INVOKE("abandon_run", { runId })),
+	/**  One decision or edit on a ready review; returns the refreshed view. */
+	updateCompose: (runId: RunId, change: ComposeChange_Deserialize) => typedError<ReviewView_Serialize, AppError_Serialize>(__TAURI_INVOKE("update_compose", { runId, change })),
+	/**  Publishes the accepted findings. Only ever called from the user's explicit click. */
+	postReview: (runId: RunId) => typedError<ReviewView_Serialize, AppError_Serialize>(__TAURI_INVOKE("post_review", { runId })),
 };
 
 /** Events */
@@ -44,7 +48,40 @@ export type AppInfo = {
 	version: string,
 };
 
-export type ErrorKind = "invalidUrl" | "notFound" | "unauthorized" | "ssoRequired" | "hostFailed" | "noClone" | "activeRunExists" | "prepareFailed" | "invalidInput" | "internal";
+export type ComposeChange = ComposeChange_Serialize | ComposeChange_Deserialize;
+
+export type ComposeChange_Deserialize = { kind: "decide"; finding: FindingId; decision: Decision } | { kind: "editBody"; finding: FindingId; body: string } | { kind: "editSummary"; summary: string } | { kind: "chooseVerdict"; verdict?: Verdict | null };
+
+export type ComposeChange_Serialize = { kind: "decide"; finding: FindingId; decision: Decision } | { kind: "editBody"; finding: FindingId; body: string } | { kind: "editSummary"; summary: string } | { kind: "chooseVerdict"; verdict: Verdict | null };
+
+/**  Stored with the run, keyed by finding id; everything else is recomputed from the output file. */
+export type ComposeState = ComposeState_Serialize | ComposeState_Deserialize;
+
+/**  Stored with the run, keyed by finding id; everything else is recomputed from the output file. */
+export type ComposeState_Deserialize = {
+	decisions: { [key in string]: Decision },
+	/**  Finding texts the user rewrote. */
+	bodies: { [key in string]: string },
+	summary?: string | null,
+	/**  Set only by an explicit choice; otherwise the suggestion applies. */
+	verdict?: Verdict | null,
+};
+
+/**  Stored with the run, keyed by finding id; everything else is recomputed from the output file. */
+export type ComposeState_Serialize = {
+	decisions: { [key in string]: Decision },
+	/**  Finding texts the user rewrote. */
+	bodies: { [key in string]: string },
+	summary: string | null,
+	/**  Set only by an explicit choice; otherwise the suggestion applies. */
+	verdict: Verdict | null,
+};
+
+export type Decision = "pending" | "accepted" | "dismissed";
+
+export type ErrorKind = "invalidUrl" | "notFound" | "unauthorized" | "ssoRequired" | "hostFailed" | "noClone" | "activeRunExists" | "prepareFailed" | 
+/**  The host refused the review itself. */
+"rejected" | "pendingReviewExists" | "verdictNotAllowed" | "emptySummary" | "invalidInput" | "internal";
 
 /**  A finding that passed validation. */
 export type Finding = Finding_Serialize | Finding_Deserialize;
@@ -56,11 +93,17 @@ export type FindingView = FindingView_Serialize | FindingView_Deserialize;
 export type FindingView_Deserialize = {
 	finding: Finding_Deserialize,
 	snippet: SnippetLine_Deserialize[],
+	decision: Decision,
+	/**  The text that would be published: the agent's, or the human's rewrite. */
+	body: string,
 };
 
 export type FindingView_Serialize = {
 	finding: Finding_Serialize,
 	snippet: SnippetLine_Serialize[],
+	decision: Decision,
+	/**  The text that would be published: the agent's, or the human's rewrite. */
+	body: string,
 };
 
 /**  A finding that passed validation. */
@@ -141,6 +184,8 @@ export type PullRequest = {
 	deletions: number,
 	changedFiles: number,
 	viewerIsAuthor: boolean,
+	/**  The viewer has an unsubmitted review draft; the host refuses a second review until it is gone. */
+	hasPendingReview: boolean,
 };
 
 export type RejectReason = 
@@ -169,9 +214,19 @@ export type ReviewView_Deserialize = {
 	run: Run_Deserialize,
 	/**  The run can still be marked as failed. */
 	active: boolean,
+	/**  The review can be edited and published. */
+	canPost: boolean,
 	summary: string,
 	findings: FindingView_Deserialize[],
 	rejected: RejectedFinding_Deserialize[],
+	/**  What the app would pick from the accepted findings; never published without a click. */
+	suggestedVerdict: Verdict,
+	allowedVerdicts: Verdict[],
+	/**  What a click on "post" would publish: the explicit choice, or the suggestion. */
+	verdict: Verdict,
+	acceptedCount: number,
+	/**  An approval with nothing accepted: remind the human to check the agent read the diff. */
+	approveUnchecked: boolean,
 	/**  Why the output cannot be used; empty when it can, or when there is no output yet. */
 	invalid: InvalidReason[],
 	/**  The agent has signalled completion. */
@@ -184,9 +239,19 @@ export type ReviewView_Serialize = {
 	run: Run_Serialize,
 	/**  The run can still be marked as failed. */
 	active: boolean,
+	/**  The review can be edited and published. */
+	canPost: boolean,
 	summary: string,
 	findings: FindingView_Serialize[],
 	rejected: RejectedFinding_Serialize[],
+	/**  What the app would pick from the accepted findings; never published without a click. */
+	suggestedVerdict: Verdict,
+	allowedVerdicts: Verdict[],
+	/**  What a click on "post" would publish: the explicit choice, or the suggestion. */
+	verdict: Verdict,
+	acceptedCount: number,
+	/**  An approval with nothing accepted: remind the human to check the agent read the diff. */
+	approveUnchecked: boolean,
 	/**  Why the output cannot be used; empty when it can, or when there is no output yet. */
 	invalid: InvalidReason[],
 	/**  The agent has signalled completion. */
@@ -226,6 +291,12 @@ export type Run_Deserialize = {
 	startedAt: Timestamp,
 	/**  Why preparation failed, for a run abandoned before launch. */
 	error?: string | null,
+	/**  The viewer wrote this pull request; the host then allows comments only. */
+	ownPr?: boolean,
+	/**  The human's decisions and edits on the findings. */
+	compose?: ComposeState_Deserialize,
+	/**  Where the published review can be seen. */
+	postedUrl?: string | null,
 };
 
 export type Run_Serialize = {
@@ -242,6 +313,12 @@ export type Run_Serialize = {
 	startedAt: Timestamp,
 	/**  Why preparation failed, for a run abandoned before launch. */
 	error: string | null,
+	/**  The viewer wrote this pull request; the host then allows comments only. */
+	ownPr: boolean,
+	/**  The human's decisions and edits on the findings. */
+	compose: ComposeState_Serialize,
+	/**  Where the published review can be seen. */
+	postedUrl: string | null,
 };
 
 /**  Ordered from least to most severe. */
@@ -291,6 +368,8 @@ export type StartReviewRequest_Serialize = {
 
 /**  Milliseconds since the Unix epoch. */
 export type Timestamp = number | null;
+
+export type Verdict = "APPROVE" | "COMMENT" | "REQUEST_CHANGES";
 
 /* Tauri Specta runtime */
 async function typedError<T, E>(result: Promise<T>): Promise<{ status: "ok"; data: T } | { status: "error"; error: E }> {

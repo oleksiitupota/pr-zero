@@ -139,6 +139,9 @@ fn register(
         status: RunStatus::Preparing,
         started_at: deps.clock.now(),
         error: None,
+        own_pr: pull_request.viewer_is_author,
+        compose: Default::default(),
+        posted_url: None,
     };
     runs::update(deps, |stored| {
         if let Some(active) = stored

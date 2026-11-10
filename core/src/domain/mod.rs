@@ -1,5 +1,6 @@
 //! Pure decision logic and domain types.
 
+pub mod compose;
 pub mod config;
 pub mod dedupe;
 pub mod diff_parser;

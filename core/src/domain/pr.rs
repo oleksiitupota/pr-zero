@@ -65,6 +65,8 @@ pub struct PullRequest {
     pub deletions: u32,
     pub changed_files: u32,
     pub viewer_is_author: bool,
+    /// The viewer has an unsubmitted review draft; the host refuses a second review until it is gone.
+    pub has_pending_review: bool,
 }
 
 /// Milliseconds since the Unix epoch.

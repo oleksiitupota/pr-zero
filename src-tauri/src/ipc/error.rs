@@ -3,8 +3,10 @@
 use pr_zero_core::app::ingest_review::IngestError;
 use pr_zero_core::app::load_review::LoadReviewError;
 use pr_zero_core::app::lookup_pr::LookupError;
+use pr_zero_core::app::post_review::PostReviewError;
 use pr_zero_core::app::runs::StateError;
 use pr_zero_core::app::start_review::StartReviewError;
+use pr_zero_core::domain::compose::ComposeError;
 use pr_zero_core::domain::pr::RunId;
 use pr_zero_core::ports::git_host::GitHostError;
 use serde::Serialize;
@@ -20,6 +22,11 @@ pub enum ErrorKind {
     NoClone,
     ActiveRunExists,
     PrepareFailed,
+    /// The host refused the review itself.
+    Rejected,
+    PendingReviewExists,
+    VerdictNotAllowed,
+    EmptySummary,
     InvalidInput,
     Internal,
 }
@@ -56,6 +63,7 @@ impl From<GitHostError> for AppError {
             GitHostError::NotFound => ErrorKind::NotFound,
             GitHostError::Unauthorized => ErrorKind::Unauthorized,
             GitHostError::SsoRequired => ErrorKind::SsoRequired,
+            GitHostError::Rejected(_) => ErrorKind::Rejected,
             GitHostError::Failed(_) => ErrorKind::HostFailed,
         };
         Self::new(kind, error)
@@ -65,7 +73,9 @@ impl From<GitHostError> for AppError {
 impl From<StateError> for AppError {
     fn from(error: StateError) -> Self {
         let kind = match error {
-            StateError::UnknownRun | StateError::Transition(_) => ErrorKind::InvalidInput,
+            StateError::UnknownRun | StateError::NotReady | StateError::Transition(_) => {
+                ErrorKind::InvalidInput
+            }
             StateError::Store(_) | StateError::Corrupt(_) => ErrorKind::Internal,
         };
         Self::new(kind, error)
@@ -122,6 +132,26 @@ impl From<IngestError> for AppError {
         match error {
             IngestError::State(state) => state.into(),
             IngestError::RunFiles(_) => Self::internal(error),
+        }
+    }
+}
+
+impl From<PostReviewError> for AppError {
+    fn from(error: PostReviewError) -> Self {
+        let message = error.to_string();
+        match error {
+            PostReviewError::State(state) => state.into(),
+            PostReviewError::Load(load) => load.into(),
+            PostReviewError::GitHost(host) => host.into(),
+            PostReviewError::PendingReviewExists => {
+                Self::new(ErrorKind::PendingReviewExists, message)
+            }
+            PostReviewError::Compose(ComposeError::VerdictNotAllowed) => {
+                Self::new(ErrorKind::VerdictNotAllowed, message)
+            }
+            PostReviewError::Compose(ComposeError::EmptySummary) => {
+                Self::new(ErrorKind::EmptySummary, message)
+            }
         }
     }
 }

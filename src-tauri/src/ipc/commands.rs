@@ -4,8 +4,11 @@ use pr_zero_core::app::abandon_run::abandon_run as abandon_run_use_case;
 use pr_zero_core::app::ingest_review::ingest_review;
 use pr_zero_core::app::load_review::{load_review as load_review_use_case, ReviewView};
 use pr_zero_core::app::lookup_pr::{lookup_pr as lookup_pr_use_case, PrLookup};
+use pr_zero_core::app::post_review::post_review as post_review_use_case;
 use pr_zero_core::app::runs;
 use pr_zero_core::app::start_review::{start_review as start_review_use_case, StartReviewInput};
+use pr_zero_core::app::update_compose::update_compose as update_compose_use_case;
+use pr_zero_core::domain::compose::ComposeChange;
 use pr_zero_core::domain::pr::RunId;
 use pr_zero_core::domain::run::Run;
 use tauri::State;
@@ -69,4 +72,29 @@ pub async fn load_review(
 pub async fn abandon_run(state: State<'_, AppState>, run_id: RunId) -> Result<Run, AppError> {
     let deps = state.deps().await?;
     Ok(abandon_run_use_case(&deps, &run_id)?)
+}
+
+/// One decision or edit on a ready review; returns the refreshed view.
+#[tauri::command]
+#[specta::specta]
+pub async fn update_compose(
+    state: State<'_, AppState>,
+    run_id: RunId,
+    change: ComposeChange,
+) -> Result<ReviewView, AppError> {
+    let deps = state.deps().await?;
+    update_compose_use_case(&deps, &run_id, change)?;
+    Ok(load_review_use_case(&deps, &run_id).await?)
+}
+
+/// Publishes the accepted findings. Only ever called from the user's explicit click.
+#[tauri::command]
+#[specta::specta]
+pub async fn post_review(
+    state: State<'_, AppState>,
+    run_id: RunId,
+) -> Result<ReviewView, AppError> {
+    let deps = state.deps().await?;
+    post_review_use_case(&deps, &run_id).await?;
+    Ok(load_review_use_case(&deps, &run_id).await?)
 }

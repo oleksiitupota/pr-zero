@@ -6,18 +6,24 @@ use serde::Serialize;
 
 use super::runs::{self, StateError};
 use super::{settings, Deps};
+use crate::domain::compose::{self, Decision, Limits};
 use crate::domain::diff_parser::{self, ParsedDiff};
 use crate::domain::ingest::{self, ProcessedReview};
 use crate::domain::pr::RunId;
 use crate::domain::review::{self, Expected, Finding, InvalidReason, RejectedFinding};
 use crate::domain::run::Run;
+use crate::domain::run_state::RunStatus;
 use crate::domain::snippet::{self, SnippetLine};
+use crate::domain::verdict::Verdict;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct FindingView {
     pub finding: Finding,
     pub snippet: Vec<SnippetLine>,
+    pub decision: Decision,
+    /// The text that would be published: the agent's, or the human's rewrite.
+    pub body: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
@@ -26,9 +32,19 @@ pub struct ReviewView {
     pub run: Run,
     /// The run can still be marked as failed.
     pub active: bool,
+    /// The review can be edited and published.
+    pub can_post: bool,
     pub summary: String,
     pub findings: Vec<FindingView>,
     pub rejected: Vec<RejectedFinding>,
+    /// What the app would pick from the accepted findings; never published without a click.
+    pub suggested_verdict: Verdict,
+    pub allowed_verdicts: Vec<Verdict>,
+    /// What a click on "post" would publish: the explicit choice, or the suggestion.
+    pub verdict: Verdict,
+    pub accepted_count: u32,
+    /// An approval with nothing accepted: remind the human to check the agent read the diff.
+    pub approve_unchecked: bool,
     /// Why the output cannot be used; empty when it can, or when there is no output yet.
     pub invalid: Vec<InvalidReason>,
     /// The agent has signalled completion.
@@ -45,33 +61,30 @@ pub enum LoadReviewError {
     Failed(String),
 }
 
-pub async fn load_review(deps: &Deps, run_id: &RunId) -> Result<ReviewView, LoadReviewError> {
-    let run = runs::get(deps, run_id)?;
-    let mut view = ReviewView {
-        active: run.status.is_active(),
-        run: run.clone(),
-        summary: String::new(),
-        findings: Vec::new(),
-        rejected: Vec::new(),
-        invalid: Vec::new(),
-        finished: false,
-        repair_message: None,
-    };
+/// The agent's output for a run, as far as it got.
+pub(crate) enum Loaded {
+    NotFinished,
+    Invalid(Vec<InvalidReason>),
+    Ready {
+        review: ProcessedReview,
+        diff: ParsedDiff,
+    },
+}
+
+pub(crate) async fn load_output(deps: &Deps, run: &Run) -> Result<Loaded, LoadReviewError> {
     let Some(merge_base) = &run.merge_base else {
-        return Ok(view);
+        return Ok(Loaded::NotFinished);
     };
     let output = deps
         .run_files
-        .read_output(run_id)
+        .read_output(&run.id)
         .map_err(|error| LoadReviewError::Failed(error.to_string()))?;
-    view.finished = output.done.is_some();
-    if !view.finished {
-        return Ok(view);
+    if output.done.is_none() {
+        return Ok(Loaded::NotFinished);
     }
     let Some(raw) = output.review else {
-        return Ok(unusable(view, vec![InvalidReason::NotJson]));
+        return Ok(Loaded::Invalid(vec![InvalidReason::NotJson]));
     };
-
     let settings = settings::load(deps)?;
     let clone = settings.clones.get(&run.pr.slug()).ok_or_else(|| {
         LoadReviewError::Failed("no local clone is known for this repository".to_owned())
@@ -86,38 +99,72 @@ pub async fn load_review(deps: &Deps, run_id: &RunId) -> Result<ReviewView, Load
         run_id: &run.id,
         head_sha: &run.head_sha,
     };
-    match ingest::process(&raw, expected, &diff, &deps.config) {
-        Ok(ProcessedReview {
-            summary,
-            findings,
-            rejected,
-        }) => {
-            view.summary = summary;
-            view.rejected = rejected;
-            view.findings = findings
-                .into_iter()
-                .map(|finding| with_snippet(finding, &diff, deps.config.snippet_context_lines))
-                .collect();
+    Ok(match ingest::process(&raw, expected, &diff, &deps.config) {
+        Ok(review) => Loaded::Ready { review, diff },
+        Err(invalid) => Loaded::Invalid(invalid.reasons),
+    })
+}
+
+pub async fn load_review(deps: &Deps, run_id: &RunId) -> Result<ReviewView, LoadReviewError> {
+    let run = runs::get(deps, run_id)?;
+    // Whether commits were added since is only known when publishing; here the run is taken as current.
+    let limits = Limits {
+        own_pr: run.own_pr,
+        stale: false,
+    };
+    let mut view = ReviewView {
+        active: run.status.is_active(),
+        can_post: run.status == RunStatus::Ready,
+        summary: String::new(),
+        findings: Vec::new(),
+        rejected: Vec::new(),
+        suggested_verdict: Verdict::Comment,
+        allowed_verdicts: compose::allowed_verdicts(limits),
+        verdict: Verdict::Comment,
+        accepted_count: 0,
+        approve_unchecked: false,
+        invalid: Vec::new(),
+        finished: false,
+        repair_message: None,
+        run,
+    };
+    match load_output(deps, &view.run).await? {
+        Loaded::NotFinished => {}
+        Loaded::Invalid(reasons) => {
+            view.finished = true;
+            view.repair_message = Some(review::repair_message(&reasons));
+            view.invalid = reasons;
         }
-        Err(invalid) => return Ok(unusable(view, invalid.reasons)),
+        Loaded::Ready { review, diff } => {
+            let state = &view.run.compose;
+            view.finished = true;
+            view.summary = state.summary(&review).to_owned();
+            view.suggested_verdict = compose::suggested_verdict(&review, state, limits);
+            view.verdict = compose::effective_verdict(&review, state, limits);
+            view.accepted_count = compose::accepted_count(&review, state);
+            view.approve_unchecked = view.verdict == Verdict::Approve && view.accepted_count == 0;
+            view.findings = review
+                .findings
+                .iter()
+                .map(|finding| FindingView {
+                    snippet: snippet_for(finding, &diff, deps.config.snippet_context_lines),
+                    decision: state.decision(&finding.id),
+                    body: state.body(finding).to_owned(),
+                    finding: finding.clone(),
+                })
+                .collect();
+            view.rejected = review.rejected;
+        }
     }
     Ok(view)
 }
 
-fn unusable(mut view: ReviewView, reasons: Vec<InvalidReason>) -> ReviewView {
-    view.repair_message = Some(review::repair_message(&reasons));
-    view.invalid = reasons;
-    view
-}
-
-fn with_snippet(finding: Finding, diff: &ParsedDiff, context: u32) -> FindingView {
-    let snippet = diff
-        .files
+fn snippet_for(finding: &Finding, diff: &ParsedDiff, context: u32) -> Vec<SnippetLine> {
+    diff.files
         .iter()
         .find(|file| file.path == finding.file)
         .map(|file| snippet::around(file, finding.start_line, finding.end_line, context))
-        .unwrap_or_default();
-    FindingView { finding, snippet }
+        .unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -153,6 +200,7 @@ mod tests {
         let run = running(&h);
         h.run_files
             .agent_writes(&run, Some(&REVIEW.replace("ab12cd34", run.as_str())), true);
+        crate::app::ingest_review::ingest_review(&h.deps, &run).expect("ingested");
         let view = block_on(load_review(&h.deps, &run)).expect("view");
 
         assert!(view.finished);
@@ -169,6 +217,17 @@ mod tests {
         assert_eq!(highlighted.len(), 1);
         assert!(highlighted[0].text.contains("WHERE id = '${id}'"));
         assert!(view.findings.iter().all(|item| !item.snippet.is_empty()));
+        assert!(view.can_post);
+        assert_eq!(
+            view.suggested_verdict,
+            Verdict::Approve,
+            "nothing is accepted yet"
+        );
+        assert!(view
+            .findings
+            .iter()
+            .all(|item| item.decision == Decision::Pending));
+        assert_eq!(injection.body, injection.finding.body);
     }
 
     #[test]

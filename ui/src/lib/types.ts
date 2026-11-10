@@ -1,6 +1,8 @@
 // Short names for the generated types the UI reads from the backend.
 export type {
   AppError_Serialize as AppError,
+  ComposeChange_Deserialize as ComposeChange,
+  Decision,
   ErrorKind,
   FindingView_Serialize as FindingView,
   Finding_Serialize as Finding,
@@ -15,5 +17,6 @@ export type {
   RunStatus,
   Run_Serialize as Run,
   Severity,
+  Verdict,
   SnippetLine_Serialize as SnippetLine,
 } from './bindings';

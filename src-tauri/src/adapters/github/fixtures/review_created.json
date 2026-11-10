@@ -1,0 +1,29 @@
+{
+  "id": 5847306912,
+  "user": {
+    "login": "octocat",
+    "id": 1,
+    "url": "https://api.github.com/users/octocat",
+    "html_url": "https://github.com/octocat",
+    "type": "User",
+    "user_view_type": "public",
+    "site_admin": false
+  },
+  "body": "PR Zero publishing test. This review was posted by the app's end-to-end check and can be ignored.",
+  "state": "COMMENTED",
+  "html_url": "https://github.com/acme/web/pull/3#pullrequestreview-5847306912",
+  "pull_request_url": "https://api.github.com/repos/acme/web/pulls/3",
+  "author_association": "OWNER",
+  "is_copilot_code_review": false,
+  "copilot_code_review_effort": null,
+  "_links": {
+    "html": {
+      "href": "https://github.com/acme/web/pull/3#pullrequestreview-5847306912"
+    },
+    "pull_request": {
+      "href": "https://api.github.com/repos/acme/web/pulls/3"
+    }
+  },
+  "submitted_at": "2026-11-10T18:34:54Z",
+  "commit_id": "1c2d64c3e5be5a14a5836c3f9b09d9c6ac05441a"
+}

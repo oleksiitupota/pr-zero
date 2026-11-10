@@ -1,0 +1,460 @@
+//! The human's side of a review: decisions on findings, edits, and what finally goes to the host.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+use super::diff_parser::ParsedDiff;
+use super::grounding::clamp_lines;
+use super::ingest::ProcessedReview;
+use super::pr::Sha;
+use super::review::{Finding, FindingId, Severity};
+use super::verdict::{self, Verdict};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "lowercase")]
+pub enum Decision {
+    #[default]
+    Pending,
+    Accepted,
+    Dismissed,
+}
+
+/// Stored with the run, keyed by finding id; everything else is recomputed from the output file.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ComposeState {
+    pub decisions: BTreeMap<String, Decision>,
+    /// Finding texts the user rewrote.
+    pub bodies: BTreeMap<String, String>,
+    pub summary: Option<String>,
+    /// Set only by an explicit choice; otherwise the suggestion applies.
+    pub verdict: Option<Verdict>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase", tag = "kind")]
+pub enum ComposeChange {
+    Decide {
+        finding: FindingId,
+        decision: Decision,
+    },
+    EditBody {
+        finding: FindingId,
+        body: String,
+    },
+    EditSummary {
+        summary: String,
+    },
+    ChooseVerdict {
+        verdict: Option<Verdict>,
+    },
+}
+
+impl ComposeState {
+    pub fn apply(&mut self, change: ComposeChange) {
+        match change {
+            ComposeChange::Decide { finding, decision } => {
+                self.decisions.insert(finding.as_str().to_owned(), decision);
+            }
+            ComposeChange::EditBody { finding, body } => {
+                self.bodies.insert(finding.as_str().to_owned(), body);
+            }
+            ComposeChange::EditSummary { summary } => self.summary = Some(summary),
+            ComposeChange::ChooseVerdict { verdict } => self.verdict = verdict,
+        }
+    }
+
+    pub fn decision(&self, finding: &FindingId) -> Decision {
+        self.decisions
+            .get(finding.as_str())
+            .copied()
+            .unwrap_or_default()
+    }
+
+    pub fn body<'a>(&'a self, finding: &'a Finding) -> &'a str {
+        self.bodies
+            .get(finding.id.as_str())
+            .map_or(&finding.body, String::as_str)
+    }
+
+    pub fn summary<'a>(&'a self, review: &'a ProcessedReview) -> &'a str {
+        self.summary.as_deref().unwrap_or(&review.summary)
+    }
+}
+
+/// Facts about the pull request that limit which verdicts make sense.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Limits {
+    /// The host does not let authors approve or block their own pull request.
+    pub own_pr: bool,
+    /// Commits were added after the run: an approval would cover code nobody reviewed.
+    pub stale: bool,
+}
+
+pub fn allowed_verdicts(limits: Limits) -> Vec<Verdict> {
+    if limits.own_pr {
+        return vec![Verdict::Comment];
+    }
+    if limits.stale {
+        return vec![Verdict::Comment, Verdict::RequestChanges];
+    }
+    vec![Verdict::Approve, Verdict::Comment, Verdict::RequestChanges]
+}
+
+/// Suggested from the accepted findings; falls back to a plain comment when that is not allowed.
+pub fn suggested_verdict(
+    review: &ProcessedReview,
+    state: &ComposeState,
+    limits: Limits,
+) -> Verdict {
+    let suggestion = verdict::suggest(accepted(review, state).map(|finding| finding.severity));
+    if allowed_verdicts(limits).contains(&suggestion) {
+        suggestion
+    } else {
+        Verdict::Comment
+    }
+}
+
+/// What would be published right now: the explicit choice while it is allowed, else the suggestion.
+pub fn effective_verdict(
+    review: &ProcessedReview,
+    state: &ComposeState,
+    limits: Limits,
+) -> Verdict {
+    state
+        .verdict
+        .filter(|chosen| allowed_verdicts(limits).contains(chosen))
+        .unwrap_or_else(|| suggested_verdict(review, state, limits))
+}
+
+pub fn accepted_count(review: &ProcessedReview, state: &ComposeState) -> u32 {
+    u32::try_from(accepted(review, state).count()).unwrap_or(u32::MAX)
+}
+
+fn accepted<'a>(
+    review: &'a ProcessedReview,
+    state: &'a ComposeState,
+) -> impl Iterator<Item = &'a Finding> {
+    review
+        .findings
+        .iter()
+        .filter(|finding| state.decision(&finding.id) == Decision::Accepted)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OutgoingComment {
+    pub path: String,
+    pub line: u32,
+    pub start_line: Option<u32>,
+    pub body: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OutgoingReview {
+    /// The commit the agent reviewed; line numbers are only right for it.
+    pub commit: Sha,
+    pub verdict: Verdict,
+    pub body: String,
+    pub comments: Vec<OutgoingComment>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum ComposeError {
+    #[error("this verdict is not available for this pull request")]
+    VerdictNotAllowed,
+    #[error("a comment or a change request needs a summary")]
+    EmptySummary,
+}
+
+/// Builds the review from accepted findings only; the explicit verdict wins over the suggestion.
+pub fn outgoing(
+    review: &ProcessedReview,
+    state: &ComposeState,
+    diff: &ParsedDiff,
+    commit: &Sha,
+    limits: Limits,
+) -> Result<OutgoingReview, ComposeError> {
+    let verdict = state
+        .verdict
+        .unwrap_or_else(|| suggested_verdict(review, state, limits));
+    if !allowed_verdicts(limits).contains(&verdict) {
+        return Err(ComposeError::VerdictNotAllowed);
+    }
+    let mut body = state.summary(review).trim().to_owned();
+    let mut comments = Vec::new();
+    for finding in accepted(review, state) {
+        let text = comment_text(finding, state.body(finding));
+        let anchor = diff
+            .files
+            .iter()
+            .find(|file| file.path == finding.file)
+            .and_then(|file| clamp_lines(finding.start_line, finding.end_line, file));
+        match anchor {
+            Some(anchor) => comments.push(OutgoingComment {
+                path: finding.file.clone(),
+                line: anchor.line,
+                start_line: anchor.start_line,
+                body: text,
+            }),
+            // Nothing to attach to: the note still reaches the author through the summary.
+            None => append_note(&mut body, &finding.file, finding.end_line, &text),
+        }
+    }
+    if body.is_empty() && verdict != Verdict::Approve {
+        return Err(ComposeError::EmptySummary);
+    }
+    Ok(OutgoingReview {
+        commit: commit.clone(),
+        verdict,
+        body,
+        comments,
+    })
+}
+
+/// When the host rejects the inline comments, everything goes into the body instead.
+pub fn without_inline_comments(review: &OutgoingReview) -> OutgoingReview {
+    let mut body = review.body.clone();
+    for comment in &review.comments {
+        append_note(&mut body, &comment.path, comment.line, &comment.body);
+    }
+    OutgoingReview {
+        body,
+        comments: Vec::new(),
+        ..review.clone()
+    }
+}
+
+fn comment_text(finding: &Finding, body: &str) -> String {
+    let severity = match finding.severity {
+        Severity::Critical => "Critical",
+        Severity::Warning => "Warning",
+        Severity::Suggestion => "Suggestion",
+    };
+    let mut text = format!("**{severity}: {}**\n\n{}", finding.title, body.trim());
+    if let Some(fix) = &finding.suggested_fix {
+        text.push_str(&format!("\n\n**Suggested fix**\n\n{}", fix.trim()));
+    }
+    text
+}
+
+fn append_note(body: &mut String, path: &str, line: u32, text: &str) {
+    if !body.is_empty() {
+        body.push_str("\n\n---\n\n");
+    }
+    body.push_str(&format!("`{path}:{line}`\n\n{text}"));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::config::Config;
+    use crate::domain::diff_parser::parse;
+    use crate::domain::ingest::process;
+    use crate::domain::pr::RunId;
+    use crate::domain::review::Expected;
+
+    const PATCH: &str = include_str!("../../tests/fixtures/pr-basic.patch");
+    const REVIEW: &str = include_str!("../../tests/fixtures/review-basic.json");
+    const OPEN: Limits = Limits {
+        own_pr: false,
+        stale: false,
+    };
+
+    fn processed() -> (ProcessedReview, ParsedDiff) {
+        let (run_id, head_sha) = (RunId::new("ab12cd34"), Sha::new("a7a304b0c1"));
+        let expected = Expected {
+            run_id: &run_id,
+            head_sha: &head_sha,
+        };
+        let diff = parse(PATCH);
+        (
+            process(REVIEW, expected, &diff, &Config::default()).expect("valid"),
+            diff,
+        )
+    }
+
+    fn decide(
+        state: &mut ComposeState,
+        review: &ProcessedReview,
+        index: usize,
+        decision: Decision,
+    ) {
+        state.apply(ComposeChange::Decide {
+            finding: review.findings[index].id.clone(),
+            decision,
+        });
+    }
+
+    #[test]
+    fn verdict_follows_accepted_findings_and_limits() {
+        let (review, _) = processed();
+        let mut state = ComposeState::default();
+        assert_eq!(
+            suggested_verdict(&review, &state, OPEN),
+            Verdict::Approve,
+            "nothing accepted yet"
+        );
+
+        decide(&mut state, &review, 0, Decision::Accepted);
+        assert_eq!(
+            suggested_verdict(&review, &state, OPEN),
+            Verdict::Comment,
+            "a warning"
+        );
+        decide(&mut state, &review, 1, Decision::Accepted);
+        assert_eq!(
+            suggested_verdict(&review, &state, OPEN),
+            Verdict::RequestChanges,
+            "a critical"
+        );
+        decide(&mut state, &review, 1, Decision::Dismissed);
+        assert_eq!(
+            suggested_verdict(&review, &state, OPEN),
+            Verdict::Comment,
+            "dismissed again"
+        );
+
+        let own = Limits {
+            own_pr: true,
+            stale: false,
+        };
+        let stale = Limits {
+            own_pr: false,
+            stale: true,
+        };
+        decide(&mut state, &review, 1, Decision::Accepted);
+        assert_eq!(suggested_verdict(&review, &state, own), Verdict::Comment);
+        assert_eq!(allowed_verdicts(own), vec![Verdict::Comment]);
+        assert_eq!(
+            allowed_verdicts(stale),
+            vec![Verdict::Comment, Verdict::RequestChanges]
+        );
+        assert_eq!(
+            suggested_verdict(&review, &ComposeState::default(), stale),
+            Verdict::Comment
+        );
+
+        assert_eq!(accepted_count(&review, &state), 2);
+        state.apply(ComposeChange::ChooseVerdict {
+            verdict: Some(Verdict::Approve),
+        });
+        assert_eq!(effective_verdict(&review, &state, OPEN), Verdict::Approve);
+        assert_eq!(effective_verdict(&review, &state, own), Verdict::Comment);
+    }
+
+    #[test]
+    fn publishes_only_accepted_findings_with_clamped_lines() {
+        let (review, diff) = processed();
+        let mut state = ComposeState::default();
+        decide(&mut state, &review, 1, Decision::Accepted);
+        decide(&mut state, &review, 2, Decision::Accepted);
+        decide(&mut state, &review, 3, Decision::Dismissed);
+        state.apply(ComposeChange::EditBody {
+            finding: review.findings[2].id.clone(),
+            body: "  Rewritten by the human.  ".into(),
+        });
+
+        let out =
+            outgoing(&review, &state, &diff, &Sha::new("a7a304b0c1"), OPEN).expect("outgoing");
+        assert_eq!(out.verdict, Verdict::RequestChanges);
+        assert_eq!(out.commit.as_str(), "a7a304b0c1");
+        assert_eq!(out.body, "Two blocking problems in the user service.");
+        let anchors: Vec<_> = out
+            .comments
+            .iter()
+            .map(|c| (c.path.as_str(), c.start_line, c.line))
+            .collect();
+        assert_eq!(
+            anchors,
+            vec![
+                ("src/users/service.ts", None, 13),
+                ("src/users/service.ts", Some(13), 16)
+            ]
+        );
+        assert_eq!(
+            out.comments[0].body,
+            "**Critical: SQL injection in findUser**\n\n`id` is interpolated into the query text.\n\n\
+             **Suggested fix**\n\nUse a parameter."
+        );
+        assert_eq!(
+            out.comments[1].body,
+            "**Suggestion: The rows check is dead code**\n\nRewritten by the human."
+        );
+    }
+
+    #[test]
+    fn explicit_verdict_and_summary_win_but_limits_hold() {
+        let (review, diff) = processed();
+        let commit = Sha::new("a7a304b0c1");
+        let mut state = ComposeState::default();
+        decide(&mut state, &review, 1, Decision::Accepted);
+        state.apply(ComposeChange::ChooseVerdict {
+            verdict: Some(Verdict::Comment),
+        });
+        state.apply(ComposeChange::EditSummary {
+            summary: "My own words.".into(),
+        });
+        let out = outgoing(&review, &state, &diff, &commit, OPEN).expect("outgoing");
+        assert_eq!(
+            (out.verdict, out.body.as_str()),
+            (Verdict::Comment, "My own words.")
+        );
+
+        state.apply(ComposeChange::ChooseVerdict {
+            verdict: Some(Verdict::Approve),
+        });
+        for limits in [
+            Limits {
+                own_pr: true,
+                stale: false,
+            },
+            Limits {
+                own_pr: false,
+                stale: true,
+            },
+        ] {
+            assert_eq!(
+                outgoing(&review, &state, &diff, &commit, limits),
+                Err(ComposeError::VerdictNotAllowed)
+            );
+        }
+
+        state.apply(ComposeChange::ChooseVerdict { verdict: None });
+        state.apply(ComposeChange::EditSummary {
+            summary: "   ".into(),
+        });
+        assert_eq!(
+            outgoing(&review, &state, &diff, &commit, OPEN),
+            Err(ComposeError::EmptySummary)
+        );
+
+        let nothing_accepted = ComposeState {
+            summary: Some(String::new()),
+            ..ComposeState::default()
+        };
+        let approve = outgoing(&review, &nothing_accepted, &diff, &commit, OPEN)
+            .expect("approve needs no text");
+        assert_eq!(
+            (approve.verdict, approve.comments.len()),
+            (Verdict::Approve, 0)
+        );
+    }
+
+    #[test]
+    fn fallback_moves_inline_comments_into_the_body() {
+        let (review, diff) = processed();
+        let mut state = ComposeState::default();
+        decide(&mut state, &review, 0, Decision::Accepted);
+        let out =
+            outgoing(&review, &state, &diff, &Sha::new("a7a304b0c1"), OPEN).expect("outgoing");
+        let flat = without_inline_comments(&out);
+        assert!(flat.comments.is_empty());
+        assert_eq!(flat.verdict, out.verdict);
+        assert_eq!(
+            flat.body,
+            "Two blocking problems in the user service.\n\n---\n\n`src/users/routes handler.ts:4`\n\n\
+             **Warning: limit 0 becomes 50**\n\n`||` treats 0 as absent."
+        );
+    }
+}

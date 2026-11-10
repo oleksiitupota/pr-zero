@@ -18,6 +18,9 @@ query PullRequest($owner: String!, $repo: String!, $number: Int!) {
       additions
       deletions
       changedFiles
+      reviews(states: PENDING, first: 1) {
+        totalCount
+      }
     }
   }
 }

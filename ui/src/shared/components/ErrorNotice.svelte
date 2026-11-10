@@ -9,7 +9,7 @@
 
 <div class="notice" role="alert">
   <p>{t(errorKey[error.kind])}</p>
-  {#if error.kind === 'prepareFailed' || error.kind === 'internal' || error.kind === 'hostFailed'}
+  {#if error.kind === 'prepareFailed' || error.kind === 'internal' || error.kind === 'hostFailed' || error.kind === 'rejected'}
     <details>
       <summary>{t('errorDetails')}</summary>
       <pre>{error.message}</pre>

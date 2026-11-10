@@ -4,9 +4,11 @@ pub mod abandon_run;
 pub mod ingest_review;
 pub mod load_review;
 pub mod lookup_pr;
+pub mod post_review;
 pub mod runs;
 pub mod settings;
 pub mod start_review;
+pub mod update_compose;
 
 use std::sync::{Arc, Mutex};
 

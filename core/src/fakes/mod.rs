@@ -8,12 +8,13 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 
 use crate::app::Deps;
+use crate::domain::compose::OutgoingReview;
 use crate::domain::config::Config;
 use crate::domain::pr::{PrRef, PrState, PullRequest, RunId, Sha, Timestamp};
 use crate::domain::run::{DataLayout, Launch};
 use crate::domain::run_folder::RunFile;
 use crate::ports::clock::Clock;
-use crate::ports::git_host::{GitHost, GitHostError};
+use crate::ports::git_host::{GitHost, GitHostError, PostedReview};
 use crate::ports::role_catalog::{RoleCatalog, RoleCatalogError, RoleSource};
 use crate::ports::run_files::{AgentOutput, RunFiles, RunFilesError};
 use crate::ports::run_ids::RunIds;
@@ -50,6 +51,7 @@ pub fn sample_pull_request() -> PullRequest {
         deletions: 6,
         changed_files: 7,
         viewer_is_author: false,
+        has_pending_review: false,
     }
 }
 
@@ -62,6 +64,10 @@ impl FailAt {
         *self.0.lock().expect("lock") = Some(step);
     }
 
+    pub fn clear(&self) {
+        *self.0.lock().expect("lock") = None;
+    }
+
     fn hits(&self, step: &str) -> bool {
         *self.0.lock().expect("lock") == Some(step)
     }
@@ -69,12 +75,58 @@ impl FailAt {
 
 pub struct FakeGitHost {
     pub response: Mutex<Result<PullRequest, GitHostError>>,
+    /// Reviews that exist on the host, with the commit they belong to.
+    pub reviews: Mutex<Vec<(Sha, PostedReview)>>,
+    /// Every review the host was asked to publish, accepted or not.
+    pub post_attempts: Mutex<Vec<OutgoingReview>>,
+    pub fail_at: FailAt,
 }
 
 #[async_trait]
 impl GitHost for FakeGitHost {
     async fn pr(&self, _pr: &PrRef) -> Result<PullRequest, GitHostError> {
         self.response.lock().expect("lock").clone()
+    }
+
+    async fn my_reviews_on(
+        &self,
+        _pr: &PrRef,
+        commit: &Sha,
+    ) -> Result<Vec<PostedReview>, GitHostError> {
+        let reviews = self.reviews.lock().expect("lock");
+        Ok(reviews
+            .iter()
+            .filter(|(sha, _)| sha == commit)
+            .map(|(_, review)| review.clone())
+            .collect())
+    }
+
+    async fn post_review(
+        &self,
+        _pr: &PrRef,
+        review: &OutgoingReview,
+    ) -> Result<PostedReview, GitHostError> {
+        self.post_attempts
+            .lock()
+            .expect("lock")
+            .push(review.clone());
+        if self.fail_at.hits("inline") && !review.comments.is_empty() {
+            return Err(GitHostError::Rejected("line could not be resolved".into()));
+        }
+        let mut reviews = self.reviews.lock().expect("lock");
+        let posted = PostedReview {
+            url: format!(
+                "https://github.com/acme/web/pull/42#pullrequestreview-{}",
+                reviews.len() + 1
+            ),
+            body: review.body.clone(),
+        };
+        reviews.push((review.commit.clone(), posted.clone()));
+        // The host stored the review, but the answer never arrived.
+        if self.fail_at.hits("answer") {
+            return Err(GitHostError::Failed("timed out".into()));
+        }
+        Ok(posted)
     }
 }
 
@@ -263,6 +315,9 @@ pub struct Harness {
 pub fn harness() -> Harness {
     let git_host = Arc::new(FakeGitHost {
         response: Mutex::new(Ok(sample_pull_request())),
+        reviews: Mutex::default(),
+        post_attempts: Mutex::default(),
+        fail_at: FailAt::default(),
     });
     let vcs = Arc::new(FakeVcs::default());
     let terminal = Arc::new(FakeTerminal::default());

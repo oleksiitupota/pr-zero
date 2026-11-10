@@ -18,7 +18,10 @@
         "baseRefName": "master",
         "additions": 78,
         "deletions": 0,
-        "changedFiles": 1
+        "changedFiles": 1,
+        "reviews": {
+          "totalCount": 0
+        }
       }
     }
   }

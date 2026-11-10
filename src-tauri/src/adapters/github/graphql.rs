@@ -1,10 +1,11 @@
 //! Reads GraphQL answers. Kept apart from the transport so it is tested on recorded responses.
 
 use pr_zero_core::domain::pr::{PrRef, PrState, PullRequest, Sha};
-use pr_zero_core::ports::git_host::GitHostError;
+use pr_zero_core::ports::git_host::{GitHostError, PostedReview};
 use serde::Deserialize;
 
 pub const PULL_REQUEST_QUERY: &str = include_str!("queries/pull_request.graphql");
+pub const MY_REVIEWS_QUERY: &str = include_str!("queries/my_reviews.graphql");
 
 #[derive(Deserialize)]
 struct Response {
@@ -63,6 +64,93 @@ struct PullRequestNode {
     additions: u32,
     deletions: u32,
     changed_files: u32,
+    /// Only the viewer's own drafts are visible, so any pending review here is theirs.
+    reviews: Option<ReviewCount>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ReviewCount {
+    total_count: u32,
+}
+
+#[derive(Deserialize)]
+struct ReviewsData {
+    viewer: Option<Actor>,
+    repository: Option<ReviewsRepository>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ReviewsRepository {
+    pull_request: Option<ReviewsNode>,
+}
+
+#[derive(Deserialize)]
+struct ReviewsNode {
+    reviews: ReviewList,
+}
+
+#[derive(Deserialize)]
+struct ReviewList {
+    nodes: Vec<ReviewNode>,
+}
+
+#[derive(Deserialize)]
+struct ReviewNode {
+    url: String,
+    #[serde(default)]
+    body: String,
+    state: String,
+    author: Option<Actor>,
+    /// Missing when the commit disappeared after a force-push.
+    commit: Option<CommitNode>,
+}
+
+#[derive(Deserialize)]
+struct CommitNode {
+    oid: String,
+}
+
+#[derive(Deserialize)]
+struct ReviewsResponse {
+    data: Option<ReviewsData>,
+}
+
+/// The viewer's submitted reviews on one commit.
+pub fn parse_my_reviews(body: &str, commit: &Sha) -> Result<Vec<PostedReview>, GitHostError> {
+    let response: ReviewsResponse = serde_json::from_str(body)
+        .map_err(|_| GitHostError::Failed("unreadable answer from the git host".into()))?;
+    let data = response.data.ok_or(GitHostError::NotFound)?;
+    let viewer = data
+        .viewer
+        .map(|actor| actor.login)
+        .ok_or(GitHostError::Unauthorized)?;
+    let nodes = data
+        .repository
+        .and_then(|repository| repository.pull_request)
+        .map(|node| node.reviews.nodes)
+        .ok_or(GitHostError::NotFound)?;
+    Ok(nodes
+        .into_iter()
+        .filter(|review| review.state != "PENDING")
+        .filter(|review| {
+            review
+                .author
+                .as_ref()
+                .is_some_and(|author| author.login == viewer)
+        })
+        .filter(|review| {
+            review
+                .commit
+                .as_ref()
+                .is_some_and(|node| node.oid == commit.as_str())
+        })
+        .map(|review| PostedReview {
+            url: review.url,
+            body: review.body,
+        })
+        .collect())
 }
 
 pub fn parse_pull_request(body: &str, pr: &PrRef) -> Result<PullRequest, GitHostError> {
@@ -113,6 +201,7 @@ pub fn parse_pull_request(body: &str, pr: &PrRef) -> Result<PullRequest, GitHost
         additions: node.additions,
         deletions: node.deletions,
         changed_files: node.changed_files,
+        has_pending_review: node.reviews.is_some_and(|reviews| reviews.total_count > 0),
     })
 }
 
@@ -147,7 +236,7 @@ mod tests {
             (parsed.additions, parsed.deletions, parsed.changed_files),
             (78, 0, 1)
         );
-        assert!(!parsed.is_draft && !parsed.viewer_is_author);
+        assert!(!parsed.is_draft && !parsed.viewer_is_author && !parsed.has_pending_review);
     }
 
     #[test]
@@ -158,6 +247,55 @@ mod tests {
                 .expect("parsed")
                 .viewer_is_author
         );
+    }
+
+    #[test]
+    fn sees_a_pending_review_draft() {
+        let with_draft = include_str!("fixtures/pull_request.json")
+            .replace("\"totalCount\": 0", "\"totalCount\": 1");
+        assert!(
+            parse_pull_request(&with_draft, &pr())
+                .expect("parsed")
+                .has_pending_review
+        );
+    }
+
+    #[test]
+    fn keeps_only_my_submitted_reviews_on_the_commit() {
+        let body = include_str!("fixtures/my_reviews.json");
+        let on_second =
+            parse_my_reviews(body, &Sha::new("2222222222222222222222222222222222222222"))
+                .expect("parsed");
+        let bodies: Vec<_> = on_second
+            .iter()
+            .map(|review| review.body.as_str())
+            .collect();
+        assert_eq!(
+            bodies,
+            vec!["Two blocking problems."],
+            "not another author's, not a draft"
+        );
+        assert!(on_second[0].url.ends_with("#pullrequestreview-3"));
+        let none = parse_my_reviews(body, &Sha::new("3333333333333333333333333333333333333333"))
+            .expect("parsed");
+        assert!(none.is_empty());
+        assert_eq!(
+            parse_my_reviews(
+                r#"{"data":{"viewer":{"login":"octocat"},"repository":null}}"#,
+                &Sha::new("x")
+            ),
+            Err(GitHostError::NotFound)
+        );
+    }
+
+    #[test]
+    fn reads_a_recorded_review_list() {
+        let body = include_str!("fixtures/my_reviews_recorded.json");
+        let commit = Sha::new("1c2d64c3e5be5a14a5836c3f9b09d9c6ac05441a");
+        let reviews = parse_my_reviews(body, &commit).expect("parsed");
+        assert_eq!(reviews.len(), 1);
+        assert!(reviews[0].body.starts_with("PR Zero publishing test."));
+        assert!(reviews[0].url.ends_with("#pullrequestreview-5847306912"));
     }
 
     #[test]

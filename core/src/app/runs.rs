@@ -12,7 +12,10 @@ use crate::domain::run_state::{transition, ForbiddenTransition, RunEvent};
 use crate::ports::store::StoreError;
 
 const KEY: &str = "runs";
-const SCHEMA_VERSION: u32 = 1;
+/// Version 2 added the human's decisions, the own-PR mark and the published review link.
+const SCHEMA_VERSION: u32 = 2;
+/// Older documents only lack fields that have defaults, so reading them is the migration.
+const OLDEST_READABLE_VERSION: u32 = 1;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum StateError {
@@ -22,6 +25,8 @@ pub enum StateError {
     Corrupt(&'static str),
     #[error("unknown run")]
     UnknownRun,
+    #[error("the run has no review to work on")]
+    NotReady,
     #[error(transparent)]
     Transition(#[from] ForbiddenTransition),
 }
@@ -86,8 +91,39 @@ fn load(deps: &Deps) -> Result<BTreeMap<String, Run>, StateError> {
     };
     let document: RunsDocument =
         serde_json::from_str(&json).map_err(|_| StateError::Corrupt(KEY))?;
-    if document.schema_version != SCHEMA_VERSION {
+    if !(OLDEST_READABLE_VERSION..=SCHEMA_VERSION).contains(&document.schema_version) {
         return Err(StateError::Corrupt(KEY));
     }
     Ok(document.items)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::run_state::RunStatus;
+    use crate::fakes::harness;
+
+    const VERSION_1: &str = r#"{"schemaVersion":1,"items":{"yqr2y7ey":{"id":"yqr2y7ey","pr":{"owner":"octocat","repo":"Spoon-Knife","number":42166},"title":"Update index.html and styles.css.","headSha":"a19a173","mergeBase":"d0dd1f6","mode":"standard","roleIds":["general"],"status":"ready","startedAt":1794334386365,"error":null}}}"#;
+
+    #[test]
+    fn reads_a_version_1_document_and_saves_the_current_version() {
+        let h = harness();
+        h.deps.store.save(KEY, VERSION_1).expect("seed");
+        let run = get(&h.deps, &RunId::new("yqr2y7ey")).expect("migrated");
+        assert_eq!(run.status, RunStatus::Ready);
+        assert!(!run.own_pr && run.posted_url.is_none() && run.compose.decisions.is_empty());
+
+        apply_event(&h.deps, &run.id, RunEvent::MarkedFailed, |_| {}).expect("saved");
+        let saved = h.deps.store.load(KEY).expect("load").expect("document");
+        assert!(saved.contains(r#""schemaVersion":2"#), "{saved}");
+    }
+
+    #[test]
+    fn refuses_unknown_versions_and_broken_documents() {
+        for document in [r#"{"schemaVersion":3,"items":{}}"#, "{ broken"] {
+            let h = harness();
+            h.deps.store.save(KEY, document).expect("seed");
+            assert_eq!(all(&h.deps), Err(StateError::Corrupt(KEY)), "{document}");
+        }
+    }
 }

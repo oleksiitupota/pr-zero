@@ -289,6 +289,8 @@ trait Clock { fn now(&self) -> Timestamp; }
   `TerminalLauncher`. Реалізація обирається через `cfg(target_os)`; трейт потрібен для фейка в тестах.
 - Агенти — **дані** (`AgentSpec` у налаштуваннях, §11.5), не трейт.
 - `Store` працює з рядками, бо generic-методи зробили б трейт непридатним для `dyn`.
+- `GitHost::post_review` повертає посилання на опубліковане рев'ю (його й показує UI), а
+  `my_reviews_on` — мої подані рев'ю на коміті (посилання + тіло) для захисту від дубля.
 - Уточнення під час реалізації (2026-11-10): додано порт `RunIds` (id запуску — випадковість, а ядро її не має,
   тож потрібен фейк); `RoleCatalog` віддає сирі файли ролей і шаблон налаштувань, а парсить їх домен;
   `RunFiles::write` не повертає шлях (шляхи виводяться з `runId`); `Vcs::fetch_pr` приймає `PrRef` і назву
@@ -746,12 +748,12 @@ settings: { schemaVersion, pollIntervalSec, includeTeamRequests, showDrafts, rep
             notifications: { reviewRequested, reviewOnMyPr, updatedAfterReview, agentReviewReady } }  // bool
 inbox:    { schemaVersion, lastSnapshot, notifiedEventIds: string[],        // обмежений, §8.4
             hidden: Record<prId, { headSha, requested, lastMyReviewId? }> } // «Сховати до оновлення»
-runs:     { schemaVersion, items: Record<runId, {
-            prId, prRef, headSha, stale, mode, roles, agent, status:
-            'preparing'|'running'|'ready'|'invalid'|'posted'|'abandoned', startedAt, error?,
-            findingStates: Record<findingId, 'accepted'|'dismissed'|'pending'>,
-            edited: { summary?, verdict?, bodies: Record<findingId, string> },
-            postedReviewId? }> }
+runs:     { schemaVersion, items: Record<runId, {        // schemaVersion 2 з 2026-11-10 (v1 читається)
+            id, pr, title, headSha, mergeBase?, mode, roleIds, status:
+            'preparing'|'running'|'ready'|'invalid'|'posted'|'abandoned', startedAt, error?, ownPr,
+            compose: { decisions: Record<findingId, 'accepted'|'dismissed'|'pending'>,
+                       bodies: Record<findingId, string>, summary?, verdict? },
+            postedUrl? }> }
 ```
 - Схований PR повертається, коли змінився `headSha`, або `requested` став `true` (сховали в списку 2, потім
   попросили повторно), або змінився `lastMyReviewId`.
@@ -853,6 +855,19 @@ Claude Code 2.1.322, тестовий «код PR» з хуком, skill і `CLA
 - Хук з PR не виконався (файл-маркер не зʼявився); skill з PR недоступний; `CLAUDE.md` з PR не вплинув.
 - `deny: ["Bash"]` перекриває вужчий `allow: ["Bash(echo *)"]` — перевірено правилом у тому ж файлі налаштувань,
   не в `~/.claude/settings.json`.
+
+Перевірено 2026-11-10, **Compose і публікація** (macOS) — живий прогін на власному PR `dev-digest#3`
+(агента зупинено одразу, `review.json` підкладено вручну, щоб не витрачати ліміт на великий PR):
+- Accept зберігається, лічильник і підказаний вердикт оновлюються; на власному PR доступний лише `COMMENT`;
+- опубліковано одне рев'ю `COMMENTED` на рев'юваному коміті з одним inline-коментарем (`start_line` 4, `line` 5,
+  `side: RIGHT`); неприйнята знахідка й відкинута grounding-ом не опубліковані; запуск перейшов у `Posted`;
+- клон користувача не змінився: та сама гілка й HEAD, чисте дерево; додались лише `refs/pr-zero/3/*` і worktree;
+- міграція `runs` v1 → v2 пройшла на справжніх даних;
+- знахідка: macOS питає доступ до «Документів», якщо клон лежить там; поки діалог відкритий, git чекає (README).
+- Спрощено проти §8.5 і ще не зроблено: банер «PR змінився» в Compose (перевірка лише під час публікації:
+  `APPROVE` блокується, решта йде на рев'юваний коміт; переписану історію покриває fallback 422); запит
+  «перезавантажити?», коли агент переписав `review.json` після правок людини.
+- Не перевірено вживу: `APPROVE` / `REQUEST_CHANGES` (потрібен чужий PR), fallback 422, pending-чернетка.
 
 Перевірено 2026-11-10, **наскрізний зріз «Рев'ю за URL»** (macOS, без публікації) — живий прогін у зібраному
 застосунку на публічному PR `octocat/Spoon-Knife#42166`:

@@ -14,6 +14,10 @@ pub fn run(findings: Vec<Finding>) -> Vec<Finding> {
                     }
                 }
                 kept.severity = kept.severity.max(finding.severity);
+                // A fix proposed by only one of the duplicates must not be lost.
+                if kept.suggested_fix.is_none() {
+                    kept.suggested_fix = finding.suggested_fix;
+                }
             }
             None => merged.push(finding),
         }
@@ -82,13 +86,16 @@ mod tests {
                 (4, 4),
                 "SQL injection",
             ),
-            finding(
-                "security",
-                Severity::Critical,
-                "a.ts",
-                (4, 4),
-                "sql  injection",
-            ),
+            Finding {
+                suggested_fix: Some("fix from security".into()),
+                ..finding(
+                    "security",
+                    Severity::Critical,
+                    "a.ts",
+                    (4, 4),
+                    "sql  injection",
+                )
+            },
             finding(
                 "general",
                 Severity::Warning,
@@ -101,6 +108,10 @@ mod tests {
         assert_eq!(result[0].roles, vec!["general", "security"]);
         assert_eq!(result[0].severity, Severity::Critical);
         assert_eq!(result[0].body, "from general");
+        assert_eq!(
+            result[0].suggested_fix.as_deref(),
+            Some("fix from security")
+        );
         assert!(!result[0].same_place);
     }
 

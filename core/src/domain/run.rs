@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+use super::compose::ComposeState;
 use super::pr::{PrRef, RunId, Sha, Timestamp};
 use super::review::Mode;
 use super::run_folder::{PROMPT_FILE, SETTINGS_FILE};
@@ -25,6 +26,15 @@ pub struct Run {
     pub started_at: Timestamp,
     /// Why preparation failed, for a run abandoned before launch.
     pub error: Option<String>,
+    /// The viewer wrote this pull request; the host then allows comments only.
+    #[serde(default)]
+    pub own_pr: bool,
+    /// The human's decisions and edits on the findings.
+    #[serde(default)]
+    pub compose: ComposeState,
+    /// Where the published review can be seen.
+    #[serde(default)]
+    pub posted_url: Option<String>,
 }
 
 /// Folder paths are derived from the run id and never stored.

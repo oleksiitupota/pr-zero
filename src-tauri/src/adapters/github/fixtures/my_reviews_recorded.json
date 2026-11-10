@@ -1,0 +1,26 @@
+{
+  "data": {
+    "viewer": {
+      "login": "octocat"
+    },
+    "repository": {
+      "pullRequest": {
+        "reviews": {
+          "nodes": [
+            {
+              "url": "https://github.com/acme/web/pull/3#pullrequestreview-5847306912",
+              "body": "PR Zero publishing test. This review was posted by the app's end-to-end check and can be ignored.",
+              "state": "COMMENTED",
+              "author": {
+                "login": "octocat"
+              },
+              "commit": {
+                "oid": "1c2d64c3e5be5a14a5836c3f9b09d9c6ac05441a"
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}

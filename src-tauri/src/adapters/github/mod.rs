@@ -1,18 +1,23 @@
 //! GitHub over HTTPS. The token comes from the GitHub CLI and lives only in memory.
 
 mod graphql;
+mod rest;
 
 use std::path::PathBuf;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use pr_zero_core::domain::pr::{PrRef, PullRequest};
-use pr_zero_core::ports::git_host::{GitHost, GitHostError};
+use pr_zero_core::domain::compose::OutgoingReview;
+use pr_zero_core::domain::pr::{PrRef, PullRequest, Sha};
+use pr_zero_core::ports::git_host::{GitHost, GitHostError, PostedReview};
 use reqwest::StatusCode;
 use tokio::process::Command;
 use tokio::sync::Mutex;
 
 const GRAPHQL_URL: &str = "https://api.github.com/graphql";
+const REST_URL: &str = "https://api.github.com";
+const REST_ACCEPT: &str = "application/vnd.github+json";
+const REST_VERSION: &str = "2022-11-28";
 const USER_AGENT: &str = "pr-zero";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const TOKEN_TIMEOUT: Duration = Duration::from_secs(10);
@@ -105,9 +110,61 @@ impl GitHubHost {
 #[async_trait]
 impl GitHost for GitHubHost {
     async fn pr(&self, pr: &PrRef) -> Result<PullRequest, GitHostError> {
-        let variables =
-            serde_json::json!({ "owner": pr.owner, "repo": pr.repo, "number": pr.number });
-        let body = self.graphql(graphql::PULL_REQUEST_QUERY, variables).await?;
+        let body = self
+            .graphql(graphql::PULL_REQUEST_QUERY, variables(pr))
+            .await?;
         graphql::parse_pull_request(&body, pr)
     }
+
+    async fn my_reviews_on(
+        &self,
+        pr: &PrRef,
+        commit: &Sha,
+    ) -> Result<Vec<PostedReview>, GitHostError> {
+        let body = self
+            .graphql(graphql::MY_REVIEWS_QUERY, variables(pr))
+            .await?;
+        graphql::parse_my_reviews(&body, commit)
+    }
+
+    async fn post_review(
+        &self,
+        pr: &PrRef,
+        review: &OutgoingReview,
+    ) -> Result<PostedReview, GitHostError> {
+        let url = format!(
+            "{REST_URL}/repos/{}/{}/pulls/{}/reviews",
+            pr.owner, pr.repo, pr.number
+        );
+        let payload = rest::review_payload(review);
+        let failed = |error: reqwest::Error| GitHostError::Failed(error.without_url().to_string());
+        let token = self.token(false).await?;
+        let response = self
+            .http
+            .post(url)
+            .bearer_auth(token)
+            .header(reqwest::header::ACCEPT, REST_ACCEPT)
+            .header("X-GitHub-Api-Version", REST_VERSION)
+            .json(&payload)
+            .send()
+            .await
+            .map_err(failed)?;
+        let status = response.status();
+        let body = response.text().await.map_err(failed)?;
+        match status {
+            status if status.is_success() => rest::parse_created(&body),
+            StatusCode::UNPROCESSABLE_ENTITY => {
+                Err(GitHostError::Rejected(rest::rejection_message(&body)))
+            }
+            StatusCode::UNAUTHORIZED => Err(GitHostError::Unauthorized),
+            StatusCode::NOT_FOUND => Err(GitHostError::NotFound),
+            status => Err(GitHostError::Failed(format!(
+                "the git host answered {status}"
+            ))),
+        }
+    }
+}
+
+fn variables(pr: &PrRef) -> serde_json::Value {
+    serde_json::json!({ "owner": pr.owner, "repo": pr.repo, "number": pr.number })
 }

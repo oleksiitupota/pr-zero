@@ -1,5 +1,5 @@
 // Maps backend enum values to message keys, so screens stay free of string switches.
-import type { ErrorKind, InvalidReason, RejectReason, RunStatus, Severity } from '../types';
+import type { ErrorKind, InvalidReason, RejectReason, RunStatus, Severity, Verdict } from '../types';
 import type { MessageKey } from './en';
 
 export const statusKey: Record<RunStatus, MessageKey> = {
@@ -26,8 +26,18 @@ export const errorKey: Record<ErrorKind, MessageKey> = {
   noClone: 'errorNoClone',
   activeRunExists: 'errorActiveRunExists',
   prepareFailed: 'errorPrepareFailed',
+  rejected: 'errorRejected',
+  pendingReviewExists: 'errorPendingReviewExists',
+  verdictNotAllowed: 'errorVerdictNotAllowed',
+  emptySummary: 'errorEmptySummary',
   invalidInput: 'errorInvalidInput',
   internal: 'errorInternal',
+};
+
+export const verdictKey: Record<Verdict, MessageKey> = {
+  APPROVE: 'verdictApprove',
+  COMMENT: 'verdictComment',
+  REQUEST_CHANGES: 'verdictRequestChanges',
 };
 
 export const invalidKey: Record<InvalidReason, MessageKey> = {
