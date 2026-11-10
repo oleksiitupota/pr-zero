@@ -6,7 +6,9 @@ Claude Code terminal session to review them. Scope, architecture and decisions: 
 Status: v1 in progress. Done: step 0, step 1 (app skeleton), and the review-by-URL slice end to end: paste a PR
 link → fetch → run folder → agent in a terminal → validated findings → accept/dismiss/edit → publish to GitHub.
 Five built-in roles, Quick / Standard / Deep modes with a suggestion, team roles and rules from the base branch.
-Not yet: the inbox, re-review, onboarding, cleanup. See `SPEC.md §16`.
+The inbox: four lists polled in the background, my-review status per row, hide until updated, a count in the
+tray and on the Dock icon, notifications for new events.
+Not yet: re-review, onboarding, settings screen, cleanup. See `SPEC.md §16`.
 
 ## Prerequisites
 

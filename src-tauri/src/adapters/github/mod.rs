@@ -1,6 +1,7 @@
 //! GitHub over HTTPS. The token comes from the GitHub CLI and lives only in memory.
 
 mod graphql;
+mod inbox;
 mod rest;
 
 use std::path::PathBuf;
@@ -8,8 +9,9 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use pr_zero_core::domain::compose::OutgoingReview;
+use pr_zero_core::domain::inbox::InboxSnapshot;
 use pr_zero_core::domain::pr::{PrRef, PullRequest, Sha};
-use pr_zero_core::ports::git_host::{GitHost, GitHostError, PostedReview};
+use pr_zero_core::ports::git_host::{GitHost, GitHostError, InboxScope, PostedReview};
 use reqwest::StatusCode;
 use tokio::process::Command;
 use tokio::sync::Mutex;
@@ -27,6 +29,8 @@ pub struct GitHubHost {
     gh: PathBuf,
     path_env: Option<String>,
     token: Mutex<Option<String>>,
+    /// The signed-in account, asked once.
+    viewer: Mutex<Option<String>>,
 }
 
 impl GitHubHost {
@@ -40,6 +44,7 @@ impl GitHubHost {
             gh,
             path_env,
             token: Mutex::new(None),
+            viewer: Mutex::new(None),
         })
     }
 
@@ -109,6 +114,27 @@ impl GitHubHost {
 
 #[async_trait]
 impl GitHost for GitHubHost {
+    async fn inbox(&self, scope: &InboxScope) -> Result<InboxSnapshot, GitHostError> {
+        let login = {
+            let mut cached = self.viewer.lock().await;
+            match cached.as_ref() {
+                Some(login) => login.clone(),
+                None => {
+                    let body = self
+                        .graphql(inbox::VIEWER_QUERY, serde_json::json!({}))
+                        .await?;
+                    let login = inbox::parse_viewer(&body)?;
+                    *cached = Some(login.clone());
+                    login
+                }
+            }
+        };
+        let body = self
+            .graphql(inbox::INBOX_QUERY, inbox::variables(&login, scope))
+            .await?;
+        inbox::parse_inbox(&body, &login)
+    }
+
     async fn pr(&self, pr: &PrRef) -> Result<PullRequest, GitHostError> {
         let body = self
             .graphql(graphql::PULL_REQUEST_QUERY, variables(pr))

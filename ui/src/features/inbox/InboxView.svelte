@@ -1,0 +1,140 @@
+<script lang="ts">
+  import { commands } from '../../lib/bindings';
+  import { t } from '../../lib/i18n';
+  import { listKey } from '../../lib/i18n/labels';
+  import { inbox } from '../../lib/stores/inbox.svelte';
+  import type { InboxList, RunId } from '../../lib/types';
+  import ErrorNotice from '../../shared/components/ErrorNotice.svelte';
+  import InboxRow from './InboxRow.svelte';
+
+  type Props = { onreview: (url: string) => void; onrun: (runId: RunId) => void };
+  const { onreview, onrun }: Props = $props();
+
+  const LISTS: InboxList[] = ['needsMyReview', 'updatedAfterMyReview', 'changesRequested', 'readyToMerge'];
+  const CLOCK_TICK_MS = 60_000;
+
+  let active = $state<InboxList>('needsMyReview');
+  let onlyNotReviewed = $state(false);
+  let now = $state(Date.now());
+
+  $effect(() => {
+    const timer = setInterval(() => (now = Date.now()), CLOCK_TICK_MS);
+    return () => clearInterval(timer);
+  });
+
+  const items = $derived(inbox.inbox?.items ?? []);
+  const shown = $derived(
+    items
+      .filter((item) => item.list === active)
+      .filter((item) => !(onlyNotReviewed && active === 'needsMyReview') || item.myReview.kind === 'notReviewed'),
+  );
+
+  function count(list: InboxList): number {
+    return items.filter((item) => item.list === list && !item.hidden).length;
+  }
+
+  function open(url: string) {
+    void commands.openInBrowser(url);
+  }
+</script>
+
+<section>
+  <header>
+    <h2>{t('inboxTitle')}</h2>
+    <button type="button" onclick={() => inbox.refresh()} disabled={inbox.refreshing}>
+      {inbox.refreshing ? t('inboxRefreshing') : t('inboxRefresh')}
+    </button>
+  </header>
+
+  <div class="tabs" role="tablist">
+    {#each LISTS as list (list)}
+      <button type="button" role="tab" aria-selected={active === list} onclick={() => (active = list)}>
+        {t(listKey[list])}
+        <span class="count">{count(list)}</span>
+      </button>
+    {/each}
+  </div>
+
+  {#if active === 'needsMyReview'}
+    <label class="filter">
+      <input type="checkbox" bind:checked={onlyNotReviewed} />
+      <span>{t('onlyNotReviewed')}</span>
+    </label>
+  {/if}
+
+  {#if inbox.error}
+    <ErrorNotice error={inbox.error} />
+  {/if}
+
+  {#if !inbox.inbox && !inbox.error}
+    <p class="hint">{t('inboxLoading')}</p>
+  {:else if shown.length === 0}
+    <p class="hint">{t('inboxEmpty')}</p>
+  {:else}
+    <ul>
+      {#each shown as item (item.id)}
+        <InboxRow {item} {now} {onreview} onopen={open} {onrun} onhide={(id, hidden) => inbox.setHidden(id, hidden)} />
+      {/each}
+    </ul>
+  {/if}
+
+  {#if inbox.inbox && inbox.inbox.notShown > 0}
+    <p class="hint">{inbox.inbox.notShown} {t('inboxNotShown')}</p>
+  {/if}
+</section>
+
+<style>
+  section {
+    display: grid;
+    gap: 10px;
+  }
+
+  header {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+  }
+
+  h2 {
+    margin: 0;
+    font-size: 15px;
+  }
+
+  .tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .tabs button[aria-selected='true'] {
+    border-color: var(--accent);
+    font-weight: 600;
+  }
+
+  .count {
+    margin-left: 4px;
+    color: var(--muted);
+  }
+
+  .filter {
+    display: flex;
+    gap: 6px;
+    align-items: baseline;
+    font-size: 12px;
+    color: var(--muted);
+  }
+
+  ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 6px;
+  }
+
+  .hint {
+    margin: 0;
+    color: var(--muted);
+    font-size: 12px;
+  }
+</style>

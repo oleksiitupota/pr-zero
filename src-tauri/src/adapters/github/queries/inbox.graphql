@@ -1,0 +1,75 @@
+query Inbox($requested: String!, $reviewed: String!, $mine: String!, $login: String!) {
+  requested: search(query: $requested, type: ISSUE, first: 100) {
+    issueCount
+    nodes {
+      ...Core
+      ...MyReviews
+    }
+  }
+  reviewed: search(query: $reviewed, type: ISSUE, first: 100) {
+    issueCount
+    nodes {
+      ...Core
+      ...MyReviews
+    }
+  }
+  mine: search(query: $mine, type: ISSUE, first: 100) {
+    issueCount
+    nodes {
+      ...Core
+      ... on PullRequest {
+        latestOpinionatedReviews(first: 20) {
+          nodes {
+            state
+          }
+        }
+        reviews(last: 10) {
+          nodes {
+            ...Review
+          }
+        }
+      }
+    }
+  }
+}
+
+fragment Core on PullRequest {
+  id
+  number
+  title
+  url
+  isDraft
+  author {
+    login
+  }
+  repository {
+    nameWithOwner
+  }
+  headRefOid
+  additions
+  deletions
+  changedFiles
+  updatedAt
+  reviewDecision
+}
+
+fragment MyReviews on PullRequest {
+  myReviews: reviews(author: $login, last: 20) {
+    nodes {
+      ...Review
+    }
+  }
+}
+
+fragment Review on PullRequestReview {
+  id
+  state
+  body
+  submittedAt
+  author {
+    login
+  }
+  commit {
+    oid
+  }
+}

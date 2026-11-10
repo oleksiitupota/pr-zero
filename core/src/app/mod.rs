@@ -10,14 +10,17 @@ pub mod review_options;
 pub mod runs;
 pub mod settings;
 pub mod start_review;
+pub mod sync_inbox;
 pub mod update_compose;
 
 use std::sync::{Arc, Mutex};
 
 use crate::domain::config::Config;
+use crate::domain::inbox::InboxSnapshot;
 use crate::domain::run::DataLayout;
 use crate::ports::clock::Clock;
 use crate::ports::git_host::GitHost;
+use crate::ports::notifier::Notifier;
 use crate::ports::role_catalog::RoleCatalog;
 use crate::ports::run_files::RunFiles;
 use crate::ports::run_ids::RunIds;
@@ -35,8 +38,11 @@ pub struct Deps {
     pub store: Arc<dyn Store>,
     pub clock: Arc<dyn Clock>,
     pub run_ids: Arc<dyn RunIds>,
+    pub notifier: Arc<dyn Notifier>,
     pub layout: DataLayout,
     pub config: Config,
     /// Serializes read-modify-write cycles on stored documents.
     pub state_lock: Mutex<()>,
+    /// What the last poll returned; review state itself is never stored on disk.
+    pub inbox_cache: Mutex<Option<InboxSnapshot>>,
 }

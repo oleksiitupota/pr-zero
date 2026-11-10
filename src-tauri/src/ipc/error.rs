@@ -7,6 +7,7 @@ use pr_zero_core::app::post_review::PostReviewError;
 use pr_zero_core::app::review_options::ReviewOptionsError;
 use pr_zero_core::app::runs::StateError;
 use pr_zero_core::app::start_review::StartReviewError;
+use pr_zero_core::app::sync_inbox::InboxError;
 use pr_zero_core::domain::compose::ComposeError;
 use pr_zero_core::domain::pr::RunId;
 use pr_zero_core::ports::git_host::GitHostError;
@@ -55,6 +56,10 @@ impl AppError {
 
     pub fn internal(message: impl ToString) -> Self {
         Self::new(ErrorKind::Internal, message)
+    }
+
+    pub fn invalid_input(message: impl ToString) -> Self {
+        Self::new(ErrorKind::InvalidInput, message)
     }
 }
 
@@ -160,6 +165,17 @@ impl From<ReviewOptionsError> for AppError {
             ReviewOptionsError::GitHost(host) => host.into(),
             ReviewOptionsError::State(state) => state.into(),
             ReviewOptionsError::Failed(_) => Self::new(ErrorKind::PrepareFailed, message),
+        }
+    }
+}
+
+impl From<InboxError> for AppError {
+    fn from(error: InboxError) -> Self {
+        let message = error.to_string();
+        match error {
+            InboxError::GitHost(host) => host.into(),
+            InboxError::State(state) => state.into(),
+            InboxError::UnknownPullRequest => Self::invalid_input(message),
         }
     }
 }

@@ -1,0 +1,597 @@
+//! Sorts the pull requests that involve the viewer into the lists of the inbox.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use serde::{Deserialize, Serialize};
+
+use super::pr::{PrRef, RunId, Sha};
+use super::run::Run;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum ReviewState {
+    Approved,
+    ChangesRequested,
+    Commented,
+    Dismissed,
+    Pending,
+}
+
+/// One review as the host reports it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReviewRecord {
+    pub id: String,
+    pub author: String,
+    pub state: ReviewState,
+    pub has_body: bool,
+    /// Missing when the commit was dropped by a force-push.
+    pub commit: Option<Sha>,
+    pub submitted_at: Option<String>,
+}
+
+/// A pull request as one of the inbox searches returned it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InboxPr {
+    /// The host's stable id; one pull request can show up in several searches.
+    pub id: String,
+    pub pr: PrRef,
+    pub title: String,
+    pub url: String,
+    pub author: String,
+    pub is_draft: bool,
+    pub head_sha: Sha,
+    pub additions: u32,
+    pub deletions: u32,
+    pub changed_files: u32,
+    pub updated_at: String,
+    /// The host's overall decision; empty in repositories without required reviews.
+    pub decision: Option<ReviewState>,
+    /// The latest approving or blocking review of each reviewer.
+    pub opinions: Vec<ReviewState>,
+    /// The viewer's own reviews (other people's pull requests), oldest first.
+    pub my_reviews: Vec<ReviewRecord>,
+    /// The latest reviews by anyone (the viewer's pull requests), oldest first.
+    pub recent_reviews: Vec<ReviewRecord>,
+}
+
+/// What the three searches returned, before any decision is made.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct InboxSnapshot {
+    pub viewer: String,
+    pub requested: Vec<InboxPr>,
+    pub reviewed: Vec<InboxPr>,
+    pub mine: Vec<InboxPr>,
+    /// Results the host has beyond what one page returned, summed over the searches.
+    pub not_shown: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum InboxList {
+    NeedsMyReview,
+    UpdatedAfterMyReview,
+    ChangesRequested,
+    ReadyToMerge,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase", tag = "kind")]
+pub enum MyReviewStatus {
+    NotReviewed,
+    /// My review covers the current head.
+    Reviewed {
+        state: ReviewState,
+        at: Option<String>,
+    },
+    /// Commits were added, or history was rewritten, after my review.
+    ReviewedThenUpdated {
+        state: ReviewState,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct InboxItem {
+    pub id: String,
+    pub list: InboxList,
+    pub pr: PrRef,
+    pub title: String,
+    pub url: String,
+    pub author: String,
+    pub is_draft: bool,
+    pub additions: u32,
+    pub deletions: u32,
+    pub changed_files: u32,
+    pub updated_at: String,
+    /// Review was requested again after I had already reviewed.
+    pub re_requested: bool,
+    pub my_review: MyReviewStatus,
+    /// A run of the agent that is in progress or waiting for me.
+    pub agent_run: Option<RunId>,
+    pub hidden: bool,
+    /// Someone else's pull request: it can be reviewed, and hidden until it changes.
+    pub reviewable: bool,
+}
+
+/// What made the user hide a pull request; it comes back when any of this changes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HiddenMark {
+    pub head_sha: Sha,
+    pub requested: bool,
+    pub last_my_review_id: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct Inbox {
+    pub viewer: String,
+    pub items: Vec<InboxItem>,
+    /// Unique pull requests waiting for my review or updated after it, without hidden ones.
+    pub badge: u32,
+    pub not_shown: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InboxOptions {
+    pub show_drafts: bool,
+}
+
+/// My last review that carries an opinion or a text; bare thread replies do not count.
+pub fn significant_review(reviews: &[ReviewRecord]) -> Option<&ReviewRecord> {
+    reviews.iter().rev().find(|review| match review.state {
+        ReviewState::Approved | ReviewState::ChangesRequested => true,
+        ReviewState::Commented => review.has_body,
+        ReviewState::Dismissed | ReviewState::Pending => false,
+    })
+}
+
+pub fn my_review_status(pr: &InboxPr) -> MyReviewStatus {
+    match significant_review(&pr.my_reviews) {
+        None => MyReviewStatus::NotReviewed,
+        Some(review) if review.commit.as_ref() == Some(&pr.head_sha) => MyReviewStatus::Reviewed {
+            state: review.state,
+            at: review.submitted_at.clone(),
+        },
+        Some(review) => MyReviewStatus::ReviewedThenUpdated {
+            state: review.state,
+        },
+    }
+}
+
+pub fn hidden_mark(pr: &InboxPr, requested: bool) -> HiddenMark {
+    HiddenMark {
+        head_sha: pr.head_sha.clone(),
+        requested,
+        last_my_review_id: significant_review(&pr.my_reviews).map(|review| review.id.clone()),
+    }
+}
+
+/// Where one of my own pull requests belongs, if anywhere.
+fn own_list(pr: &InboxPr) -> Option<InboxList> {
+    let decided = pr.decision.or_else(|| {
+        // Without required reviews the host leaves the decision empty: derive it from opinions.
+        if pr.opinions.contains(&ReviewState::ChangesRequested) {
+            Some(ReviewState::ChangesRequested)
+        } else if pr.opinions.contains(&ReviewState::Approved) {
+            Some(ReviewState::Approved)
+        } else {
+            None
+        }
+    });
+    match decided {
+        Some(ReviewState::ChangesRequested) => Some(InboxList::ChangesRequested),
+        Some(ReviewState::Approved) => Some(InboxList::ReadyToMerge),
+        _ => None,
+    }
+}
+
+pub fn classify(
+    snapshot: &InboxSnapshot,
+    hidden: &BTreeMap<String, HiddenMark>,
+    runs: &[Run],
+    options: InboxOptions,
+) -> Inbox {
+    let requested_ids: BTreeSet<&str> =
+        snapshot.requested.iter().map(|pr| pr.id.as_str()).collect();
+    let mut seen = BTreeSet::new();
+    let mut items = Vec::new();
+    let mut push = |pr: &InboxPr, list: InboxList, requested: bool| {
+        if !seen.insert(pr.id.clone())
+            || (pr.is_draft && !options.show_drafts && list == InboxList::NeedsMyReview)
+        {
+            return;
+        }
+        let my_review = my_review_status(pr);
+        items.push(InboxItem {
+            id: pr.id.clone(),
+            list,
+            pr: pr.pr.clone(),
+            title: pr.title.clone(),
+            url: pr.url.clone(),
+            author: pr.author.clone(),
+            is_draft: pr.is_draft,
+            additions: pr.additions,
+            deletions: pr.deletions,
+            changed_files: pr.changed_files,
+            updated_at: pr.updated_at.clone(),
+            re_requested: requested && my_review != MyReviewStatus::NotReviewed,
+            my_review,
+            agent_run: runs
+                .iter()
+                .find(|run| run.pr == pr.pr && run.status.is_active())
+                .map(|run| run.id.clone()),
+            hidden: hidden.get(&pr.id) == Some(&hidden_mark(pr, requested)),
+            reviewable: matches!(
+                list,
+                InboxList::NeedsMyReview | InboxList::UpdatedAfterMyReview
+            ),
+        });
+    };
+
+    // The review search knows my reviews; use its copy of a pull request when both have it.
+    for pr in &snapshot.requested {
+        let richer = snapshot
+            .reviewed
+            .iter()
+            .find(|other| other.id == pr.id)
+            .unwrap_or(pr);
+        push(richer, InboxList::NeedsMyReview, true);
+    }
+    for pr in &snapshot.reviewed {
+        let updated = matches!(
+            my_review_status(pr),
+            MyReviewStatus::ReviewedThenUpdated { .. }
+        );
+        if updated && !requested_ids.contains(pr.id.as_str()) {
+            push(pr, InboxList::UpdatedAfterMyReview, false);
+        }
+    }
+    for pr in &snapshot.mine {
+        if let Some(list) = own_list(pr) {
+            push(pr, list, false);
+        }
+    }
+
+    let badge = items
+        .iter()
+        .filter(|item| !item.hidden)
+        .filter(|item| {
+            matches!(
+                item.list,
+                InboxList::NeedsMyReview | InboxList::UpdatedAfterMyReview
+            )
+        })
+        .count();
+    Inbox {
+        viewer: snapshot.viewer.clone(),
+        items,
+        badge: u32::try_from(badge).unwrap_or(u32::MAX),
+        not_shown: snapshot.not_shown,
+    }
+}
+
+/// Marks that no longer describe their pull request are dropped, so it shows up again.
+pub fn prune_hidden(hidden: &mut BTreeMap<String, HiddenMark>, snapshot: &InboxSnapshot) {
+    let requested: BTreeSet<&str> = snapshot.requested.iter().map(|pr| pr.id.as_str()).collect();
+    let current: BTreeMap<&str, HiddenMark> = snapshot
+        .reviewed
+        .iter()
+        .chain(&snapshot.requested)
+        .map(|pr| {
+            (
+                pr.id.as_str(),
+                hidden_mark(pr, requested.contains(pr.id.as_str())),
+            )
+        })
+        .fold(BTreeMap::new(), |mut marks, (id, mark)| {
+            // The review search comes first and knows my reviews; keep its mark.
+            marks.entry(id).or_insert(mark);
+            marks
+        });
+    hidden.retain(|id, mark| current.get(id.as_str()) == Some(mark));
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use crate::domain::review::Mode;
+    use crate::domain::run_state::RunStatus;
+
+    pub(crate) fn pr(id: &str, number: u32, head: &str) -> InboxPr {
+        InboxPr {
+            id: id.into(),
+            pr: PrRef {
+                owner: "acme".into(),
+                repo: "web".into(),
+                number,
+            },
+            title: format!("PR {number}"),
+            url: format!("https://github.com/acme/web/pull/{number}"),
+            author: "alice".into(),
+            is_draft: false,
+            head_sha: Sha::new(head),
+            additions: 10,
+            deletions: 2,
+            changed_files: 3,
+            updated_at: "2026-11-10T10:00:00Z".into(),
+            decision: None,
+            opinions: Vec::new(),
+            my_reviews: Vec::new(),
+            recent_reviews: Vec::new(),
+        }
+    }
+
+    pub(crate) fn review(
+        id: &str,
+        state: ReviewState,
+        has_body: bool,
+        commit: Option<&str>,
+    ) -> ReviewRecord {
+        ReviewRecord {
+            id: id.into(),
+            author: "me".into(),
+            state,
+            has_body,
+            commit: commit.map(Sha::new),
+            submitted_at: Some("2026-11-09T09:00:00Z".into()),
+        }
+    }
+
+    fn with_reviews(mut pr: InboxPr, reviews: Vec<ReviewRecord>) -> InboxPr {
+        pr.my_reviews = reviews;
+        pr
+    }
+
+    const OPTIONS: InboxOptions = InboxOptions { show_drafts: false };
+
+    fn lists(inbox: &Inbox) -> Vec<(&str, InboxList)> {
+        inbox
+            .items
+            .iter()
+            .map(|item| (item.id.as_str(), item.list))
+            .collect()
+    }
+
+    #[test]
+    fn picks_the_last_review_that_says_something() {
+        use ReviewState::{Approved, ChangesRequested, Commented, Dismissed};
+        let cases: [(Vec<ReviewRecord>, Option<&str>); 5] = [
+            (vec![], None),
+            (vec![review("r1", Commented, false, Some("a"))], None),
+            (
+                vec![
+                    review("r1", Approved, false, Some("a")),
+                    review("r2", Commented, false, Some("b")),
+                ],
+                Some("r1"),
+            ),
+            (
+                vec![
+                    review("r1", ChangesRequested, true, Some("a")),
+                    review("r2", Commented, true, Some("b")),
+                ],
+                Some("r2"),
+            ),
+            (vec![review("r1", Dismissed, true, Some("a"))], None),
+        ];
+        for (reviews, expected) in cases {
+            assert_eq!(
+                significant_review(&reviews).map(|r| r.id.as_str()),
+                expected,
+                "{reviews:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn my_review_status_compares_with_the_head() {
+        use ReviewState::{Approved, ChangesRequested};
+        let fresh = pr("a", 1, "h1");
+        assert_eq!(my_review_status(&fresh), MyReviewStatus::NotReviewed);
+
+        let current = with_reviews(
+            pr("a", 1, "h1"),
+            vec![review("r1", Approved, false, Some("h1"))],
+        );
+        assert!(matches!(
+            my_review_status(&current),
+            MyReviewStatus::Reviewed {
+                state: Approved,
+                ..
+            }
+        ));
+
+        let moved = with_reviews(
+            pr("a", 1, "h2"),
+            vec![review("r1", ChangesRequested, true, Some("h1"))],
+        );
+        assert_eq!(
+            my_review_status(&moved),
+            MyReviewStatus::ReviewedThenUpdated {
+                state: ChangesRequested
+            }
+        );
+
+        let rewritten = with_reviews(pr("a", 1, "h2"), vec![review("r1", Approved, false, None)]);
+        assert_eq!(
+            my_review_status(&rewritten),
+            MyReviewStatus::ReviewedThenUpdated { state: Approved }
+        );
+    }
+
+    fn snapshot() -> InboxSnapshot {
+        use ReviewState::{Approved, ChangesRequested, Commented};
+        let re_requested = with_reviews(
+            pr("rr", 2, "h2"),
+            vec![review("r9", ChangesRequested, true, Some("h1"))],
+        );
+        let mut draft = pr("draft", 3, "h1");
+        draft.is_draft = true;
+        let mut approved_mine = pr("mine-ok", 10, "h1");
+        approved_mine.decision = Some(Approved);
+        let mut blocked_mine = pr("mine-blocked", 11, "h1");
+        blocked_mine.opinions = vec![Approved, ChangesRequested];
+        let mut optional_ok = pr("mine-optional", 12, "h1");
+        optional_ok.opinions = vec![Approved];
+        InboxSnapshot {
+            viewer: "me".into(),
+            requested: vec![pr("new", 1, "h1"), pr("rr", 2, "h2"), draft],
+            reviewed: vec![
+                re_requested,
+                with_reviews(
+                    pr("updated", 4, "h2"),
+                    vec![review("r1", Approved, false, Some("h1"))],
+                ),
+                with_reviews(
+                    pr("current", 5, "h1"),
+                    vec![review("r2", Approved, false, Some("h1"))],
+                ),
+                with_reviews(
+                    pr("replies-only", 6, "h2"),
+                    vec![review("r3", Commented, false, Some("h1"))],
+                ),
+            ],
+            mine: vec![
+                approved_mine,
+                blocked_mine,
+                optional_ok,
+                pr("mine-waiting", 13, "h1"),
+            ],
+            not_shown: 7,
+        }
+    }
+
+    #[test]
+    fn sorts_pull_requests_into_lists() {
+        let inbox = classify(&snapshot(), &BTreeMap::new(), &[], OPTIONS);
+        assert_eq!(
+            lists(&inbox),
+            vec![
+                ("new", InboxList::NeedsMyReview),
+                ("rr", InboxList::NeedsMyReview),
+                ("updated", InboxList::UpdatedAfterMyReview),
+                ("mine-ok", InboxList::ReadyToMerge),
+                ("mine-blocked", InboxList::ChangesRequested),
+                ("mine-optional", InboxList::ReadyToMerge),
+            ]
+        );
+        let flags: Vec<_> = inbox
+            .items
+            .iter()
+            .take(2)
+            .map(|item| item.re_requested)
+            .collect();
+        assert_eq!(flags, vec![false, true]);
+        assert!(matches!(
+            inbox.items[1].my_review,
+            MyReviewStatus::ReviewedThenUpdated { .. }
+        ));
+        assert_eq!((inbox.badge, inbox.not_shown), (3, 7));
+        let reviewable: Vec<_> = inbox.items.iter().map(|item| item.reviewable).collect();
+        assert_eq!(reviewable, vec![true, true, true, false, false, false]);
+        assert_eq!(inbox.viewer, "me");
+    }
+
+    #[test]
+    fn drafts_show_only_on_request() {
+        let inbox = classify(
+            &snapshot(),
+            &BTreeMap::new(),
+            &[],
+            InboxOptions { show_drafts: true },
+        );
+        assert!(inbox
+            .items
+            .iter()
+            .any(|item| item.id == "draft" && item.is_draft));
+        assert_eq!(inbox.badge, 4);
+    }
+
+    #[test]
+    fn marks_pull_requests_that_have_an_agent_run() {
+        let run = Run {
+            id: RunId::new("run00001"),
+            pr: PrRef {
+                owner: "acme".into(),
+                repo: "web".into(),
+                number: 4,
+            },
+            title: String::new(),
+            head_sha: Sha::new("h2"),
+            merge_base: None,
+            mode: Mode::Standard,
+            role_ids: Vec::new(),
+            status: RunStatus::Ready,
+            started_at: crate::domain::pr::Timestamp(0),
+            error: None,
+            own_pr: false,
+            compose: Default::default(),
+            posted_url: None,
+        };
+        let mut posted = run.clone();
+        posted.pr.number = 1;
+        posted.status = RunStatus::Posted;
+        let inbox = classify(&snapshot(), &BTreeMap::new(), &[run, posted], OPTIONS);
+        let with_run: Vec<_> = inbox
+            .items
+            .iter()
+            .filter(|item| item.agent_run.is_some())
+            .map(|item| item.id.as_str())
+            .collect();
+        assert_eq!(
+            with_run,
+            vec!["updated"],
+            "a finished run is not a draft any more"
+        );
+    }
+
+    #[test]
+    fn hidden_pull_requests_leave_the_badge_and_return_on_change() {
+        let before = snapshot();
+        let mut hidden = BTreeMap::new();
+        hidden.insert("new".to_owned(), hidden_mark(&before.requested[0], true));
+        hidden.insert(
+            "updated".to_owned(),
+            hidden_mark(&before.reviewed[1], false),
+        );
+
+        let inbox = classify(&before, &hidden, &[], OPTIONS);
+        let hidden_ids: Vec<_> = inbox
+            .items
+            .iter()
+            .filter(|item| item.hidden)
+            .map(|item| item.id.as_str())
+            .collect();
+        assert_eq!(hidden_ids, vec!["new", "updated"]);
+        assert_eq!(inbox.badge, 1);
+
+        // A new commit on one, a repeated review request on the other.
+        let mut after = snapshot();
+        after.requested[0].head_sha = Sha::new("h9");
+        let updated = after.reviewed[1].clone();
+        after.requested.push(updated);
+        prune_hidden(&mut hidden, &after);
+        assert!(hidden.is_empty());
+        let inbox = classify(&after, &hidden, &[], OPTIONS);
+        assert!(inbox.items.iter().all(|item| !item.hidden));
+        let returned = inbox
+            .items
+            .iter()
+            .find(|item| item.id == "updated")
+            .expect("item");
+        assert_eq!(
+            (returned.list, returned.re_requested),
+            (InboxList::NeedsMyReview, true)
+        );
+
+        // Nothing changed: the marks stay.
+        let mut kept = BTreeMap::new();
+        kept.insert("new".to_owned(), hidden_mark(&before.requested[0], true));
+        prune_hidden(&mut kept, &before);
+        assert_eq!(kept.len(), 1);
+        // The pull request left the inbox (merged, closed): its mark goes too.
+        prune_hidden(&mut kept, &InboxSnapshot::default());
+        assert!(kept.is_empty());
+    }
+}

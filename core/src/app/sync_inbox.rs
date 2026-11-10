@@ -1,0 +1,286 @@
+//! Polls the host for the viewer's pull requests, announces what is new, keeps the inbox current.
+
+use std::collections::BTreeMap;
+use std::sync::PoisonError;
+
+use serde::{Deserialize, Serialize};
+
+use super::runs::{self, StateError};
+use super::{settings, Deps};
+use crate::domain::inbox::{self, HiddenMark, Inbox, InboxOptions, InboxSnapshot};
+use crate::domain::notify_diff;
+use crate::ports::git_host::{GitHostError, InboxScope};
+
+const KEY: &str = "inbox";
+const SCHEMA_VERSION: u32 = 1;
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum InboxError {
+    #[error(transparent)]
+    GitHost(#[from] GitHostError),
+    #[error(transparent)]
+    State(#[from] StateError),
+    #[error("this pull request is not in the inbox")]
+    UnknownPullRequest,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct InboxDocument {
+    schema_version: u32,
+    /// False until the first poll: what exists then is not news.
+    seeded: bool,
+    notified: Vec<String>,
+    hidden: BTreeMap<String, HiddenMark>,
+}
+
+impl Default for InboxDocument {
+    fn default() -> Self {
+        Self {
+            schema_version: SCHEMA_VERSION,
+            seeded: false,
+            notified: Vec::new(),
+            hidden: BTreeMap::new(),
+        }
+    }
+}
+
+pub async fn sync_inbox(deps: &Deps) -> Result<Inbox, InboxError> {
+    let settings = settings::load(deps)?;
+    let scope = InboxScope {
+        include_team_requests: settings.include_team_requests,
+    };
+    let snapshot = deps.git_host.inbox(&scope).await?;
+    let runs = runs::all(deps)?;
+    let options = InboxOptions {
+        show_drafts: settings.show_drafts,
+    };
+
+    let (inbox, news) = {
+        let _guard = deps
+            .state_lock
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let mut document = load(deps)?;
+        inbox::prune_hidden(&mut document.hidden, &snapshot);
+        let inbox = inbox::classify(&snapshot, &document.hidden, &runs, options);
+        let events = notify_diff::events(&snapshot, &inbox);
+        let news: Vec<_> = events
+            .iter()
+            .filter(|event| document.seeded && !document.notified.contains(&event.id))
+            .cloned()
+            .collect();
+        let ids = events.into_iter().map(|event| event.id);
+        notify_diff::remember(&mut document.notified, ids, deps.config.max_notified_events);
+        document.seeded = true;
+        save(deps, &document)?;
+        (inbox, news)
+    };
+    for event in &news {
+        // A failed notification must not fail the poll; the inbox itself still shows the change.
+        let _ = deps.notifier.notify(event);
+    }
+    *deps
+        .inbox_cache
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner) = Some(snapshot);
+    Ok(inbox)
+}
+
+/// The inbox from the last poll, without asking the host; none before the first poll.
+pub fn current_inbox(deps: &Deps) -> Result<Option<Inbox>, InboxError> {
+    let Some(snapshot) = cached(deps) else {
+        return Ok(None);
+    };
+    let settings = settings::load(deps)?;
+    let runs = runs::all(deps)?;
+    let document = load(deps)?;
+    let options = InboxOptions {
+        show_drafts: settings.show_drafts,
+    };
+    Ok(Some(inbox::classify(
+        &snapshot,
+        &document.hidden,
+        &runs,
+        options,
+    )))
+}
+
+/// Hides a pull request until it changes, or brings it back.
+pub fn set_hidden(deps: &Deps, pr_id: &str, hidden: bool) -> Result<Inbox, InboxError> {
+    let snapshot = cached(deps).ok_or(InboxError::UnknownPullRequest)?;
+    {
+        let _guard = deps
+            .state_lock
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let mut document = load(deps)?;
+        if hidden {
+            let requested = snapshot.requested.iter().any(|pr| pr.id == pr_id);
+            // The review search knows my reviews; prefer its copy, as the classification does.
+            let pr = snapshot
+                .reviewed
+                .iter()
+                .chain(&snapshot.requested)
+                .find(|pr| pr.id == pr_id)
+                .ok_or(InboxError::UnknownPullRequest)?;
+            document
+                .hidden
+                .insert(pr_id.to_owned(), inbox::hidden_mark(pr, requested));
+        } else {
+            document.hidden.remove(pr_id);
+        }
+        save(deps, &document)?;
+    }
+    current_inbox(deps)?.ok_or(InboxError::UnknownPullRequest)
+}
+
+fn cached(deps: &Deps) -> Option<InboxSnapshot> {
+    deps.inbox_cache
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone()
+}
+
+fn load(deps: &Deps) -> Result<InboxDocument, StateError> {
+    let Some(json) = deps.store.load(KEY)? else {
+        return Ok(InboxDocument::default());
+    };
+    let document: InboxDocument =
+        serde_json::from_str(&json).map_err(|_| StateError::Corrupt(KEY))?;
+    if document.schema_version != SCHEMA_VERSION {
+        return Err(StateError::Corrupt(KEY));
+    }
+    Ok(document)
+}
+
+fn save(deps: &Deps, document: &InboxDocument) -> Result<(), StateError> {
+    let json = serde_json::to_string(document).map_err(|_| StateError::Corrupt(KEY))?;
+    Ok(deps.store.save(KEY, &json)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::inbox::tests::{pr, review};
+    use crate::domain::inbox::{InboxList, ReviewState};
+    use crate::domain::notify_diff::NotifyKind;
+    use crate::domain::pr::Sha;
+    use crate::fakes::{harness, Harness};
+    use pollster::block_on;
+
+    fn snapshot() -> InboxSnapshot {
+        let mut updated = pr("updated", 4, "h2");
+        updated.my_reviews = vec![review("r1", ReviewState::Approved, false, Some("h1"))];
+        InboxSnapshot {
+            viewer: "me".into(),
+            requested: vec![pr("new", 1, "h1")],
+            reviewed: vec![updated],
+            mine: Vec::new(),
+            not_shown: 0,
+        }
+    }
+
+    fn sync(h: &Harness) -> Inbox {
+        block_on(sync_inbox(&h.deps)).expect("synced")
+    }
+
+    fn announced(h: &Harness) -> Vec<(NotifyKind, u32)> {
+        let sent = h.notifier.sent.lock().expect("lock");
+        sent.iter()
+            .map(|event| (event.kind, event.pr.number))
+            .collect()
+    }
+
+    #[test]
+    fn the_first_poll_is_silent_and_later_ones_announce_only_news() {
+        let h = harness();
+        h.git_host.set_inbox(snapshot());
+        let inbox = sync(&h);
+        assert_eq!((inbox.items.len(), inbox.badge), (2, 2));
+        assert!(announced(&h).is_empty(), "what already existed is not news");
+
+        sync(&h);
+        assert!(announced(&h).is_empty(), "nothing changed");
+
+        let mut next = snapshot();
+        next.requested.push(pr("another", 2, "h1"));
+        next.reviewed[0].head_sha = Sha::new("h3");
+        h.git_host.set_inbox(next.clone());
+        sync(&h);
+        assert_eq!(
+            announced(&h),
+            vec![
+                (NotifyKind::ReviewRequested, 2),
+                (NotifyKind::UpdatedAfterMyReview, 4)
+            ]
+        );
+
+        h.git_host.set_inbox(next);
+        sync(&h);
+        assert_eq!(announced(&h).len(), 2, "each event is announced once");
+    }
+
+    #[test]
+    fn hiding_lasts_until_the_pull_request_changes() {
+        let h = harness();
+        assert_eq!(
+            set_hidden(&h.deps, "new", true),
+            Err(InboxError::UnknownPullRequest),
+            "no poll yet"
+        );
+        assert_eq!(current_inbox(&h.deps), Ok(None));
+        h.git_host.set_inbox(snapshot());
+        sync(&h);
+
+        let inbox = set_hidden(&h.deps, "new", true).expect("hidden");
+        assert_eq!(inbox.badge, 1);
+        assert!(inbox
+            .items
+            .iter()
+            .any(|item| item.id == "new" && item.hidden));
+        assert_eq!(sync(&h).badge, 1, "still hidden after a poll");
+        assert_eq!(
+            set_hidden(&h.deps, "missing", true),
+            Err(InboxError::UnknownPullRequest)
+        );
+
+        let mut pushed = snapshot();
+        pushed.requested[0].head_sha = Sha::new("h9");
+        h.git_host.set_inbox(pushed);
+        let inbox = sync(&h);
+        assert_eq!(inbox.badge, 2, "a new commit brings it back");
+        assert!(inbox.items.iter().all(|item| !item.hidden));
+
+        set_hidden(&h.deps, "new", true).expect("hidden again");
+        assert_eq!(set_hidden(&h.deps, "new", false).expect("shown").badge, 2);
+    }
+
+    #[test]
+    fn settings_shape_the_inbox_and_host_errors_pass_through() {
+        let h = harness();
+        let mut with_draft = snapshot();
+        let mut draft = pr("draft", 3, "h1");
+        draft.is_draft = true;
+        with_draft.requested.push(draft);
+        h.git_host.set_inbox(with_draft);
+        assert_eq!(sync(&h).items.len(), 2);
+
+        settings::update(&h.deps, |settings| settings.show_drafts = true).expect("saved");
+        let inbox = sync(&h);
+        assert!(inbox
+            .items
+            .iter()
+            .any(|item| item.id == "draft" && item.list == InboxList::NeedsMyReview));
+
+        h.git_host.fail_at.set("inbox");
+        assert!(matches!(
+            block_on(sync_inbox(&h.deps)),
+            Err(InboxError::GitHost(_))
+        ));
+        assert!(
+            current_inbox(&h.deps).expect("cached").is_some(),
+            "the last inbox stays available"
+        );
+    }
+}

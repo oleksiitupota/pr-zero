@@ -1,3 +1,8 @@
+<script lang="ts" module>
+  /** A link handed over from another screen; the nonce makes a repeated click count. */
+  export type ReviewRequest = { url: string; nonce: number };
+</script>
+
 <script lang="ts">
   import { commands } from '../../lib/bindings';
   import { t } from '../../lib/i18n';
@@ -6,8 +11,8 @@
   import type { AppError, Mode, PrLookup, PullRequest, ReviewOptions, RoleLayer, RunId } from '../../lib/types';
   import ErrorNotice from '../../shared/components/ErrorNotice.svelte';
 
-  type Props = { onopen: (runId: RunId) => void };
-  const { onopen }: Props = $props();
+  type Props = { onopen: (runId: RunId) => void; request: ReviewRequest | null };
+  const { onopen, request }: Props = $props();
   type Busy = 'lookup' | 'options' | 'start' | null;
 
   const stateKey: Record<PullRequest['state'], MessageKey> = {
@@ -29,8 +34,17 @@
   let busy = $state<Busy>(null);
   let error = $state<AppError | null>(null);
 
-  async function find(event: SubmitEvent) {
-    event.preventDefault();
+  let handledNonce = 0;
+  $effect(() => {
+    if (request && request.nonce !== handledNonce) {
+      handledNonce = request.nonce;
+      url = request.url;
+      void find();
+    }
+  });
+
+  async function find(event?: SubmitEvent) {
+    event?.preventDefault();
     busy = 'lookup';
     error = null;
     lookup = null;

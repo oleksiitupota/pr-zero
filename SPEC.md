@@ -235,7 +235,7 @@ pr-zero/
               grounding.rs, dedupe.rs, verdict.rs, snippet.rs, delta.rs, prompt.rs, session_settings.rs, run_folder.rs, run.rs, settings.rs,
               notify_diff.rs, run_state.rs, config.rs, diff_parser.rs}
     ports/   {git_host.rs, vcs.rs, terminal.rs, run_files.rs, role_catalog.rs, store.rs, notifier.rs, clock.rs,
-              run_ids.rs}
+              run_ids.rs}                       # src-tauri: + background.rs (фонові задачі без вікна)
     app/     {sync_inbox.rs, lookup_pr.rs, review_options.rs, review_context.rs, start_review.rs,
               ingest_review.rs, load_review.rs, update_compose.rs, post_review.rs, abandon_run.rs, cleanup.rs,
               settings.rs, runs.rs}
@@ -747,8 +747,9 @@ settings: { schemaVersion, pollIntervalSec, includeTeamRequests, showDrafts, rep
             clones: Record<repo, path>, binaries: { gh?, git? }, agents: AgentSpec[],  // шлях до claude — в AgentSpec.bin
             dataRoot, reviewLanguage, runTimeoutMin, retentionDays, autostart, showInDock,
             notifications: { reviewRequested, reviewOnMyPr, updatedAfterReview, agentReviewReady } }  // bool
-inbox:    { schemaVersion, lastSnapshot, notifiedEventIds: string[],        // обмежений, §8.4
+inbox:    { schemaVersion, seeded, notified: string[],                      // обмежений, §8.4; перший poll мовчить
             hidden: Record<prId, { headSha, requested, lastMyReviewId? }> } // «Сховати до оновлення»
+            // знімок інбоксу живе лише в пам'яті: стан рев'ю з GitHub на диск не пишеться (уточнено 2026-11-10)
 runs:     { schemaVersion, items: Record<runId, {        // schemaVersion 2 з 2026-11-10 (v1 читається)
             id, pr, title, headSha, mergeBase?, mode, roleIds, status:
             'preparing'|'running'|'ready'|'invalid'|'posted'|'abandoned', startedAt, error?, ownPr,
@@ -856,6 +857,22 @@ Claude Code 2.1.322, тестовий «код PR» з хуком, skill і `CLA
 - Хук з PR не виконався (файл-маркер не зʼявився); skill з PR недоступний; `CLAUDE.md` з PR не вплинув.
 - `deny: ["Bash"]` перекриває вужчий `allow: ["Bash(echo *)"]` — перевірено правилом у тому ж файлі налаштувань,
   не в `~/.claude/settings.json`.
+
+Перевірено 2026-11-10, **інбокс** (кроки 3–4, частково) — живий прогін на справжньому акаунті:
+- один GraphQL-запит з трьома пошуками; класифікація по 4 списках збіглася з очікуваною (0 / 3 / 0 / 1);
+- статус мого рев'ю на рядку, позначки re-requested / draft / «чернетка від агента»;
+- «Сховати до оновлення»: лічильник 3 → 2, після «Show again» назад; стан у `inbox.json`;
+- лічильник: текст біля іконки tray і бейдж на іконці в Dock (3);
+- перший poll нічого не сповіщає (7 подій лише запам'ятано); далі — лише нові події за id (тести на фейках);
+- фікстура `inbox.json` записана зі справжньої відповіді й повністю знеособлена.
+- Ще не зроблено з кроків 3–5: «+N комітів» і бейдж Smart Diff у рядку (ліниве `pr_details`); топ-5 PR у меню
+  tray; позначка «офлайн»; `stale` для запусків при новому HEAD; allowlist репозиторіїв; екран налаштувань
+  (опції `showDrafts`, `includeTeamRequests`, `pollIntervalSecs` уже є в settings v2, але без UI); SSO-банер з
+  назвою організації (зараз загальне повідомлення про SSO).
+- Обмеження: бейдж у Dock ставиться лише через вікно (API Tauri), тож при закритому вікні він не оновлюється
+  до наступного відкриття; текст біля іконки tray оновлюється завжди. Оновлення без вікна потребує виклику
+  AppKit через `unsafe` — це рішення за автором (правило «No unsafe»).
+- Клік по сповіщенню відкриває вікно, але ще не переходить на конкретний PR; живого сповіщення не було.
 
 Перевірено 2026-11-10, **ролі й режими** (кроки 6–7 без Re-review) — живий прогін діалогу на `dev-digest#2`:
 бейдж Smart Diff (`core 41 · wiring 7 · boilerplate 3 · large`), підказаний режим Deep, ролі проставлені за

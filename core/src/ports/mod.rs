@@ -2,6 +2,7 @@
 
 pub mod clock;
 pub mod git_host;
+pub mod notifier;
 pub mod role_catalog;
 pub mod run_files;
 pub mod run_ids;

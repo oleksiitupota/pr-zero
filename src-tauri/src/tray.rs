@@ -33,3 +33,21 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
         .build(app)?;
     Ok(())
 }
+
+/// The count next to the icon (macOS) and in the tooltip; nothing at zero.
+pub fn set_badge(app: &AppHandle, count: u32) {
+    let Some(tray) = app.tray_by_id(TRAY_ID) else {
+        return;
+    };
+    let title = (count > 0).then(|| count.to_string());
+    let tooltip = match count {
+        0 => TOOLTIP.to_owned(),
+        _ => format!("{TOOLTIP}: {count} waiting"),
+    };
+    if let Err(error) = tray
+        .set_title(title)
+        .and_then(|()| tray.set_tooltip(Some(tooltip)))
+    {
+        eprintln!("tray badge was not updated: {error}");
+    }
+}

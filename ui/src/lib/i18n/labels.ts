@@ -1,6 +1,31 @@
 // Maps backend enum values to message keys, so screens stay free of string switches.
-import type { ErrorKind, InvalidReason, Mode, RejectReason, RunStatus, Severity, Verdict } from '../types';
+import type {
+  ErrorKind,
+  InboxList,
+  InvalidReason,
+  Mode,
+  RejectReason,
+  ReviewState,
+  RunStatus,
+  Severity,
+  Verdict,
+} from '../types';
 import type { MessageKey } from './en';
+
+export const listKey: Record<InboxList, MessageKey> = {
+  needsMyReview: 'listNeedsMyReview',
+  updatedAfterMyReview: 'listUpdatedAfterMyReview',
+  changesRequested: 'listChangesRequested',
+  readyToMerge: 'listReadyToMerge',
+};
+
+export const reviewStateKey: Record<ReviewState, MessageKey> = {
+  approved: 'stateApproved',
+  changesRequested: 'stateChangesRequested',
+  commented: 'stateCommented',
+  dismissed: 'stateDismissed',
+  pending: 'statePending',
+};
 
 export const statusKey: Record<RunStatus, MessageKey> = {
   preparing: 'statusPreparing',

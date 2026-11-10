@@ -18,10 +18,19 @@ export const commands = {
 	updateCompose: (runId: RunId, change: ComposeChange_Deserialize) => typedError<ReviewView_Serialize, AppError_Serialize>(__TAURI_INVOKE("update_compose", { runId, change })),
 	/**  Publishes the accepted findings. Only ever called from the user's explicit click. */
 	postReview: (runId: RunId) => typedError<ReviewView_Serialize, AppError_Serialize>(__TAURI_INVOKE("post_review", { runId })),
+	/**  The inbox from the last poll; none until the first poll has finished. */
+	getInbox: () => typedError<Inbox_Serialize | null, AppError_Serialize>(__TAURI_INVOKE("get_inbox")),
+	/**  Polls the host now instead of waiting for the next round. */
+	refreshInbox: () => typedError<Inbox_Serialize, AppError_Serialize>(__TAURI_INVOKE("refresh_inbox")),
+	/**  Hides a pull request until it changes, or shows it again. */
+	setPrHidden: (prId: string, hidden: boolean) => typedError<Inbox_Serialize, AppError_Serialize>(__TAURI_INVOKE("set_pr_hidden", { prId, hidden })),
+	/**  Opens a pull request page in the system browser; nothing but the host's https pages. */
+	openInBrowser: (url: string) => typedError<null, AppError_Serialize>(__TAURI_INVOKE("open_in_browser", { url })),
 };
 
 /** Events */
 export const events = {
+	inboxUpdated: makeEvent<InboxUpdated, InboxUpdated>("inbox-updated"),
 	runUpdated: makeEvent<RunUpdated, RunUpdated>("run-updated"),
 };
 
@@ -138,6 +147,75 @@ export type Finding_Serialize = {
 	samePlace: boolean,
 };
 
+export type Inbox = Inbox_Serialize | Inbox_Deserialize;
+
+export type InboxItem = InboxItem_Serialize | InboxItem_Deserialize;
+
+export type InboxItem_Deserialize = {
+	id: string,
+	list: InboxList,
+	pr: PrRef,
+	title: string,
+	url: string,
+	author: string,
+	isDraft: boolean,
+	additions: number,
+	deletions: number,
+	changedFiles: number,
+	updatedAt: string,
+	/**  Review was requested again after I had already reviewed. */
+	reRequested: boolean,
+	myReview: MyReviewStatus_Deserialize,
+	/**  A run of the agent that is in progress or waiting for me. */
+	agentRun?: RunId | null,
+	hidden: boolean,
+	/**  Someone else's pull request: it can be reviewed, and hidden until it changes. */
+	reviewable: boolean,
+};
+
+export type InboxItem_Serialize = {
+	id: string,
+	list: InboxList,
+	pr: PrRef,
+	title: string,
+	url: string,
+	author: string,
+	isDraft: boolean,
+	additions: number,
+	deletions: number,
+	changedFiles: number,
+	updatedAt: string,
+	/**  Review was requested again after I had already reviewed. */
+	reRequested: boolean,
+	myReview: MyReviewStatus_Serialize,
+	/**  A run of the agent that is in progress or waiting for me. */
+	agentRun: RunId | null,
+	hidden: boolean,
+	/**  Someone else's pull request: it can be reviewed, and hidden until it changes. */
+	reviewable: boolean,
+};
+
+export type InboxList = "needsMyReview" | "updatedAfterMyReview" | "changesRequested" | "readyToMerge";
+
+/**  The inbox was polled again; an open window should reload it. */
+export type InboxUpdated = null;
+
+export type Inbox_Deserialize = {
+	viewer: string,
+	items: InboxItem_Deserialize[],
+	/**  Unique pull requests waiting for my review or updated after it, without hidden ones. */
+	badge: number,
+	notShown: number,
+};
+
+export type Inbox_Serialize = {
+	viewer: string,
+	items: InboxItem_Serialize[],
+	/**  Unique pull requests waiting for my review or updated after it, without hidden ones. */
+	badge: number,
+	notShown: number,
+};
+
 export type InvalidReason = "notJson" | "notAnObject" | "findingsNotArray" | "runIdMismatch" | "headShaMismatch";
 
 export type Mode = "quick" | "standard" | "deep" | "re-review";
@@ -147,6 +225,20 @@ export type ModePreset = {
 	/**  Roles ticked by default when this mode is chosen. */
 	roleIds: string[],
 };
+
+export type MyReviewStatus = MyReviewStatus_Serialize | MyReviewStatus_Deserialize;
+
+export type MyReviewStatus_Deserialize = { kind: "notReviewed" } | 
+/**  My review covers the current head. */
+{ kind: "reviewed"; state: ReviewState; at?: string | null } | 
+/**  Commits were added, or history was rewritten, after my review. */
+{ kind: "reviewedThenUpdated"; state: ReviewState };
+
+export type MyReviewStatus_Serialize = { kind: "notReviewed" } | 
+/**  My review covers the current head. */
+{ kind: "reviewed"; state: ReviewState; at: string | null } | 
+/**  Commits were added, or history was rewritten, after my review. */
+{ kind: "reviewedThenUpdated"; state: ReviewState };
 
 export type PrLookup = PrLookup_Serialize | PrLookup_Deserialize;
 
@@ -224,6 +316,8 @@ export type ReviewOptions = {
 	/**  Role files that could not be read and were left out. */
 	skippedRoleFiles: string[],
 };
+
+export type ReviewState = "approved" | "changesRequested" | "commented" | "dismissed" | "pending";
 
 export type ReviewView = ReviewView_Serialize | ReviewView_Deserialize;
 

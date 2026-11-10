@@ -6,6 +6,7 @@
 mod adapters;
 #[cfg(target_os = "macos")]
 mod app_menu;
+mod background;
 mod bootstrap;
 mod ipc;
 mod tray;

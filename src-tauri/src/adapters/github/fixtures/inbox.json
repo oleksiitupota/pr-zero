@@ -1,0 +1,421 @@
+{
+  "data": {
+    "requested": {
+      "issueCount": 0,
+      "nodes": []
+    },
+    "reviewed": {
+      "issueCount": 4,
+      "nodes": [
+        {
+          "id": "PR_0001",
+          "number": 101,
+          "title": "Pull request 101",
+          "url": "https://github.com/acme/repo1/pull/101",
+          "isDraft": false,
+          "author": {
+            "login": "user1"
+          },
+          "repository": {
+            "nameWithOwner": "acme/repo1"
+          },
+          "headRefOid": "0da474d6ab1adda2fffa629db0b933475a41d8e3",
+          "additions": 1,
+          "deletions": 1,
+          "changedFiles": 1,
+          "updatedAt": "2026-11-10T08:50:10Z",
+          "reviewDecision": "APPROVED",
+          "myReviews": {
+            "nodes": [
+              {
+                "id": "REV_0002",
+                "state": "APPROVED",
+                "body": "Review text.",
+                "submittedAt": "2026-11-10T08:50:10Z",
+                "author": {
+                  "login": "octocat"
+                },
+                "commit": {
+                  "oid": "0da474d6ab1adda2fffa629db0b933475a41d8e3"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "id": "PR_0003",
+          "number": 102,
+          "title": "Pull request 102",
+          "url": "https://github.com/acme/repo2/pull/102",
+          "isDraft": false,
+          "author": {
+            "login": "user1"
+          },
+          "repository": {
+            "nameWithOwner": "acme/repo2"
+          },
+          "headRefOid": "4e02f0e25b7a0636f89fda3077feb90fdfa191a4",
+          "additions": 1,
+          "deletions": 2,
+          "changedFiles": 1,
+          "updatedAt": "2026-11-06T12:09:10Z",
+          "reviewDecision": "APPROVED",
+          "myReviews": {
+            "nodes": [
+              {
+                "id": "REV_0004",
+                "state": "APPROVED",
+                "body": "Review text.",
+                "submittedAt": "2026-11-06T11:19:50Z",
+                "author": {
+                  "login": "octocat"
+                },
+                "commit": {
+                  "oid": "15c1501264347fbc446c07d6fdc70ba5e528e558"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "id": "PR_0005",
+          "number": 103,
+          "title": "Pull request 103",
+          "url": "https://github.com/acme/repo3/pull/103",
+          "isDraft": false,
+          "author": {
+            "login": "user1"
+          },
+          "repository": {
+            "nameWithOwner": "acme/repo3"
+          },
+          "headRefOid": "f104c7d2f6344f17c5df40c3511de5b332a5baee",
+          "additions": 216,
+          "deletions": 6,
+          "changedFiles": 8,
+          "updatedAt": "2026-11-10T18:25:08Z",
+          "reviewDecision": null,
+          "myReviews": {
+            "nodes": [
+              {
+                "id": "REV_0006",
+                "state": "COMMENTED",
+                "body": "Review text.",
+                "submittedAt": "2026-11-06T11:20:19Z",
+                "author": {
+                  "login": "octocat"
+                },
+                "commit": {
+                  "oid": "7f7d5b9825360b13377b7f7be183e1d3f9b141f3"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "id": "PR_0007",
+          "number": 104,
+          "title": "Pull request 104",
+          "url": "https://github.com/acme/repo3/pull/104",
+          "isDraft": false,
+          "author": {
+            "login": "user2"
+          },
+          "repository": {
+            "nameWithOwner": "acme/repo3"
+          },
+          "headRefOid": "5607a0d63a6a194296dea02735f0c353856a3207",
+          "additions": 641,
+          "deletions": 99,
+          "changedFiles": 45,
+          "updatedAt": "2026-11-10T09:16:28Z",
+          "reviewDecision": "CHANGES_REQUESTED",
+          "myReviews": {
+            "nodes": [
+              {
+                "id": "REV_0008",
+                "state": "COMMENTED",
+                "body": "",
+                "submittedAt": "2026-11-02T10:34:54Z",
+                "author": {
+                  "login": "octocat"
+                },
+                "commit": {
+                  "oid": "9326a5d789f2ed5e0fdd73150c3a7a0cd92c6161"
+                }
+              },
+              {
+                "id": "REV_0009",
+                "state": "APPROVED",
+                "body": "Review text.",
+                "submittedAt": "2026-11-02T10:34:56Z",
+                "author": {
+                  "login": "octocat"
+                },
+                "commit": {
+                  "oid": "9326a5d789f2ed5e0fdd73150c3a7a0cd92c6161"
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "mine": {
+      "issueCount": 5,
+      "nodes": [
+        {
+          "id": "PR_0010",
+          "number": 105,
+          "title": "Pull request 105",
+          "url": "https://github.com/acme/repo2/pull/105",
+          "isDraft": false,
+          "author": {
+            "login": "octocat"
+          },
+          "repository": {
+            "nameWithOwner": "acme/repo2"
+          },
+          "headRefOid": "420969055eb968b3a42f7432f28fce9aab7e5679",
+          "additions": 72,
+          "deletions": 15,
+          "changedFiles": 4,
+          "updatedAt": "2026-11-10T14:15:47Z",
+          "reviewDecision": null,
+          "latestOpinionatedReviews": {
+            "nodes": []
+          },
+          "reviews": {
+            "nodes": []
+          }
+        },
+        {
+          "id": "PR_0011",
+          "number": 106,
+          "title": "Pull request 106",
+          "url": "https://github.com/acme/repo3/pull/106",
+          "isDraft": false,
+          "author": {
+            "login": "octocat"
+          },
+          "repository": {
+            "nameWithOwner": "acme/repo3"
+          },
+          "headRefOid": "eabe92a5876dd132d57939338379cb66e7df94fe",
+          "additions": 508,
+          "deletions": 110,
+          "changedFiles": 15,
+          "updatedAt": "2026-11-10T15:30:43Z",
+          "reviewDecision": "APPROVED",
+          "latestOpinionatedReviews": {
+            "nodes": [
+              {
+                "state": "APPROVED"
+              }
+            ]
+          },
+          "reviews": {
+            "nodes": [
+              {
+                "id": "REV_0012",
+                "state": "COMMENTED",
+                "body": "Review text.",
+                "submittedAt": "2026-11-10T13:18:59Z",
+                "author": {
+                  "login": "user3"
+                },
+                "commit": {
+                  "oid": "c562353131d1a98792be29eb8c6b544c8a2ba2d9"
+                }
+              },
+              {
+                "id": "REV_0013",
+                "state": "COMMENTED",
+                "body": "",
+                "submittedAt": "2026-11-10T14:50:51Z",
+                "author": {
+                  "login": "octocat"
+                },
+                "commit": {
+                  "oid": "c562353131d1a98792be29eb8c6b544c8a2ba2d9"
+                }
+              },
+              {
+                "id": "REV_0014",
+                "state": "COMMENTED",
+                "body": "",
+                "submittedAt": "2026-11-10T14:50:54Z",
+                "author": {
+                  "login": "octocat"
+                },
+                "commit": {
+                  "oid": "977f448676645ec49d5a5865c87455182f9dc5d2"
+                }
+              },
+              {
+                "id": "REV_0015",
+                "state": "COMMENTED",
+                "body": "",
+                "submittedAt": "2026-11-10T14:50:56Z",
+                "author": {
+                  "login": "octocat"
+                },
+                "commit": {
+                  "oid": "977f448676645ec49d5a5865c87455182f9dc5d2"
+                }
+              },
+              {
+                "id": "REV_0016",
+                "state": "COMMENTED",
+                "body": "",
+                "submittedAt": "2026-11-10T14:50:59Z",
+                "author": {
+                  "login": "octocat"
+                },
+                "commit": {
+                  "oid": "977f448676645ec49d5a5865c87455182f9dc5d2"
+                }
+              },
+              {
+                "id": "REV_0017",
+                "state": "COMMENTED",
+                "body": "",
+                "submittedAt": "2026-11-10T14:51:01Z",
+                "author": {
+                  "login": "octocat"
+                },
+                "commit": {
+                  "oid": "977f448676645ec49d5a5865c87455182f9dc5d2"
+                }
+              },
+              {
+                "id": "REV_0018",
+                "state": "COMMENTED",
+                "body": "Review text.",
+                "submittedAt": "2026-11-10T14:59:23Z",
+                "author": {
+                  "login": "user4"
+                },
+                "commit": {
+                  "oid": "977f448676645ec49d5a5865c87455182f9dc5d2"
+                }
+              },
+              {
+                "id": "REV_0019",
+                "state": "COMMENTED",
+                "body": "Review text.",
+                "submittedAt": "2026-11-10T15:20:18Z",
+                "author": {
+                  "login": "user3"
+                },
+                "commit": {
+                  "oid": "eabe92a5876dd132d57939338379cb66e7df94fe"
+                }
+              },
+              {
+                "id": "REV_0020",
+                "state": "APPROVED",
+                "body": "",
+                "submittedAt": "2026-11-10T15:30:43Z",
+                "author": {
+                  "login": "user3"
+                },
+                "commit": {
+                  "oid": "eabe92a5876dd132d57939338379cb66e7df94fe"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "id": "PR_0021",
+          "number": 107,
+          "title": "Pull request 107",
+          "url": "https://github.com/acme/repo4/pull/107",
+          "isDraft": false,
+          "author": {
+            "login": "octocat"
+          },
+          "repository": {
+            "nameWithOwner": "acme/repo4"
+          },
+          "headRefOid": "6702721562dcae934308a1fa1455d4c85fb67145",
+          "additions": 2194,
+          "deletions": 63,
+          "changedFiles": 70,
+          "updatedAt": "2026-11-10T18:34:54Z",
+          "reviewDecision": null,
+          "latestOpinionatedReviews": {
+            "nodes": []
+          },
+          "reviews": {
+            "nodes": [
+              {
+                "id": "REV_0022",
+                "state": "COMMENTED",
+                "body": "Review text.",
+                "submittedAt": "2026-11-10T18:34:54Z",
+                "author": {
+                  "login": "octocat"
+                },
+                "commit": {
+                  "oid": "6702721562dcae934308a1fa1455d4c85fb67145"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "id": "PR_0023",
+          "number": 108,
+          "title": "Pull request 108",
+          "url": "https://github.com/acme/repo4/pull/108",
+          "isDraft": false,
+          "author": {
+            "login": "octocat"
+          },
+          "repository": {
+            "nameWithOwner": "acme/repo4"
+          },
+          "headRefOid": "5a915d770a04da1095b36ecf2c1239143dc74b01",
+          "additions": 2539,
+          "deletions": 8,
+          "changedFiles": 51,
+          "updatedAt": "2026-06-28T18:37:28Z",
+          "reviewDecision": null,
+          "latestOpinionatedReviews": {
+            "nodes": []
+          },
+          "reviews": {
+            "nodes": []
+          }
+        },
+        {
+          "id": "PR_0024",
+          "number": 109,
+          "title": "Pull request 109",
+          "url": "https://github.com/acme/repo4/pull/109",
+          "isDraft": false,
+          "author": {
+            "login": "octocat"
+          },
+          "repository": {
+            "nameWithOwner": "acme/repo4"
+          },
+          "headRefOid": "79d32b3e2df13e1279b3bb250eb5029c9e36c1d6",
+          "additions": 4869,
+          "deletions": 26,
+          "changedFiles": 65,
+          "updatedAt": "2026-06-28T16:51:04Z",
+          "reviewDecision": null,
+          "latestOpinionatedReviews": {
+            "nodes": []
+          },
+          "reviews": {
+            "nodes": []
+          }
+        }
+      ]
+    }
+  }
+}

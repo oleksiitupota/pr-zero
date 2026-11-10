@@ -8,14 +8,17 @@ use pr_zero_core::app::post_review::post_review as post_review_use_case;
 use pr_zero_core::app::review_options::{review_options as review_options_use_case, ReviewOptions};
 use pr_zero_core::app::runs;
 use pr_zero_core::app::start_review::{start_review as start_review_use_case, StartReviewInput};
+use pr_zero_core::app::sync_inbox::{current_inbox, set_hidden};
 use pr_zero_core::app::update_compose::update_compose as update_compose_use_case;
 use pr_zero_core::domain::compose::ComposeChange;
+use pr_zero_core::domain::inbox::Inbox;
 use pr_zero_core::domain::pr::{PrRef, RunId};
 use pr_zero_core::domain::run::Run;
 use tauri::State;
 
 use super::dto::{AppInfo, StartReviewRequest};
 use super::error::AppError;
+use crate::background;
 use crate::bootstrap::AppState;
 
 #[tauri::command]
@@ -111,3 +114,48 @@ pub async fn post_review(
     post_review_use_case(&deps, &run_id).await?;
     Ok(load_review_use_case(&deps, &run_id).await?)
 }
+
+/// The inbox from the last poll; none until the first poll has finished.
+#[tauri::command]
+#[specta::specta]
+pub async fn get_inbox(state: State<'_, AppState>) -> Result<Option<Inbox>, AppError> {
+    let deps = state.deps().await?;
+    Ok(current_inbox(&deps)?)
+}
+
+/// Polls the host now instead of waiting for the next round.
+#[tauri::command]
+#[specta::specta]
+pub async fn refresh_inbox(app: tauri::AppHandle) -> Result<Inbox, AppError> {
+    background::refresh_inbox(&app).await
+}
+
+/// Hides a pull request until it changes, or shows it again.
+#[tauri::command]
+#[specta::specta]
+pub async fn set_pr_hidden(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    pr_id: String,
+    hidden: bool,
+) -> Result<Inbox, AppError> {
+    let deps = state.deps().await?;
+    let inbox = set_hidden(&deps, &pr_id, hidden)?;
+    background::publish_inbox(&app, &inbox);
+    Ok(inbox)
+}
+
+/// Opens a pull request page in the system browser; nothing but the host's https pages.
+#[tauri::command]
+#[specta::specta]
+pub fn open_in_browser(app: tauri::AppHandle, url: String) -> Result<(), AppError> {
+    use tauri_plugin_opener::OpenerExt;
+    if !url.starts_with(ALLOWED_URL_PREFIX) {
+        return Err(AppError::invalid_input("only GitHub pages can be opened"));
+    }
+    app.opener()
+        .open_url(url, None::<&str>)
+        .map_err(AppError::internal)
+}
+
+const ALLOWED_URL_PREFIX: &str = "https://github.com/";

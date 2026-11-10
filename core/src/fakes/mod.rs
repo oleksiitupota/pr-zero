@@ -10,12 +10,15 @@ use async_trait::async_trait;
 use crate::app::Deps;
 use crate::domain::compose::OutgoingReview;
 use crate::domain::config::Config;
+use crate::domain::inbox::InboxSnapshot;
+use crate::domain::notify_diff::Notification;
 use crate::domain::pr::{PrRef, PrState, PullRequest, RunId, Sha, Timestamp};
 use crate::domain::roles::{RoleLayer, RoleSource};
 use crate::domain::run::{DataLayout, Launch};
 use crate::domain::run_folder::RunFile;
 use crate::ports::clock::Clock;
-use crate::ports::git_host::{GitHost, GitHostError, PostedReview};
+use crate::ports::git_host::{GitHost, GitHostError, InboxScope, PostedReview};
+use crate::ports::notifier::{Notifier, NotifierError};
 use crate::ports::role_catalog::{RoleCatalog, RoleCatalogError};
 use crate::ports::run_files::{AgentOutput, RunFiles, RunFilesError};
 use crate::ports::run_ids::RunIds;
@@ -82,10 +85,36 @@ pub struct FakeGitHost {
     /// Every review the host was asked to publish, accepted or not.
     pub post_attempts: Mutex<Vec<OutgoingReview>>,
     pub fail_at: FailAt,
+    inbox: Mutex<InboxSnapshot>,
+}
+
+impl FakeGitHost {
+    pub fn set_inbox(&self, snapshot: InboxSnapshot) {
+        *self.inbox.lock().expect("lock") = snapshot;
+    }
+}
+
+#[derive(Default)]
+pub struct FakeNotifier {
+    pub sent: Mutex<Vec<Notification>>,
+}
+
+impl Notifier for FakeNotifier {
+    fn notify(&self, notification: &Notification) -> Result<(), NotifierError> {
+        self.sent.lock().expect("lock").push(notification.clone());
+        Ok(())
+    }
 }
 
 #[async_trait]
 impl GitHost for FakeGitHost {
+    async fn inbox(&self, _scope: &InboxScope) -> Result<InboxSnapshot, GitHostError> {
+        if self.fail_at.hits("inbox") {
+            return Err(GitHostError::Failed("offline".into()));
+        }
+        Ok(self.inbox.lock().expect("lock").clone())
+    }
+
     async fn pr(&self, _pr: &PrRef) -> Result<PullRequest, GitHostError> {
         self.response.lock().expect("lock").clone()
     }
@@ -361,6 +390,7 @@ pub struct Harness {
     pub vcs: Arc<FakeVcs>,
     pub terminal: Arc<FakeTerminal>,
     pub run_files: Arc<FakeRunFiles>,
+    pub notifier: Arc<FakeNotifier>,
 }
 
 pub fn harness() -> Harness {
@@ -369,7 +399,9 @@ pub fn harness() -> Harness {
         reviews: Mutex::default(),
         post_attempts: Mutex::default(),
         fail_at: FailAt::default(),
+        inbox: Mutex::default(),
     });
+    let notifier = Arc::new(FakeNotifier::default());
     let vcs = Arc::new(FakeVcs::default());
     let terminal = Arc::new(FakeTerminal::default());
     let run_files = Arc::new(FakeRunFiles::default());
@@ -383,9 +415,11 @@ pub fn harness() -> Harness {
         store,
         clock: Arc::new(FixedClock(1_800_000_000_000)),
         run_ids: Arc::new(SeqRunIds::default()),
+        notifier: notifier.clone(),
         layout: DataLayout::new("/data/.pr-zero"),
         config: Config::default(),
         state_lock: Mutex::new(()),
+        inbox_cache: Mutex::new(None),
     };
     Harness {
         deps,
@@ -393,5 +427,6 @@ pub fn harness() -> Harness {
         vcs,
         terminal,
         run_files,
+        notifier,
     }
 }

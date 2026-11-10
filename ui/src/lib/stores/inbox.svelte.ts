@@ -1,0 +1,47 @@
+import { commands, events } from '../bindings';
+import type { AppError, Inbox } from '../types';
+
+/** The inbox as the backend last saw it; the backend polls, this only mirrors. */
+class InboxStore {
+  inbox = $state<Inbox | null>(null);
+  error = $state<AppError | null>(null);
+  refreshing = $state(false);
+
+  /** Shows what the last poll found; asks for a poll when there has been none yet. */
+  async load(): Promise<void> {
+    const result = await commands.getInbox();
+    if (result.status === 'error') {
+      this.error = result.error;
+    } else if (result.data) {
+      this.inbox = result.data;
+      this.error = null;
+    } else {
+      await this.refresh();
+    }
+  }
+
+  async refresh(): Promise<void> {
+    this.refreshing = true;
+    this.accept(await commands.refreshInbox());
+    this.refreshing = false;
+  }
+
+  async setHidden(prId: string, hidden: boolean): Promise<void> {
+    this.accept(await commands.setPrHidden(prId, hidden));
+  }
+
+  async listen(): Promise<() => void> {
+    return events.inboxUpdated.listen(() => void this.load());
+  }
+
+  private accept(result: Awaited<ReturnType<typeof commands.refreshInbox>>): void {
+    if (result.status === 'ok') {
+      this.inbox = result.data;
+      this.error = null;
+    } else {
+      this.error = result.error;
+    }
+  }
+}
+
+export const inbox = new InboxStore();

@@ -18,7 +18,25 @@ pub fn open_main(app: &AppHandle) -> tauri::Result<()> {
     };
     window.unminimize()?;
     window.show()?;
-    window.set_focus()
+    window.set_focus()?;
+    // A window created just now has not seen the current count yet.
+    let badge = app
+        .state::<crate::bootstrap::AppState>()
+        .badge
+        .load(std::sync::atomic::Ordering::Relaxed);
+    set_badge(app, badge);
+    Ok(())
+}
+
+/// The Dock or taskbar badge. It can only be set through a window, so it waits for one.
+pub fn set_badge(app: &AppHandle, count: u32) {
+    let Some(window) = app.get_webview_window(MAIN_LABEL) else {
+        return;
+    };
+    let value = (count > 0).then_some(i64::from(count));
+    if let Err(error) = window.set_badge_count(value) {
+        eprintln!("window badge was not updated: {error}");
+    }
 }
 
 /// For callers that have nowhere to return an error to (tray, second launch).

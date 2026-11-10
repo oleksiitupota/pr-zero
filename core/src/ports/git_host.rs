@@ -1,6 +1,7 @@
 use async_trait::async_trait;
 
 use crate::domain::compose::OutgoingReview;
+use crate::domain::inbox::InboxSnapshot;
 use crate::domain::pr::{PrRef, PullRequest, Sha};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -18,6 +19,13 @@ pub enum GitHostError {
     Failed(String),
 }
 
+/// Which review requests count as "for me".
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InboxScope {
+    /// Also requests addressed to a team I belong to.
+    pub include_team_requests: bool,
+}
+
 /// A review that exists on the host.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PostedReview {
@@ -27,6 +35,8 @@ pub struct PostedReview {
 
 #[async_trait]
 pub trait GitHost: Send + Sync {
+    /// The pull requests waiting for my review, reviewed by me, and written by me.
+    async fn inbox(&self, scope: &InboxScope) -> Result<InboxSnapshot, GitHostError>;
     async fn pr(&self, pr: &PrRef) -> Result<PullRequest, GitHostError>;
     /// The viewer's submitted reviews on one commit; used to avoid publishing the same review twice.
     async fn my_reviews_on(

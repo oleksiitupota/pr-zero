@@ -23,6 +23,10 @@ pub struct Config {
     /// Role and rule files read from the base branch: how many, and how large each may be.
     pub max_repo_files: usize,
     pub max_repo_file_bytes: usize,
+    /// How many announced events are remembered, so each is announced once.
+    pub max_notified_events: usize,
+    /// The fastest the inbox may be polled, whatever the settings say.
+    pub min_poll_interval_secs: u64,
 }
 
 impl Default for Config {
@@ -40,6 +44,8 @@ impl Default for Config {
             standard_extra_roles: 2,
             max_repo_files: 50,
             max_repo_file_bytes: 64 * 1024,
+            max_notified_events: 2000,
+            min_poll_interval_secs: 60,
         }
     }
 }
