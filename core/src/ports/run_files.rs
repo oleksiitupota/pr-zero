@@ -1,0 +1,21 @@
+use crate::domain::pr::RunId;
+use crate::domain::run_folder::RunFile;
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("run folder: {0}")]
+pub struct RunFilesError(pub String);
+
+/// What the agent has written so far.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgentOutput {
+    pub review: Option<String>,
+    /// Content of the completion marker; present once the agent says it is finished.
+    pub done: Option<String>,
+}
+
+pub trait RunFiles: Send + Sync {
+    /// Creates the run folder (and the shared session folder) and writes the files into it.
+    fn write(&self, run: &RunId, files: &[RunFile]) -> Result<(), RunFilesError>;
+    fn read_output(&self, run: &RunId) -> Result<AgentOutput, RunFilesError>;
+    fn remove(&self, run: &RunId) -> Result<(), RunFilesError>;
+}

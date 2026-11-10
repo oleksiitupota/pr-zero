@@ -2,4 +2,6 @@
 
 pub mod app;
 pub mod domain;
+#[cfg(test)]
+pub(crate) mod fakes;
 pub mod ports;

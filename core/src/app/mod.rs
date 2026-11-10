@@ -1,1 +1,37 @@
 //! Use cases: orchestrate ports and domain functions.
+
+pub mod abandon_run;
+pub mod ingest_review;
+pub mod load_review;
+pub mod runs;
+pub mod settings;
+pub mod start_review;
+
+use std::sync::{Arc, Mutex};
+
+use crate::domain::config::Config;
+use crate::domain::run::DataLayout;
+use crate::ports::clock::Clock;
+use crate::ports::git_host::GitHost;
+use crate::ports::role_catalog::RoleCatalog;
+use crate::ports::run_files::RunFiles;
+use crate::ports::run_ids::RunIds;
+use crate::ports::store::Store;
+use crate::ports::terminal::TerminalLauncher;
+use crate::ports::vcs::Vcs;
+
+/// Everything a use case may touch; assembled once in the composition root.
+pub struct Deps {
+    pub git_host: Arc<dyn GitHost>,
+    pub vcs: Arc<dyn Vcs>,
+    pub terminal: Arc<dyn TerminalLauncher>,
+    pub run_files: Arc<dyn RunFiles>,
+    pub roles: Arc<dyn RoleCatalog>,
+    pub store: Arc<dyn Store>,
+    pub clock: Arc<dyn Clock>,
+    pub run_ids: Arc<dyn RunIds>,
+    pub layout: DataLayout,
+    pub config: Config,
+    /// Serializes read-modify-write cycles on stored documents.
+    pub state_lock: Mutex<()>,
+}

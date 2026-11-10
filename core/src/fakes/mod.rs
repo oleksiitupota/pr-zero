@@ -1,0 +1,291 @@
+//! In-memory stand-ins for the ports, for use case tests.
+
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
+
+use async_trait::async_trait;
+
+use crate::app::Deps;
+use crate::domain::config::Config;
+use crate::domain::pr::{PrRef, PrState, PullRequest, RunId, Sha, Timestamp};
+use crate::domain::run::{DataLayout, Launch};
+use crate::domain::run_folder::RunFile;
+use crate::ports::clock::Clock;
+use crate::ports::git_host::{GitHost, GitHostError};
+use crate::ports::role_catalog::{RoleCatalog, RoleCatalogError, RoleSource};
+use crate::ports::run_files::{AgentOutput, RunFiles, RunFilesError};
+use crate::ports::run_ids::RunIds;
+use crate::ports::store::{Store, StoreError};
+use crate::ports::terminal::{TerminalError, TerminalLauncher};
+use crate::ports::vcs::{FetchedPr, Vcs, VcsError};
+
+pub const PATCH: &str = include_str!("../../tests/fixtures/pr-basic.patch");
+pub const REVIEW: &str = include_str!("../../tests/fixtures/review-basic.json");
+pub const FETCHED_HEAD: &str = "a7a304b0c1";
+pub const MERGE_BASE: &str = "9c48aa6000";
+
+pub fn sample_pr() -> PrRef {
+    PrRef {
+        owner: "acme".into(),
+        repo: "web".into(),
+        number: 42,
+    }
+}
+
+pub fn sample_pull_request() -> PullRequest {
+    PullRequest {
+        pr: sample_pr(),
+        title: "Add user delete".into(),
+        description: "Adds delete.".into(),
+        url: "https://github.com/acme/web/pull/42".into(),
+        author: "alice".into(),
+        head_sha: Sha::new("stale-head-from-api"),
+        head_ref: "feature/delete-user".into(),
+        base_ref: "main".into(),
+        state: PrState::Open,
+        is_draft: false,
+        additions: 18,
+        deletions: 6,
+        changed_files: 7,
+        viewer_is_author: false,
+    }
+}
+
+/// Names the step that should fail, to test every failure path of a use case.
+#[derive(Default)]
+pub struct FailAt(Mutex<Option<&'static str>>);
+
+impl FailAt {
+    pub fn set(&self, step: &'static str) {
+        *self.0.lock().expect("lock") = Some(step);
+    }
+
+    fn hits(&self, step: &str) -> bool {
+        *self.0.lock().expect("lock") == Some(step)
+    }
+}
+
+pub struct FakeGitHost {
+    pub response: Mutex<Result<PullRequest, GitHostError>>,
+}
+
+#[async_trait]
+impl GitHost for FakeGitHost {
+    async fn pr(&self, _pr: &PrRef) -> Result<PullRequest, GitHostError> {
+        self.response.lock().expect("lock").clone()
+    }
+}
+
+#[derive(Default)]
+pub struct FakeVcs {
+    pub calls: Mutex<Vec<String>>,
+    pub fail_at: FailAt,
+}
+
+impl FakeVcs {
+    fn record(&self, step: &str, detail: String) -> Result<(), VcsError> {
+        self.calls
+            .lock()
+            .expect("lock")
+            .push(format!("{step} {detail}"));
+        if self.fail_at.hits(step) {
+            return Err(VcsError::Failed(format!("{step} broke")));
+        }
+        Ok(())
+    }
+}
+
+#[async_trait]
+impl Vcs for FakeVcs {
+    async fn fetch_pr(
+        &self,
+        clone: &Path,
+        pr: &PrRef,
+        base_ref: &str,
+    ) -> Result<FetchedPr, VcsError> {
+        self.record(
+            "fetch",
+            format!("{} #{} {base_ref}", clone.display(), pr.number),
+        )?;
+        Ok(FetchedPr {
+            head: Sha::new(FETCHED_HEAD),
+            merge_base: Sha::new(MERGE_BASE),
+        })
+    }
+
+    async fn add_worktree(&self, _clone: &Path, at: &Sha, path: &Path) -> Result<(), VcsError> {
+        self.record("worktree", format!("{} {}", at.as_str(), path.display()))
+    }
+
+    async fn diff(&self, _clone: &Path, from: &Sha, to: &Sha) -> Result<String, VcsError> {
+        self.record("diff", format!("{}..{}", from.as_str(), to.as_str()))?;
+        Ok(PATCH.to_owned())
+    }
+
+    async fn remove_worktree(&self, _clone: &Path, path: &Path) -> Result<(), VcsError> {
+        self.record("remove-worktree", path.display().to_string())
+    }
+}
+
+#[derive(Default)]
+pub struct FakeTerminal {
+    pub launches: Mutex<Vec<Launch>>,
+    pub fail_at: FailAt,
+}
+
+impl TerminalLauncher for FakeTerminal {
+    fn open(&self, launch: &Launch) -> Result<(), TerminalError> {
+        if self.fail_at.hits("open") {
+            return Err(TerminalError("open broke".into()));
+        }
+        self.launches.lock().expect("lock").push(launch.clone());
+        Ok(())
+    }
+}
+
+#[derive(Default)]
+pub struct FakeRunFiles {
+    pub written: Mutex<BTreeMap<String, Vec<RunFile>>>,
+    pub output: Mutex<BTreeMap<String, AgentOutput>>,
+    pub fail_at: FailAt,
+}
+
+impl FakeRunFiles {
+    /// Plays the agent: leaves an output file and, optionally, the completion marker.
+    pub fn agent_writes(&self, run: &RunId, review: Option<&str>, done: bool) {
+        let output = AgentOutput {
+            review: review.map(str::to_owned),
+            done: done.then(|| run.as_str().to_owned()),
+        };
+        self.output
+            .lock()
+            .expect("lock")
+            .insert(run.as_str().to_owned(), output);
+    }
+}
+
+impl RunFiles for FakeRunFiles {
+    fn write(&self, run: &RunId, files: &[RunFile]) -> Result<(), RunFilesError> {
+        if self.fail_at.hits("write") {
+            return Err(RunFilesError("write broke".into()));
+        }
+        self.written
+            .lock()
+            .expect("lock")
+            .insert(run.as_str().to_owned(), files.to_vec());
+        Ok(())
+    }
+
+    fn read_output(&self, run: &RunId) -> Result<AgentOutput, RunFilesError> {
+        let empty = AgentOutput {
+            review: None,
+            done: None,
+        };
+        Ok(self
+            .output
+            .lock()
+            .expect("lock")
+            .get(run.as_str())
+            .cloned()
+            .unwrap_or(empty))
+    }
+
+    fn remove(&self, run: &RunId) -> Result<(), RunFilesError> {
+        self.written.lock().expect("lock").remove(run.as_str());
+        Ok(())
+    }
+}
+
+pub struct FakeCatalog;
+
+impl RoleCatalog for FakeCatalog {
+    fn role_sources(&self) -> Result<Vec<RoleSource>, RoleCatalogError> {
+        Ok(vec![RoleSource {
+            name: "built-in/general.md".into(),
+            text: include_str!("../../../assets/roles/general.md").into(),
+        }])
+    }
+
+    fn session_settings_template(&self) -> Result<String, RoleCatalogError> {
+        Ok(include_str!("../../../assets/session-settings.template.json").into())
+    }
+}
+
+#[derive(Default)]
+pub struct FakeStore(pub Mutex<BTreeMap<String, String>>);
+
+impl Store for FakeStore {
+    fn load(&self, key: &str) -> Result<Option<String>, StoreError> {
+        Ok(self.0.lock().expect("lock").get(key).cloned())
+    }
+
+    fn save(&self, key: &str, json: &str) -> Result<(), StoreError> {
+        self.0
+            .lock()
+            .expect("lock")
+            .insert(key.to_owned(), json.to_owned());
+        Ok(())
+    }
+}
+
+pub struct FixedClock(pub i64);
+
+impl Clock for FixedClock {
+    fn now(&self) -> Timestamp {
+        Timestamp(self.0)
+    }
+}
+
+/// Ids "run00001", "run00002", ...
+#[derive(Default)]
+pub struct SeqRunIds(AtomicU32);
+
+impl RunIds for SeqRunIds {
+    fn next(&self) -> RunId {
+        RunId::new(format!(
+            "run{:05}",
+            self.0.fetch_add(1, Ordering::SeqCst) + 1
+        ))
+    }
+}
+
+/// The use case dependencies plus handles to the fakes behind them.
+pub struct Harness {
+    pub deps: Deps,
+    pub git_host: Arc<FakeGitHost>,
+    pub vcs: Arc<FakeVcs>,
+    pub terminal: Arc<FakeTerminal>,
+    pub run_files: Arc<FakeRunFiles>,
+}
+
+pub fn harness() -> Harness {
+    let git_host = Arc::new(FakeGitHost {
+        response: Mutex::new(Ok(sample_pull_request())),
+    });
+    let vcs = Arc::new(FakeVcs::default());
+    let terminal = Arc::new(FakeTerminal::default());
+    let run_files = Arc::new(FakeRunFiles::default());
+    let store = Arc::new(FakeStore::default());
+    let deps = Deps {
+        git_host: git_host.clone(),
+        vcs: vcs.clone(),
+        terminal: terminal.clone(),
+        run_files: run_files.clone(),
+        roles: Arc::new(FakeCatalog),
+        store,
+        clock: Arc::new(FixedClock(1_800_000_000_000)),
+        run_ids: Arc::new(SeqRunIds::default()),
+        layout: DataLayout::new("/data/.pr-zero"),
+        config: Config::default(),
+        state_lock: Mutex::new(()),
+    };
+    Harness {
+        deps,
+        git_host,
+        vcs,
+        terminal,
+        run_files,
+    }
+}

@@ -1,0 +1,174 @@
+//! A review run: one agent session for one commit of one pull request.
+
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+
+use super::pr::{PrRef, RunId, Sha, Timestamp};
+use super::review::Mode;
+use super::run_folder::{PROMPT_FILE, SETTINGS_FILE};
+use super::run_state::RunStatus;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct Run {
+    pub id: RunId,
+    pub pr: PrRef,
+    pub title: String,
+    /// The commit the agent reviews; line numbers of findings refer to it.
+    pub head_sha: Sha,
+    /// Where the PR diff starts; known once the PR is fetched.
+    pub merge_base: Option<Sha>,
+    pub mode: Mode,
+    pub role_ids: Vec<String>,
+    pub status: RunStatus,
+    pub started_at: Timestamp,
+    /// Why preparation failed, for a run abandoned before launch.
+    pub error: Option<String>,
+}
+
+/// Folder paths are derived from the run id and never stored.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DataLayout {
+    root: PathBuf,
+}
+
+impl DataLayout {
+    pub fn new(root: impl Into<PathBuf>) -> Self {
+        Self { root: root.into() }
+    }
+
+    /// The constant, empty folder every agent session starts in.
+    pub fn workspace(&self) -> PathBuf {
+        self.root.join("workspace")
+    }
+
+    pub fn run_dir(&self, run: &RunId) -> PathBuf {
+        self.root.join("runs").join(run.as_str())
+    }
+
+    /// Never under the workspace: the agent loads instruction files from below its start folder.
+    pub fn worktree(&self, run: &RunId) -> PathBuf {
+        self.root.join("wt").join(run.as_str())
+    }
+}
+
+/// How to start an agent: static data, with placeholders in the arguments.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentSpec {
+    pub id: String,
+    pub bin: String,
+    pub args: Vec<String>,
+}
+
+const SETTINGS_PLACEHOLDER: &str = "{settings}";
+const BOOTSTRAP_PLACEHOLDER: &str = "{bootstrap}";
+
+impl AgentSpec {
+    pub fn claude() -> Self {
+        let args = [
+            "--setting-sources",
+            "user",
+            "--strict-mcp-config",
+            "--permission-mode",
+            "dontAsk",
+            "--settings",
+            SETTINGS_PLACEHOLDER,
+            BOOTSTRAP_PLACEHOLDER,
+        ];
+        Self {
+            id: "claude".to_owned(),
+            bin: "claude".to_owned(),
+            args: args.map(str::to_owned).to_vec(),
+        }
+    }
+}
+
+/// A structured command: quoting happens only where the launch script is written.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Launch {
+    pub cwd: PathBuf,
+    pub program: String,
+    pub args: Vec<String>,
+    /// Where the launch script may be written.
+    pub run_dir: PathBuf,
+}
+
+pub fn launch(spec: &AgentSpec, layout: &DataLayout, run: &RunId) -> Launch {
+    let run_dir = layout.run_dir(run);
+    let settings = run_dir.join(SETTINGS_FILE).to_string_lossy().into_owned();
+    let prompt = run_dir.join(PROMPT_FILE).to_string_lossy().into_owned();
+    let bootstrap = format!("Read {prompt} and follow it exactly.");
+    let args = spec
+        .args
+        .iter()
+        .map(|arg| {
+            arg.replace(SETTINGS_PLACEHOLDER, &settings)
+                .replace(BOOTSTRAP_PLACEHOLDER, &bootstrap)
+        })
+        .collect();
+    Launch {
+        cwd: layout.workspace(),
+        program: spec.bin.clone(),
+        args,
+        run_dir,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn layout_keeps_worktrees_outside_the_workspace() {
+        let layout = DataLayout::new("/data/.pr-zero");
+        let run = RunId::new("ab12cd34");
+        assert_eq!(
+            layout.workspace(),
+            PathBuf::from("/data/.pr-zero/workspace")
+        );
+        assert_eq!(
+            layout.run_dir(&run),
+            PathBuf::from("/data/.pr-zero/runs/ab12cd34")
+        );
+        assert_eq!(
+            layout.worktree(&run),
+            PathBuf::from("/data/.pr-zero/wt/ab12cd34")
+        );
+        assert!(!layout.worktree(&run).starts_with(layout.workspace()));
+        assert!(!layout.run_dir(&run).starts_with(layout.workspace()));
+    }
+
+    #[test]
+    fn builds_the_interactive_launch_command() {
+        let layout = DataLayout::new("/data/my dir/.pr-zero");
+        let command = launch(&AgentSpec::claude(), &layout, &RunId::new("ab12cd34"));
+        assert_eq!(
+            command.cwd,
+            PathBuf::from("/data/my dir/.pr-zero/workspace")
+        );
+        assert_eq!(command.program, "claude");
+        assert_eq!(
+            command.args,
+            vec![
+                "--setting-sources",
+                "user",
+                "--strict-mcp-config",
+                "--permission-mode",
+                "dontAsk",
+                "--settings",
+                "/data/my dir/.pr-zero/runs/ab12cd34/session-settings.json",
+                "Read /data/my dir/.pr-zero/runs/ab12cd34/prompt.md and follow it exactly.",
+            ]
+        );
+    }
+
+    #[test]
+    fn never_launches_headless_or_with_extra_directories() {
+        let args = AgentSpec::claude().args;
+        for forbidden in ["-p", "--print", "--bare", "--add-dir"] {
+            assert!(!args.iter().any(|arg| arg == forbidden), "{forbidden}");
+        }
+    }
+}

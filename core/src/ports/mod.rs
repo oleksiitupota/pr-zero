@@ -1,1 +1,10 @@
 //! Contracts for everything outside the core.
+
+pub mod clock;
+pub mod git_host;
+pub mod role_catalog;
+pub mod run_files;
+pub mod run_ids;
+pub mod store;
+pub mod terminal;
+pub mod vcs;

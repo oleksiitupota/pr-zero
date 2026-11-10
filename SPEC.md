@@ -231,12 +231,13 @@ pr-zero/
   Cargo.toml                       # workspace: core + src-tauri
   package.json  vite.config.ts  svelte.config.js  tsconfig.json   # UI-інструменти в корені, код UI — в ui/
   core/src/
-    domain/  {pr.rs, inbox.rs, smart_diff.rs, roles.rs, modes.rs, review.rs, grounding.rs, dedupe.rs, verdict.rs,
-              delta.rs, prompt.rs, session_settings.rs, run_folder.rs, notify_diff.rs, run_state.rs, config.rs,
-              diff_parser.rs}
-    ports/   {git_host.rs, vcs.rs, terminal.rs, run_files.rs, role_catalog.rs, store.rs, notifier.rs, clock.rs}
-    app/     {sync_inbox.rs, start_review.rs, ingest_review.rs, post_review.rs, abandon_run.rs, cleanup.rs,
-              settings.rs}
+    domain/  {pr.rs, inbox.rs, smart_diff.rs, roles.rs, modes.rs, review.rs, ingest.rs, grounding.rs, dedupe.rs,
+              verdict.rs, snippet.rs, delta.rs, prompt.rs, session_settings.rs, run_folder.rs, run.rs, settings.rs,
+              notify_diff.rs, run_state.rs, config.rs, diff_parser.rs}
+    ports/   {git_host.rs, vcs.rs, terminal.rs, run_files.rs, role_catalog.rs, store.rs, notifier.rs, clock.rs,
+              run_ids.rs}
+    app/     {sync_inbox.rs, start_review.rs, ingest_review.rs, load_review.rs, post_review.rs, abandon_run.rs,
+              cleanup.rs, settings.rs, runs.rs}
     fakes/   # cfg(test): фейки портів
   src-tauri/src/
     main.rs  bootstrap.rs (composition root)  tray.rs  window.rs  app_menu.rs (macOS)
@@ -288,6 +289,10 @@ trait Clock { fn now(&self) -> Timestamp; }
   `TerminalLauncher`. Реалізація обирається через `cfg(target_os)`; трейт потрібен для фейка в тестах.
 - Агенти — **дані** (`AgentSpec` у налаштуваннях, §11.5), не трейт.
 - `Store` працює з рядками, бо generic-методи зробили б трейт непридатним для `dyn`.
+- Уточнення під час реалізації (2026-11-10): додано порт `RunIds` (id запуску — випадковість, а ядро її не має,
+  тож потрібен фейк); `RoleCatalog` віддає сирі файли ролей і шаблон налаштувань, а парсить їх домен;
+  `RunFiles::write` не повертає шлях (шляхи виводяться з `runId`); `Vcs::fetch_pr` приймає `PrRef` і назву
+  base-гілки та повертає head і merge-base. Точні сигнатури — у `core/src/ports/`.
 
 ### 7.5 Use cases (app)
 | Use case | Кроки | Чисті функції домену |

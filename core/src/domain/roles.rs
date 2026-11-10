@@ -58,6 +58,33 @@ pub fn parse(text: &str) -> Result<Role, RoleParseError> {
     Ok(role)
 }
 
+/// A role file that could not be used; the review goes on without it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RoleWarning {
+    pub name: String,
+    pub error: RoleParseError,
+}
+
+/// Later sources override earlier ones with the same id; the result is ordered by id.
+pub fn resolve<'a>(
+    sources: impl IntoIterator<Item = (&'a str, &'a str)>,
+) -> (Vec<Role>, Vec<RoleWarning>) {
+    let mut roles = std::collections::BTreeMap::new();
+    let mut warnings = Vec::new();
+    for (name, text) in sources {
+        match parse(text) {
+            Ok(role) => {
+                roles.insert(role.id.clone(), role);
+            }
+            Err(error) => warnings.push(RoleWarning {
+                name: name.to_owned(),
+                error,
+            }),
+        }
+    }
+    (roles.into_values().collect(), warnings)
+}
+
 /// The id becomes a file name in the run folder.
 fn is_safe_id(id: &str) -> bool {
     !id.is_empty()
@@ -115,6 +142,36 @@ mod tests {
         for (text, error) in cases {
             assert_eq!(parse(text), Err(error), "{text}");
         }
+    }
+
+    #[test]
+    fn higher_layers_override_and_bad_files_are_skipped() {
+        let sources = [
+            (
+                "built-in/general.md",
+                "---\nid: general\ntitle: Built-in\n---\nbase",
+            ),
+            ("built-in/security.md", "---\nid: security\n---\nsec"),
+            ("personal/broken.md", "no header"),
+            (
+                "personal/general.md",
+                "---\nid: general\ntitle: Mine\n---\noverride",
+            ),
+        ];
+        let (roles, warnings) = resolve(sources);
+        let view: Vec<_> = roles
+            .iter()
+            .map(|r| (r.id.as_str(), r.title.as_str(), r.body.as_str()))
+            .collect();
+        assert_eq!(
+            view,
+            vec![
+                ("general", "Mine", "override"),
+                ("security", "security", "sec")
+            ]
+        );
+        assert_eq!(warnings.len(), 1);
+        assert_eq!(warnings[0].name, "personal/broken.md");
     }
 
     #[test]

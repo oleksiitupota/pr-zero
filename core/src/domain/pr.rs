@@ -39,6 +39,41 @@ pub struct PrRef {
     pub number: u32,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "lowercase")]
+pub enum PrState {
+    Open,
+    Closed,
+    Merged,
+}
+
+/// What the host knows about a pull request at the moment it was asked.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PullRequest {
+    pub pr: PrRef,
+    pub title: String,
+    pub description: String,
+    pub url: String,
+    pub author: String,
+    pub head_sha: Sha,
+    pub head_ref: String,
+    pub base_ref: String,
+    pub state: PrState,
+    pub is_draft: bool,
+    pub additions: u32,
+    pub deletions: u32,
+    pub changed_files: u32,
+    pub viewer_is_author: bool,
+}
+
+/// Milliseconds since the Unix epoch.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, specta::Type,
+)]
+#[serde(transparent)]
+pub struct Timestamp(pub i64);
+
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum PrUrlError {
     #[error("not a github.com pull request URL")]
@@ -80,6 +115,16 @@ impl PrRef {
     }
 }
 
+/// Branch names come from the pull request and are passed to git, so they must not look like options.
+pub fn is_safe_branch_name(name: &str) -> bool {
+    !name.is_empty()
+        && !name.starts_with('-')
+        && !name.contains("..")
+        && !name
+            .chars()
+            .any(|c| c.is_control() || matches!(c, ' ' | '~' | '^' | ':' | '?' | '*' | '[' | '\\'))
+}
+
 /// These names end up in git URLs and paths, so only the GitHub alphabet is allowed.
 fn is_safe_name(name: &str) -> bool {
     !name.is_empty()
@@ -109,6 +154,33 @@ mod tests {
             "  https://github.com/acme/web.app/pull/42?diff=split#discussion_r1 ",
         ] {
             assert_eq!(PrRef::parse_url(url), Ok(expected.clone()), "{url}");
+        }
+    }
+
+    #[test]
+    fn checks_branch_names() {
+        for name in [
+            "main",
+            "feature/delete-user",
+            "release-1.2",
+            "user@host",
+            "фіча/один",
+        ] {
+            assert!(is_safe_branch_name(name), "{name}");
+        }
+        for name in [
+            "",
+            "-upload-pack=x",
+            "a..b",
+            "a b",
+            "a:b",
+            "a\\b",
+            "x~1",
+            "a\nb",
+            "re[f]",
+            "a*",
+        ] {
+            assert!(!is_safe_branch_name(name), "{name:?}");
         }
     }
 
