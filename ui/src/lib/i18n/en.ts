@@ -247,7 +247,7 @@ export const en = {
   syncedAt: 'Updated',
   inboxSubtitle: 'What needs you on GitHub right now.',
   aboutNeedsMyReview: 'Someone asked for your review and is waiting for it.',
-  aboutUpdatedAfterMyReview: 'You reviewed these, and the author has pushed changes since.',
+  aboutUpdatedAfterMyReview: 'You commented or requested changes, and the author has pushed since. Ones you approved are left out unless you are asked again.',
   aboutChangesRequested: 'Your own pull requests where a reviewer asked for changes.',
   aboutReadyToMerge: 'Your own pull requests that are approved.',
   emptyNeedsMyReview: 'Nobody is waiting for your review.',
@@ -323,6 +323,7 @@ export const en = {
   settingsLanguageHint: 'For example English or Ukrainian.',
   samePlaceHint: 'Another finding points at the same lines: decide whether they say the same thing',
   foundByHint: 'The focus areas that reported this',
+  settingsApprovedUpdates: 'Also list pull requests that changed after I approved them',
 } as const;
 
 export type MessageKey = keyof typeof en;

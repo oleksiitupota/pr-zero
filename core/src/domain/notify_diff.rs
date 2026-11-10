@@ -99,7 +99,10 @@ mod tests {
     use crate::domain::inbox::{classify, hidden_mark, InboxOptions};
     use std::collections::BTreeMap;
 
-    const OPTIONS: InboxOptions = InboxOptions { show_drafts: false };
+    const OPTIONS: InboxOptions = InboxOptions {
+        show_drafts: false,
+        show_approved_updates: true,
+    };
 
     fn snapshot() -> InboxSnapshot {
         let mut reviewed = pr("updated", 4, "h2");

@@ -379,7 +379,10 @@ mod tests {
             &snapshot,
             &BTreeMap::new(),
             &[],
-            InboxOptions { show_drafts: false },
+            InboxOptions {
+                show_drafts: false,
+                show_approved_updates: true,
+            },
         );
         let view: Vec<_> = inbox
             .items

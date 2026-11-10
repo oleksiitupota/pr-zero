@@ -294,6 +294,8 @@ pub fn without_repos(snapshot: &InboxSnapshot, muted: &[String]) -> InboxSnapsho
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct InboxOptions {
     pub show_drafts: bool,
+    /// Also list pull requests that changed after I approved them.
+    pub show_approved_updates: bool,
 }
 
 /// My last review that carries an opinion or a text; bare thread replies do not count.
@@ -465,10 +467,13 @@ pub fn classify(
         push(richer, InboxList::NeedsMyReview, true);
     }
     for pr in &snapshot.reviewed {
-        let updated = matches!(
-            my_review_status(pr),
-            MyReviewStatus::ReviewedThenUpdated { .. }
-        );
+        // My approval still stands after new commits: the author needs nothing from me unless they ask.
+        let updated = match my_review_status(pr) {
+            MyReviewStatus::ReviewedThenUpdated { state } => {
+                state != ReviewState::Approved || options.show_approved_updates
+            }
+            _ => false,
+        };
         if updated && !requested_ids.contains(pr.id.as_str()) {
             push(pr, InboxList::UpdatedAfterMyReview, false);
         }
@@ -563,7 +568,10 @@ pub(crate) mod tests {
         pr
     }
 
-    const OPTIONS: InboxOptions = InboxOptions { show_drafts: false };
+    const OPTIONS: InboxOptions = InboxOptions {
+        show_drafts: false,
+        show_approved_updates: true,
+    };
 
     fn lists(inbox: &Inbox) -> Vec<(&str, InboxList)> {
         inbox
@@ -720,7 +728,10 @@ pub(crate) mod tests {
             &snapshot(),
             &BTreeMap::new(),
             &[],
-            InboxOptions { show_drafts: true },
+            InboxOptions {
+                show_drafts: true,
+                ..OPTIONS
+            },
         );
         assert!(inbox
             .items
@@ -806,6 +817,48 @@ pub(crate) mod tests {
         assert_eq!(total(&left), total(&snapshot) - 1);
         assert!(left.requested.iter().all(|pr| pr.pr.repo == "web"));
         assert_eq!(without_repos(&snapshot, &[]), snapshot);
+    }
+
+    #[test]
+    fn a_pull_request_i_approved_does_not_come_back_on_new_commits_unless_asked() {
+        let reviewed = |id: &str, number, state| {
+            let mut pr = pr(id, number, "h2");
+            pr.my_reviews = vec![review("r", state, true, Some("h1"))];
+            pr
+        };
+        let approved = reviewed("approved", 1, ReviewState::Approved);
+        let mut snapshot = InboxSnapshot {
+            viewer: "me".into(),
+            requested: Vec::new(),
+            reviewed: vec![
+                approved.clone(),
+                reviewed("blocked", 2, ReviewState::ChangesRequested),
+                reviewed("commented", 3, ReviewState::Commented),
+            ],
+            mine: Vec::new(),
+            not_shown: 0,
+            sso_hidden_orgs: 0,
+        };
+        let quiet = InboxOptions {
+            show_approved_updates: false,
+            ..OPTIONS
+        };
+        let ids = |inbox: &Inbox| -> Vec<String> {
+            inbox.items.iter().map(|item| item.id.clone()).collect()
+        };
+
+        let inbox = classify(&snapshot, &BTreeMap::new(), &[], quiet);
+        assert_eq!(ids(&inbox), vec!["blocked", "commented"]);
+        assert_eq!(inbox.badge, 2);
+        let all = classify(&snapshot, &BTreeMap::new(), &[], OPTIONS);
+        assert_eq!(ids(&all), vec!["approved", "blocked", "commented"]);
+
+        // Asked again: it waits for my review like any other request.
+        snapshot.requested.push(approved);
+        let inbox = classify(&snapshot, &BTreeMap::new(), &[], quiet);
+        assert_eq!(inbox.items[0].id, "approved");
+        assert_eq!(inbox.items[0].list, InboxList::NeedsMyReview);
+        assert!(inbox.items[0].re_requested);
     }
 
     #[test]

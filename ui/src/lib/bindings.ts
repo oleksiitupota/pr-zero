@@ -713,6 +713,7 @@ export type SettingsPatch = SettingsPatch_Serialize | SettingsPatch_Deserialize;
 /**  Changes from the settings screen; an absent field stays as it is. */
 export type SettingsPatch_Deserialize = {
 	showDrafts?: boolean | null,
+	showApprovedUpdates?: boolean | null,
 	includeTeamRequests?: boolean | null,
 	pollIntervalSecs?: number | null,
 	reviewLanguage?: string | null,
@@ -728,6 +729,7 @@ export type SettingsPatch_Deserialize = {
 /**  Changes from the settings screen; an absent field stays as it is. */
 export type SettingsPatch_Serialize = {
 	showDrafts: boolean | null,
+	showApprovedUpdates: boolean | null,
 	includeTeamRequests: boolean | null,
 	pollIntervalSecs: number | null,
 	reviewLanguage: string | null,
@@ -760,6 +762,8 @@ export type Settings_Deserialize = {
 	ghPath?: string | null,
 	/**  Repositories put aside for now: polled, but not shown, counted or announced. */
 	mutedRepos?: string[],
+	/**  Also list pull requests that changed after I approved them. */
+	showApprovedUpdates?: boolean,
 };
 
 export type Settings_Serialize = {
@@ -782,6 +786,8 @@ export type Settings_Serialize = {
 	ghPath: string | null,
 	/**  Repositories put aside for now: polled, but not shown, counted or announced. */
 	mutedRepos: string[],
+	/**  Also list pull requests that changed after I approved them. */
+	showApprovedUpdates: boolean,
 };
 
 /**  Ordered from least to most severe. */

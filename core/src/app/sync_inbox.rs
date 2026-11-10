@@ -221,6 +221,7 @@ fn build(
 ) -> Inbox {
     let options = InboxOptions {
         show_drafts: settings.show_drafts,
+        show_approved_updates: settings.show_approved_updates,
     };
     let muted = &settings.muted_repos;
     let shown = inbox::without_repos(snapshot, muted);
@@ -313,7 +314,12 @@ mod tests {
 
     fn snapshot() -> InboxSnapshot {
         let mut updated = pr("updated", 4, "h2");
-        updated.my_reviews = vec![review("r1", ReviewState::Approved, false, Some("h1"))];
+        updated.my_reviews = vec![review(
+            "r1",
+            ReviewState::ChangesRequested,
+            false,
+            Some("h1"),
+        )];
         InboxSnapshot {
             viewer: "me".into(),
             requested: vec![pr("new", 1, "h1")],

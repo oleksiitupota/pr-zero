@@ -8,8 +8,9 @@ use super::config::Config;
 use super::run::AgentSpec;
 
 /// Version 2 added the inbox options, version 3 tool paths, the clone folder and the repository
-/// filter, version 4 the muted repositories; older documents get the defaults.
-pub const SETTINGS_SCHEMA_VERSION: u32 = 4;
+/// filter, version 4 the muted repositories, version 5 the approved-updates option; older
+/// documents get the defaults.
+pub const SETTINGS_SCHEMA_VERSION: u32 = 5;
 pub const OLDEST_READABLE_SETTINGS_VERSION: u32 = 1;
 const DEFAULT_POLL_INTERVAL_SECS: u64 = 120;
 
@@ -44,6 +45,9 @@ pub struct Settings {
     /// Repositories put aside for now: polled, but not shown, counted or announced.
     #[serde(default)]
     pub muted_repos: Vec<String>,
+    /// Also list pull requests that changed after I approved them.
+    #[serde(default)]
+    pub show_approved_updates: bool,
 }
 
 fn default_poll_interval() -> u64 {
@@ -65,6 +69,7 @@ impl Default for Settings {
             git_path: None,
             gh_path: None,
             muted_repos: Vec::new(),
+            show_approved_updates: false,
         }
     }
 }
@@ -74,6 +79,7 @@ impl Default for Settings {
 #[serde(rename_all = "camelCase")]
 pub struct SettingsPatch {
     pub show_drafts: Option<bool>,
+    pub show_approved_updates: Option<bool>,
     pub include_team_requests: Option<bool>,
     pub poll_interval_secs: Option<u32>,
     pub review_language: Option<String>,
@@ -174,6 +180,9 @@ impl Settings {
         if let Some(show_drafts) = patch.show_drafts {
             self.show_drafts = show_drafts;
         }
+        if let Some(show) = patch.show_approved_updates {
+            self.show_approved_updates = show;
+        }
         if let Some(include) = patch.include_team_requests {
             self.include_team_requests = include;
         }
@@ -262,6 +271,7 @@ mod tests {
         settings.apply(
             SettingsPatch {
                 show_drafts: Some(true),
+                show_approved_updates: Some(true),
                 include_team_requests: Some(true),
                 poll_interval_secs: Some(5),
                 review_language: Some("  Ukrainian ".into()),
@@ -280,6 +290,7 @@ mod tests {
             &config,
         );
         assert!(settings.show_drafts && settings.include_team_requests);
+        assert!(settings.show_approved_updates);
         assert_eq!(
             settings.poll_interval_secs, 60,
             "never faster than the minimum"

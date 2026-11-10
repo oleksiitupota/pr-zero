@@ -43,6 +43,7 @@
     saved = false;
     const empty: SettingsPatch = {
       showDrafts: null,
+      showApprovedUpdates: null,
       includeTeamRequests: null,
       pollIntervalSecs: null,
       reviewLanguage: null,
@@ -84,6 +85,14 @@
           onchange={(event) => save({ showDrafts: event.currentTarget.checked })}
         />
         <span>{t('settingsShowDrafts')}</span>
+      </label>
+      <label class="check">
+        <input
+          type="checkbox"
+          checked={settings.showApprovedUpdates}
+          onchange={(event) => save({ showApprovedUpdates: event.currentTarget.checked })}
+        />
+        <span>{t('settingsApprovedUpdates')}</span>
       </label>
       <label class="check">
         <input
