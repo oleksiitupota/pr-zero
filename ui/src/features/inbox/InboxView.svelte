@@ -2,28 +2,37 @@
   import { commands } from '../../lib/bindings';
   import { formatTime } from '../../lib/format';
   import { t } from '../../lib/i18n';
+  import type { MessageKey } from '../../lib/i18n/en';
   import { listKey } from '../../lib/i18n/labels';
   import { inbox } from '../../lib/stores/inbox.svelte';
   import type { InboxList, PrRef, RunId } from '../../lib/types';
   import ErrorNotice from '../../shared/components/ErrorNotice.svelte';
+  import HowItWorks from './HowItWorks.svelte';
   import InboxRow from './InboxRow.svelte';
+  import RepoPicker from './RepoPicker.svelte';
 
   type Props = { onreview: (url: string) => void; onrun: (runId: RunId) => void; focus: PrRef | null };
   const { onreview, onrun, focus }: Props = $props();
 
   const LISTS: InboxList[] = ['needsMyReview', 'updatedAfterMyReview', 'changesRequested', 'readyToMerge'];
   const CLOCK_TICK_MS = 60_000;
+  /** What each list is, in one sentence, and what an empty one means. */
+  const about: Record<InboxList, MessageKey> = {
+    needsMyReview: 'aboutNeedsMyReview',
+    updatedAfterMyReview: 'aboutUpdatedAfterMyReview',
+    changesRequested: 'aboutChangesRequested',
+    readyToMerge: 'aboutReadyToMerge',
+  };
+  const empty: Record<InboxList, MessageKey> = {
+    needsMyReview: 'emptyNeedsMyReview',
+    updatedAfterMyReview: 'emptyUpdatedAfterMyReview',
+    changesRequested: 'emptyChangesRequested',
+    readyToMerge: 'emptyReadyToMerge',
+  };
 
   let active = $state<InboxList>('needsMyReview');
   let onlyNotReviewed = $state(false);
-  let newRepo = $state('');
-
-  async function addRepo(event: SubmitEvent) {
-    event.preventDefault();
-    if (await inbox.changeRepoList({ kind: 'add', repo: newRepo })) {
-      newRepo = '';
-    }
-  }
+  let link = $state('');
   let now = $state(Date.now());
 
   $effect(() => {
@@ -62,194 +71,198 @@
   function open(url: string) {
     void commands.openInBrowser(url);
   }
+
+  function reviewLink(event: SubmitEvent) {
+    event.preventDefault();
+    if (link.trim() !== '') {
+      onreview(link.trim());
+      link = '';
+    }
+  }
 </script>
 
 <section>
   <header>
-    <h2>{t('inboxTitle')}</h2>
-    <button type="button" onclick={() => inbox.refresh()} disabled={inbox.refreshing}>
-      {inbox.refreshing ? t('inboxRefreshing') : t('inboxRefresh')}
-    </button>
+    <div>
+      <h1 class="page-title">{t('inboxTitle')}</h1>
+      <p class="hint">{t('inboxSubtitle')}</p>
+    </div>
+    {#if inbox.inbox}<RepoPicker />{/if}
   </header>
 
-  {#if inbox.inbox}
-    {@const listed = inbox.inbox.reposListed}
-    <div class="repos" role="group" aria-label={t('reposTitle')}>
-      {#each inbox.inbox.repos as choice (choice.repo)}
-        <span class="chip">
-          <button
-            type="button"
-            class="repo"
-            aria-pressed={choice.shown}
-            title={choice.shown ? t('repoShown') : t('repoMuted')}
-            onclick={() => inbox.setRepoShown(choice.repo, !choice.shown)}
-          >
-            {choice.repo}
-            <span class="count">{choice.count}</span>
-          </button>
-          <button
-            type="button"
-            class="remove"
-            title={t('repoRemove')}
-            aria-label={`${t('repoRemove')}: ${choice.repo}`}
-            disabled={inbox.refreshing}
-            onclick={() => inbox.changeRepoList({ kind: 'remove', repo: choice.repo })}>×</button
-          >
-        </span>
-      {/each}
-      <form class="add" onsubmit={addRepo}>
-        <input
-          type="text"
-          bind:value={newRepo}
-          placeholder={t('repoAddPlaceholder')}
-          aria-label={t('repoAdd')}
-          autocomplete="off"
-          spellcheck="false"
-        />
-        <button type="submit" disabled={inbox.refreshing || newRepo.trim() === ''}>{t('repoAdd')}</button>
-      </form>
-      {#if listed}
-        <button type="button" disabled={inbox.refreshing} onclick={() => inbox.changeRepoList({ kind: 'clear' })}>
-          {t('reposShowAll')}
-        </button>
-      {/if}
-    </div>
-    <p class="hint">{listed ? t('reposListedHint') : t('reposAllHint')}</p>
-  {/if}
+  <HowItWorks />
 
-  <div class="tabs" role="tablist">
-    {#each LISTS as list (list)}
-      <button type="button" role="tab" aria-selected={active === list} onclick={() => (active = list)}>
-        {t(listKey[list])}
-        <span class="count">{count(list)}</span>
-      </button>
-    {/each}
-  </div>
-
-  {#if active === 'needsMyReview'}
-    <label class="filter">
-      <input type="checkbox" bind:checked={onlyNotReviewed} />
-      <span>{t('onlyNotReviewed')}</span>
-    </label>
-  {/if}
+  <form class="link card" onsubmit={reviewLink}>
+    <label for="pr-link">{t('urlTitle')}</label>
+    <input
+      id="pr-link"
+      type="url"
+      bind:value={link}
+      placeholder={t('urlPlaceholder')}
+      autocomplete="off"
+      spellcheck="false"
+    />
+    <button type="submit" class="primary" disabled={link.trim() === ''}>{t('urlLookup')}</button>
+  </form>
 
   {#if inbox.error}
     <ErrorNotice error={inbox.error} />
   {:else if inbox.status?.problem}
-    <p class="hint" role="status">
-      {inbox.status.syncedAt ? `${t('inboxStaleSince')} ${formatTime(inbox.status.syncedAt)}` : t('inboxStale')}
-    </p>
-    <ErrorNotice error={inbox.status.problem} />
-  {/if}
-
-  {#if !inbox.inbox && !inbox.error}
-    <p class="hint">{t('inboxLoading')}</p>
-  {:else if shown.length === 0}
-    <p class="hint">{t('inboxEmpty')}</p>
-  {:else}
-    <ul>
-      {#each shown as item (item.id)}
-        <InboxRow {item} {now} {onreview} highlighted={item.id === focused?.id} onopen={open} {onrun} onhide={(id, hidden) => inbox.setHidden(id, hidden)} />
-      {/each}
-    </ul>
+    <div class="notice" role="status">
+      <p>
+        <strong>
+          {inbox.status.syncedAt ? `${t('inboxStaleSince')} ${formatTime(inbox.status.syncedAt)}` : t('inboxStale')}
+        </strong>
+      </p>
+      <ErrorNotice error={inbox.status.problem} />
+    </div>
   {/if}
 
   {#if inbox.inbox && inbox.inbox.ssoHiddenOrgs > 0}
-    <p class="hint" role="alert">{inbox.inbox.ssoHiddenOrgs} {t('ssoHidden')}</p>
+    <p class="notice" role="alert">{inbox.inbox.ssoHiddenOrgs} {t('ssoHidden')}</p>
   {/if}
 
-  {#if inbox.inbox && inbox.inbox.notShown > 0}
-    <p class="hint">{inbox.inbox.notShown} {t('inboxNotShown')}</p>
-  {/if}
+  <div class="lists">
+    <div class="tabs" role="tablist">
+      {#each LISTS as list (list)}
+        <button type="button" role="tab" aria-selected={active === list} onclick={() => (active = list)}>
+          {t(listKey[list])}
+          <span class="count" class:zero={count(list) === 0}>{count(list)}</span>
+        </button>
+      {/each}
+    </div>
+    <div class="about">
+      <p class="hint">{t(about[active])}</p>
+      {#if active === 'needsMyReview'}
+        <label class="filter hint">
+          <input type="checkbox" bind:checked={onlyNotReviewed} />
+          <span>{t('onlyNotReviewed')}</span>
+        </label>
+      {/if}
+    </div>
+
+    {#if !inbox.inbox && !inbox.error}
+      <p class="empty hint">{t('inboxLoading')}</p>
+    {:else if shown.length === 0}
+      <p class="empty">{t(empty[active])}</p>
+    {:else}
+      <ul>
+        {#each shown as item, index (item.id)}
+          <InboxRow
+            {item}
+            {now}
+            {index}
+            {onreview}
+            highlighted={item.id === focused?.id}
+            onopen={open}
+            {onrun}
+            onhide={(id, hidden) => inbox.setHidden(id, hidden)}
+          />
+        {/each}
+      </ul>
+    {/if}
+
+    {#if inbox.inbox && inbox.inbox.notShown > 0}
+      <p class="hint">{inbox.inbox.notShown} {t('inboxNotShown')}</p>
+    {/if}
+  </div>
 </section>
 
 <style>
-  .repos {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-  }
-
-  .repos {
-    align-items: center;
-  }
-
-  .chip {
-    display: inline-flex;
-  }
-
-  .repo {
-    border-radius: 12px 0 0 12px;
-    padding: 2px 8px 2px 10px;
-    font-size: 12px;
-  }
-
-  .remove {
-    border-radius: 0 12px 12px 0;
-    border-left: 0;
-    padding: 2px 8px;
-    font-size: 12px;
-  }
-
-  .add {
-    display: inline-flex;
-    gap: 4px;
-  }
-
-  .add input {
-    width: 150px;
-    font-size: 12px;
-    padding: 2px 8px;
-  }
-
-  .add button {
-    font-size: 12px;
-    padding: 2px 8px;
-  }
-
-  .repo[aria-pressed='false'] {
-    opacity: 0.5;
-    text-decoration: line-through;
-  }
-
   section {
     display: grid;
-    gap: 10px;
+    gap: 16px;
+    max-width: 980px;
   }
 
   header {
     display: flex;
     justify-content: space-between;
-    align-items: baseline;
+    align-items: flex-start;
+    gap: 12px;
   }
 
-  h2 {
-    margin: 0;
-    font-size: 15px;
+  .link {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    gap: 10px;
+    align-items: center;
+    padding: 10px 14px;
+  }
+
+  .link label {
+    font-weight: 600;
+  }
+
+  .lists {
+    display: grid;
+    gap: 10px;
   }
 
   .tabs {
     display: flex;
     flex-wrap: wrap;
+    gap: 4px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .tabs button {
+    display: flex;
+    align-items: center;
     gap: 6px;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+    background: none;
+    padding: 8px 10px;
+    color: var(--muted);
   }
 
   .tabs button[aria-selected='true'] {
-    border-color: var(--accent);
+    color: var(--fg);
     font-weight: 600;
+    border-bottom-color: var(--accent);
   }
 
   .count {
-    margin-left: 4px;
+    min-width: 18px;
+    text-align: center;
+    border-radius: 999px;
+    padding: 0 6px;
+    font-size: 12px;
+    font-weight: 600;
+    background: var(--accent-bg);
+    color: var(--accent);
+  }
+
+  .count.zero {
+    background: var(--surface-2);
     color: var(--muted);
+  }
+
+  .about {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
   }
 
   .filter {
     display: flex;
     gap: 6px;
-    align-items: baseline;
-    font-size: 12px;
+    align-items: center;
+  }
+
+  .filter input {
+    padding: 0;
+  }
+
+  .empty {
+    padding: 28px 12px;
+    text-align: center;
     color: var(--muted);
+    border: 1px dashed var(--border);
+    border-radius: var(--radius);
   }
 
   ul {
@@ -257,12 +270,6 @@
     margin: 0;
     padding: 0;
     display: grid;
-    gap: 6px;
-  }
-
-  .hint {
-    margin: 0;
-    color: var(--muted);
-    font-size: 12px;
+    gap: 8px;
   }
 </style>

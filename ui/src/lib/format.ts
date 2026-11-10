@@ -15,6 +15,11 @@ export function formatTime(timestamp: number | null): string {
   });
 }
 
+/** Just the time of day, for "updated at". */
+export function formatClock(timestamp: number): string {
+  return new Date(timestamp).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+}
+
 export function formatElapsed(since: number | null, now: number): string {
   if (since === null) {
     return '';

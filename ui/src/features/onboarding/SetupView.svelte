@@ -80,8 +80,10 @@
 </script>
 
 <section>
-  <h2>{t('setupTitle')}</h2>
-  <p class="hint">{t('setupIntro')}</p>
+  <div>
+    <h1 class="page-title">{t('setupTitle')}</h1>
+    <p class="hint">{t('setupIntro')}</p>
+  </div>
 
   {#if report}
     <ul>
@@ -107,13 +109,13 @@
 
     <p class="status" class:ok={report.ready}>{report.ready ? t('setupReady') : t('setupNotReady')}</p>
 
-    <div class="block">
+    <div class="block card">
       <p class="name">{t('setupTerminal')}</p>
       <p class="hint">{t('setupTerminalHint')}</p>
       <button type="button" onclick={testTerminal} disabled={!report.claude.found}>{t('setupTerminalTest')}</button>
     </div>
 
-    <div class="block">
+    <div class="block card">
       <p class="name">{t('setupClones')}</p>
       <p class="hint">{t('setupClonesHint')}</p>
       <div class="find">
@@ -158,11 +160,6 @@
     max-width: 720px;
   }
 
-  h2 {
-    margin: 0;
-    font-size: 16px;
-  }
-
   ul {
     list-style: none;
     margin: 0;
@@ -191,13 +188,6 @@
   .name {
     margin: 0;
     font-weight: 600;
-  }
-
-  .hint {
-    margin: 0;
-    color: var(--muted);
-    font-size: 12px;
-    overflow-wrap: anywhere;
   }
 
   .status {

@@ -2,13 +2,15 @@
   import { commands } from '../../lib/bindings';
   import { formatElapsed, formatTime, shortSha } from '../../lib/format';
   import { t } from '../../lib/i18n';
-  import { invalidKey, previousKey, rejectKey, statusKey } from '../../lib/i18n/labels';
+  import type { MessageKey } from '../../lib/i18n/en';
+  import { invalidKey, previousKey, rejectKey } from '../../lib/i18n/labels';
   import { runs } from '../../lib/stores/runs.svelte';
-  import type { AppError, ComposeChange, ReviewView, RunId } from '../../lib/types';
+  import type { AppError, ComposeChange, ReviewView, RunId, RunStatus } from '../../lib/types';
   import ErrorNotice from '../../shared/components/ErrorNotice.svelte';
   import SafeMarkdown from '../../shared/components/SafeMarkdown.svelte';
   import ComposePanel from '../compose-review/ComposePanel.svelte';
   import FindingCard from '../compose-review/FindingCard.svelte';
+  import PostBar from '../compose-review/PostBar.svelte';
 
   type Props = {
     runId: RunId;
@@ -19,6 +21,32 @@
   const { runId, onback, onreview, onopen }: Props = $props();
 
   const CLOCK_TICK_MS = 30_000;
+  const STEPS: MessageKey[] = ['stepPrepare', 'stepClaude', 'stepYou', 'stepPosted'];
+  /** The step a review is at; a cancelled one is at none. */
+  const stepOf: Record<RunStatus, number> = {
+    preparing: 0,
+    running: 1,
+    invalid: 1,
+    ready: 2,
+    posted: 4,
+    abandoned: -1,
+  };
+  const headline: Record<RunStatus, MessageKey> = {
+    preparing: 'headPreparing',
+    running: 'headRunning',
+    invalid: 'headInvalid',
+    ready: 'headReady',
+    posted: 'headPosted',
+    abandoned: 'headAbandoned',
+  };
+  const advice: Record<RunStatus, MessageKey> = {
+    preparing: 'advicePreparing',
+    running: 'runningHint',
+    invalid: 'adviceInvalid',
+    ready: 'adviceReady',
+    posted: 'advicePosted',
+    abandoned: 'adviceAbandoned',
+  };
 
   let view = $state<ReviewView | null>(null);
   let error = $state<AppError | null>(null);
@@ -125,14 +153,24 @@
     if (!view) {
       return;
     }
-    const { owner, repo, number } = view.run.pr;
+    const url = prUrl;
     const result = await commands.abandonRun(runId);
     if (result.status === 'error') {
       error = result.error;
       return;
     }
     void runs.refresh();
-    onreview(`https://github.com/${owner}/${repo}/pull/${number}`);
+    onreview(url);
+  }
+
+  const prUrl = $derived(
+    view ? `https://github.com/${view.run.pr.owner}/${view.run.pr.repo}/pull/${view.run.pr.number}` : '',
+  );
+  const pending = $derived(view?.findings.filter((item) => item.decision === 'pending').length ?? 0);
+  const dismissed = $derived(view?.findings.filter((item) => item.decision === 'dismissed').length ?? 0);
+
+  function openOnGitHub(url: string) {
+    void commands.openInBrowser(url);
   }
 
   async function copyRepairMessage(message: string) {
@@ -142,82 +180,95 @@
 </script>
 
 <section>
-  <button type="button" class="back" onclick={onback}>← {t('back')}</button>
+  <button type="button" class="ghost back" onclick={onback}>← {t('backToReviews')}</button>
 
   {#if view}
     {@const run = view.run}
+    {@const step = stepOf[run.status]}
     <header>
-      <h2>{run.title}</h2>
-      <p class="meta">
-        {run.pr.owner}/{run.pr.repo} #{run.pr.number} · {t('reviewedCommit')}
-        <code>{shortSha(run.headSha)}</code> · {t('startedAt')}
-        {formatTime(run.startedAt)}
-      </p>
-      <p class="status {run.status}">
-        {t(statusKey[run.status])}
-        {#if run.status === 'running'}· {t('elapsed')} {formatElapsed(run.startedAt, now)}{/if}
-      </p>
+      <div class="heading">
+        <h1 class="page-title">{run.title}</h1>
+        <p class="hint">
+          {run.pr.owner}/{run.pr.repo} #{run.pr.number} · {t('reviewedCommit')}
+          <code>{shortSha(run.headSha)}</code> · {t('startedAt')}
+          {formatTime(run.startedAt)}
+        </p>
+      </div>
+      <button type="button" onclick={() => openOnGitHub(prUrl)}>{t('rowOpen')}</button>
+    </header>
+
+    <ol class="steps" aria-label={t('stepsLabel')}>
+      {#each STEPS as label, index (label)}
+        <li class:done={step > index} class:current={step === index} aria-current={step === index ? 'step' : undefined}>
+          <span class="dot">{step > index ? '✓' : index + 1}</span>
+          <span>{t(label)}</span>
+        </li>
+      {/each}
+    </ol>
+
+    <div class="card now" class:attention={run.status === 'invalid'}>
+      <div class="now-text">
+        <p class="now-title">
+          {t(headline[run.status])}
+          {#if run.status === 'running'}<span class="pill accent">{formatElapsed(run.startedAt, now)}</span>{/if}
+        </p>
+        <p class="hint">{t(advice[run.status])}</p>
+        {#if run.error}<pre>{run.error}</pre>{/if}
+        {#if view.invalid.length > 0}
+          <ul class="reasons">
+            {#each view.invalid as reason (reason)}<li>{t(invalidKey[reason])}</li>{/each}
+          </ul>
+        {/if}
+      </div>
       <div class="actions">
-        {#if view.active}
-          <button type="button" onclick={markFailed}>{t('markFailed')}</button>
+        {#if view.repairMessage}
+          {@const message = view.repairMessage}
+          <button type="button" class="primary" onclick={() => copyRepairMessage(message)}>
+            {copied ? t('copied') : t('copyRepairMessage')}
+          </button>
+        {/if}
+        {#if run.postedUrl}
+          {@const posted = run.postedUrl}
+          <button type="button" class="primary" onclick={() => openOnGitHub(posted)}>{t('postedOpen')}</button>
         {/if}
         {#if run.status === 'running' || run.status === 'invalid' || run.status === 'abandoned'}
-          <button type="button" onclick={restartRun} disabled={restarting}>
+          <button type="button" onclick={restartRun} disabled={restarting} title={t('restartHint')}>
             {restarting ? t('restarting') : t('restartRun')}
           </button>
         {/if}
-      </div>
-    </header>
-
-    {#if run.status === 'running' && !view.finished}
-      <p class="hint">{t('runningHint')}</p>
-    {/if}
-
-    {#if run.error}
-      <div class="block">
-        <p class="label">{t('abandonedReason')}</p>
-        <pre>{run.error}</pre>
-      </div>
-    {/if}
-
-    {#if view.invalid.length > 0}
-      <div class="block invalid-block" role="alert">
-        <h3>{t('invalidTitle')}</h3>
-        <ul>
-          {#each view.invalid as reason (reason)}<li>{t(invalidKey[reason])}</li>{/each}
-        </ul>
-        {#if view.repairMessage}
-          {@const message = view.repairMessage}
-          <button type="button" onclick={() => copyRepairMessage(message)}>
-            {copied ? t('copied') : t('copyRepairMessage')}
+        {#if view.active}
+          <button type="button" class="ghost danger" onclick={markFailed} title={t('markFailedHint')}>
+            {t('markFailed')}
           </button>
-          <p class="hint">{t('repairHint')}</p>
         {/if}
       </div>
-    {:else if view.finished}
+    </div>
+
+    {#if view.finished && view.invalid.length === 0}
       {#if view.canPost}
-        <ComposePanel {view} {posting} onchange={change} onpost={post} onrestart={restart} />
+        <ComposePanel {view} {posting} onchange={change} onrestart={restart} />
       {:else}
-        <div class="block">
-          <h3>{t('summaryTitle')}</h3>
+        <div class="card block">
+          <p class="section-title">{t('summaryTitle')}</p>
           <SafeMarkdown source={view.summary} />
-          {#if run.postedUrl}
-            <p class="hint">{t('postedAt')}: <span class="location">{run.postedUrl}</span></p>
-          {/if}
         </div>
       {/if}
 
       {#if view.previous.length > 0}
         <div class="block">
-          <h3>{t('previousTitle')} ({view.previous.length})</h3>
+          <p class="section-title">{t('previousTitle')} · {view.previous.length}</p>
           <ul class="previous">
             {#each view.previous as item (item.thread.id)}
-              <li>
-                <p>
-                  <span class="chip {item.status ?? 'none'}">
+              <li class="card">
+                <p class="previous-top">
+                  <span
+                    class="pill"
+                    class:ok={item.status === 'fixed'}
+                    class:warn={item.status === 'not_fixed'}
+                  >
                     {item.status ? t(previousKey[item.status]) : t('previousNotJudged')}
                   </span>
-                  <span class="location">{item.thread.path}{item.thread.line ? `:${item.thread.line}` : ''}</span>
+                  <span class="mono">{item.thread.path}{item.thread.line ? `:${item.thread.line}` : ''}</span>
                   {#if item.thread.resolved}<span class="hint">{t('previousResolved')}</span>{/if}
                 </p>
                 {#if item.note}<p>{item.note}</p>{/if}
@@ -228,22 +279,33 @@
         </div>
       {/if}
 
-      <h3>{t('findingsTitle')} ({view.findings.length})</h3>
-      {#if view.findings.length === 0}
-        <p class="hint">{t('noFindings')}</p>
-      {/if}
-      {#each view.findings as item (item.finding.id)}
-        <FindingCard {item} editable={view.canPost} onchange={change} />
-      {/each}
+      <div class="block">
+        <div class="findings-top">
+          <p class="section-title">{t('findingsTitle')} · {view.findings.length}</p>
+          {#if view.canPost && view.findings.length > 0}
+            <p class="hint">
+              {view.acceptedCount}
+              {t('acceptedCount')} · {dismissed}
+              {t('dismissedCount')} · <strong>{pending} {t('pendingCount')}</strong>
+            </p>
+          {/if}
+        </div>
+        {#if view.findings.length === 0}
+          <p class="card hint">{t('noFindings')}</p>
+        {/if}
+        {#each view.findings as item (item.finding.id)}
+          <FindingCard {item} editable={view.canPost} onchange={change} />
+        {/each}
+      </div>
 
       {#if view.rejected.length > 0}
-        <details>
-          <summary>{t('rejectedTitle')} ({view.rejected.length})</summary>
+        <details class="card">
+          <summary>{t('rejectedTitle')} · {view.rejected.length}</summary>
           <p class="hint">{t('rejectedHint')}</p>
           <ul>
             {#each view.rejected as rejected, index (index)}
               <li>
-                <span class="location">{rejected.file ?? ''}</span>
+                <span class="mono">{rejected.file ?? ''}</span>
                 {rejected.title ?? t('untitled')} —
                 {t(rejectKey[rejected.reason.kind])}{rejected.reason.kind === 'invalidField'
                   ? `: ${rejected.reason.field}`
@@ -259,138 +321,189 @@
   {#if error}
     <ErrorNotice {error} />
   {/if}
+
+  {#if view?.canPost && view.finished && view.invalid.length === 0}
+    <PostBar {view} {posting} onchange={change} onpost={post} />
+  {/if}
 </section>
 
 <style>
-  .actions {
-    display: flex;
-    gap: 8px;
-  }
-
   section {
     display: grid;
-    gap: 12px;
+    gap: 14px;
+    max-width: 940px;
   }
 
   .back {
     justify-self: start;
+    padding: 2px 6px;
   }
 
   header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+  }
+
+  .heading {
+    min-width: 0;
     display: grid;
-    gap: 4px;
-    justify-items: start;
+    gap: 2px;
   }
 
-  h2,
-  h3 {
-    margin: 0;
-  }
-
-  h2 {
-    font-size: 16px;
-  }
-
-  h3 {
-    font-size: 14px;
-  }
-
-  .meta,
-  .hint,
-  .label {
-    margin: 0;
-    color: var(--muted);
+  code,
+  pre {
+    font-family: var(--mono);
     font-size: 12px;
   }
 
-  .status {
-    margin: 0;
-    font-weight: 600;
+  pre {
+    margin: 6px 0 0;
+    padding: 8px;
+    border-radius: 6px;
+    background: var(--code-bg);
+    white-space: pre-wrap;
+    word-break: break-word;
   }
 
-  .ready {
+  .steps {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 6px;
+  }
+
+  .steps li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: var(--radius);
+    border: 1px solid var(--border);
+    color: var(--muted);
+    font-size: 13px;
+  }
+
+  .steps .dot {
+    flex: none;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    font-size: 12px;
+    font-weight: 700;
+    background: var(--surface-2);
+  }
+
+  .steps .done {
+    color: var(--fg);
+  }
+
+  .steps .done .dot {
+    background: var(--ok-bg);
     color: var(--ok);
   }
 
-  .invalid,
-  .abandoned {
-    color: var(--danger);
+  .steps .current {
+    color: var(--fg);
+    font-weight: 600;
+    border-color: var(--accent);
+    background: var(--accent-bg);
   }
 
-  .running,
-  .preparing {
-    color: var(--accent);
+  .steps .current .dot {
+    background: var(--accent);
+    color: var(--accent-fg);
+  }
+
+  .now {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 16px;
+  }
+
+  .now.attention {
+    border-color: var(--warn);
+    background: var(--warn-bg);
+  }
+
+  .now-text {
+    display: grid;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .now-title {
+    font-weight: 650;
+    font-size: 15px;
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+
+  .reasons {
+    margin: 4px 0 0;
+    padding-left: 18px;
+  }
+
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    justify-content: flex-end;
+    flex: none;
   }
 
   .block {
     display: grid;
-    gap: 6px;
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    padding: 12px;
-    justify-items: start;
+    gap: 8px;
   }
 
-  .invalid-block {
-    border-color: var(--danger);
-  }
-
-  pre {
-    margin: 0;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-    font-family: var(--mono);
-    font-size: 12px;
-  }
-
-  ul {
-    margin: 0;
-    padding-left: 20px;
-  }
-
-  code,
-  .location {
-    font-family: var(--mono);
-    font-size: 12px;
-  }
-
-  details {
-    color: var(--muted);
+  .findings-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 12px;
   }
 
   .previous {
     list-style: none;
+    margin: 0;
     padding: 0;
     display: grid;
-    gap: 10px;
-    justify-self: stretch;
+    gap: 8px;
   }
 
-  .previous p {
-    margin: 0 0 4px;
+  .previous li {
+    display: grid;
+    gap: 6px;
   }
 
-  .chip {
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    padding: 0 7px;
-    font-size: 11px;
-    margin-right: 6px;
-  }
-
-  .chip.fixed {
-    color: var(--ok);
-    border-color: var(--ok);
-  }
-
-  .chip.not_fixed {
-    color: var(--danger);
-    border-color: var(--danger);
+  .previous-top {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
   }
 
   .quote {
     border-left: 3px solid var(--border);
     padding-left: 10px;
     color: var(--muted);
+  }
+
+  details ul {
+    margin: 6px 0 0;
+    padding-left: 18px;
+  }
+
+  summary {
+    cursor: pointer;
+    font-weight: 600;
   }
 </style>

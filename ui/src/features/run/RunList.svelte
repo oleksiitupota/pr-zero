@@ -1,102 +1,136 @@
 <script lang="ts">
   import { formatTime } from '../../lib/format';
   import { t } from '../../lib/i18n';
+  import type { MessageKey } from '../../lib/i18n/en';
   import { statusKey } from '../../lib/i18n/labels';
-  import type { RunId, RunSummary } from '../../lib/types';
+  import type { RunId, RunStatus, RunSummary } from '../../lib/types';
 
-  type Props = { runs: RunSummary[]; onopen: (runId: RunId) => void };
-  const { runs, onopen }: Props = $props();
+  type Props = { runs: RunSummary[]; onopen: (runId: RunId) => void; onbrowse: () => void };
+  const { runs, onopen, onbrowse }: Props = $props();
+
+  type Group = { title: MessageKey; hint: MessageKey; statuses: RunStatus[] };
+  const GROUPS: Group[] = [
+    { title: 'groupNeedsYou', hint: 'groupNeedsYouHint', statuses: ['ready', 'invalid'] },
+    { title: 'groupInProgress', hint: 'groupInProgressHint', statuses: ['preparing', 'running'] },
+    { title: 'groupFinished', hint: 'groupFinishedHint', statuses: ['posted', 'abandoned'] },
+  ];
+  /** What to do about a review in each state. */
+  const next: Record<RunStatus, MessageKey> = {
+    preparing: 'nextPreparing',
+    running: 'nextRunning',
+    ready: 'nextReady',
+    invalid: 'nextInvalid',
+    posted: 'nextPosted',
+    abandoned: 'nextAbandoned',
+  };
+  const tone: Record<RunStatus, string> = {
+    preparing: 'accent',
+    running: 'accent',
+    ready: 'ok',
+    invalid: 'warn',
+    posted: '',
+    abandoned: '',
+  };
 </script>
 
 <section>
-  <h2>{t('runsTitle')}</h2>
+  <div>
+    <h1 class="page-title">{t('runsTitle')}</h1>
+    <p class="hint">{t('runsSubtitle')}</p>
+  </div>
+
   {#if runs.length === 0}
-    <p class="empty">{t('runsEmpty')}</p>
-  {:else}
-    <ul>
-      {#each runs as { run, drift } (run.id)}
-        <li>
-          <button type="button" class="row" onclick={() => onopen(run.id)}>
-            <span class="status {run.status}">{t(statusKey[run.status])}</span>
-            <span class="title">
-              {run.title}
-              {#if drift.kind !== 'current'}<span class="tag">{t('runPrChanged')}</span>{/if}
-            </span>
-            <span class="meta">{run.pr.owner}/{run.pr.repo} #{run.pr.number} · {formatTime(run.startedAt)}</span>
-          </button>
-        </li>
-      {/each}
-    </ul>
+    <div class="empty card">
+      <p>{t('runsEmpty')}</p>
+      <button type="button" class="primary" onclick={onbrowse}>{t('runsBrowse')}</button>
+    </div>
   {/if}
+
+  {#each GROUPS as group (group.title)}
+    {@const items = runs.filter(({ run }) => group.statuses.includes(run.status))}
+    {#if items.length > 0}
+      <div class="group">
+        <p class="section-title">{t(group.title)} · {items.length}</p>
+        <p class="hint">{t(group.hint)}</p>
+        <ul>
+          {#each items as { run, drift } (run.id)}
+            <li>
+              <button type="button" class="row card" onclick={() => onopen(run.id)}>
+                <span class="main">
+                  <span class="title">{run.title}</span>
+                  <span class="hint">
+                    {run.pr.owner}/{run.pr.repo} #{run.pr.number} · {t('startedAt')}
+                    {formatTime(run.startedAt)}
+                  </span>
+                </span>
+                <span class="state">
+                  <span class="pill {tone[run.status]}">{t(statusKey[run.status])}</span>
+                  {#if drift.kind !== 'current'}<span class="pill warn">{t('runPrChanged')}</span>{/if}
+                  <span class="hint">{t(next[run.status])}</span>
+                </span>
+              </button>
+            </li>
+          {/each}
+        </ul>
+      </div>
+    {/if}
+  {/each}
 </section>
 
 <style>
   section {
     display: grid;
-    gap: 8px;
+    gap: 18px;
+    max-width: 980px;
   }
 
-  h2 {
-    margin: 0;
-    font-size: 15px;
+  .empty {
+    display: grid;
+    gap: 10px;
+    justify-items: start;
+  }
+
+  .group {
+    display: grid;
+    gap: 6px;
   }
 
   ul {
     list-style: none;
-    margin: 0;
+    margin: 4px 0 0;
     padding: 0;
     display: grid;
-    gap: 4px;
+    gap: 6px;
   }
 
   .row {
     width: 100%;
     display: grid;
-    grid-template-columns: 130px 1fr auto;
-    gap: 10px;
-    align-items: baseline;
+    grid-template-columns: 1fr auto;
+    gap: 14px;
+    align-items: center;
     text-align: left;
-    background: none;
-    border: 1px solid var(--border);
+    padding: 10px 14px;
   }
 
-  .tag {
-    border: 1px solid var(--danger);
-    border-radius: 10px;
-    padding: 0 6px;
-    font-size: 11px;
-    font-weight: 400;
+  .main {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
   }
 
   .title {
+    font-weight: 600;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
-  .meta,
-  .empty {
-    color: var(--muted);
-    font-size: 12px;
-    margin: 0;
-  }
-
-  .status {
-    font-size: 12px;
-    font-weight: 600;
-  }
-
-  .ready {
-    color: var(--ok);
-  }
-
-  .invalid,
-  .abandoned {
-    color: var(--danger);
-  }
-
-  .running,
-  .preparing {
-    color: var(--accent);
+  .state {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+    justify-content: flex-end;
   }
 </style>

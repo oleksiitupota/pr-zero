@@ -29,12 +29,12 @@
   }
 </script>
 
-<article class={item.decision}>
+<article class="card {item.decision}">
   <header>
-    <span class="severity {finding.severity}">{t(severityKey[finding.severity])}</span>
+    <span class="pill {finding.severity}">{t(severityKey[finding.severity])}</span>
     <span class="location">{finding.file}:{lines}</span>
-    <span class="roles">{finding.roles.join(', ')}</span>
-    {#if finding.samePlace}<span class="tag">{t('samePlace')}</span>{/if}
+    <span class="roles" title={t('foundByHint')}>{finding.roles.join(', ')}</span>
+    {#if finding.samePlace}<span class="pill" title={t('samePlaceHint')}>{t('samePlace')}</span>{/if}
   </header>
   <h4>{finding.title}</h4>
   {#if item.snippet.length > 0}
@@ -70,10 +70,7 @@
   article {
     display: grid;
     gap: 8px;
-    border: 1px solid var(--border);
     border-left-width: 3px;
-    border-radius: 8px;
-    padding: 12px;
   }
 
   .accepted {
@@ -101,20 +98,18 @@
     font-size: 14px;
   }
 
-  .severity {
-    font-weight: 700;
+  .pill {
+    font-weight: 600;
   }
 
   .CRITICAL {
+    background: var(--danger-bg);
     color: var(--danger);
   }
 
   .WARNING {
+    background: var(--warn-bg);
     color: var(--warn);
-  }
-
-  .SUGGESTION {
-    color: var(--muted);
   }
 
   .location {
@@ -125,12 +120,6 @@
   .roles,
   .label {
     color: var(--muted);
-  }
-
-  .tag {
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    padding: 0 6px;
   }
 
   .fix {
@@ -144,22 +133,17 @@
   }
 
   textarea {
-    font: inherit;
-    color: inherit;
     background: var(--bg);
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    padding: 8px;
-    resize: vertical;
   }
 
   button[aria-pressed='true'] {
-    border-color: var(--accent);
+    border-color: var(--muted);
     font-weight: 600;
   }
 
   .accept[aria-pressed='true'] {
     border-color: var(--ok);
+    background: var(--ok-bg);
     color: var(--ok);
   }
 </style>

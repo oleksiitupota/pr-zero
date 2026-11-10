@@ -11,14 +11,20 @@
   import type { AppError, Mode, PrLookup, PullRequest, ReviewOptions, RoleLayer, RunId } from '../../lib/types';
   import ErrorNotice from '../../shared/components/ErrorNotice.svelte';
 
-  type Props = { onopen: (runId: RunId) => void; request: ReviewRequest | null };
-  const { onopen, request }: Props = $props();
+  type Props = { onopen: (runId: RunId) => void; onback: () => void; request: ReviewRequest | null };
+  const { onopen, onback, request }: Props = $props();
   type Busy = 'lookup' | 'options' | 'start' | null;
 
   const stateKey: Record<PullRequest['state'], MessageKey> = {
     open: 'prStateOpen',
     closed: 'prStateClosed',
     merged: 'prStateMerged',
+  };
+  const modeAbout: Record<Mode, MessageKey> = {
+    quick: 'modeQuickAbout',
+    standard: 'modeStandardAbout',
+    deep: 'modeDeepAbout',
+    're-review': 'modeReReviewAbout',
   };
   const layerKey: Partial<Record<RoleLayer, MessageKey>> = {
     repo: 'roleLayerRepo',
@@ -43,8 +49,7 @@
     }
   });
 
-  async function find(event?: SubmitEvent) {
-    event?.preventDefault();
+  async function find() {
     busy = 'lookup';
     error = null;
     lookup = null;
@@ -77,17 +82,6 @@
     }
     options = result.data;
     chooseMode(result.data.suggestedMode);
-  }
-
-  function roleHint(role: ReviewOptions['roles'][number]): string {
-    const parts = [role.description];
-    if (role.matches > 0) {
-      parts.push(`${role.matches} ${t('roleMatches')}`);
-    }
-    if (!role.available) {
-      parts.push(t('roleUnavailable'));
-    }
-    return parts.join(' · ');
   }
 
   function reReviewHint(offer: NonNullable<ReviewOptions['reReview']>): string {
@@ -139,101 +133,122 @@
 </script>
 
 <section>
-  <h2>{t('urlTitle')}</h2>
-  <form onsubmit={find}>
-    <input
-      type="url"
-      bind:value={url}
-      placeholder={t('urlPlaceholder')}
-      aria-label={t('urlTitle')}
-      autocomplete="off"
-      spellcheck="false"
-      required
-    />
-    <button type="submit" disabled={busy !== null}>{busy === 'lookup' ? t('urlLooking') : t('urlLookup')}</button>
-  </form>
+  <button type="button" class="ghost back" onclick={onback}>← {t('back')}</button>
+  <div>
+    <h1 class="page-title">{t('startTitle')}</h1>
+    <p class="hint">{t('startSubtitle')}</p>
+  </div>
+
+  {#if busy === 'lookup'}
+    <p class="hint">{t('urlLooking')}</p>
+  {/if}
 
   {#if lookup}
     {@const pr = lookup.pullRequest}
-    <div class="card">
+    <div class="card pr">
       <p class="title">{pr.title}</p>
-      <p class="meta">
+      <p class="hint">
         {pr.pr.owner}/{pr.pr.repo} #{pr.pr.number} · {t('prBy')}
-        {pr.author} · {t(stateKey[pr.state])}{pr.isDraft ? ` · ${t('prDraft')}` : ''} · +{pr.additions}/-{pr.deletions}
-        · {pr.changedFiles}
-        {t('prFiles')}
+        {pr.author} · {t(stateKey[pr.state])}{pr.isDraft ? ` · ${t('prDraft')}` : ''}
       </p>
+      <p class="pills">
+        <span class="pill" title={t('sizeHint')}>+{pr.additions} −{pr.deletions} · {pr.changedFiles} {t('prFiles')}</span>
+        {#if options}
+          {@const diff = options.smartDiff}
+          <span class="pill" title={t('diffHint')}>
+            {diff.core}
+            {t('diffCore')} · {diff.wiring}
+            {t('diffWiring')} · {diff.boilerplate}
+            {t('diffBoilerplate')}
+          </span>
+          {#if diff.large}<span class="pill warn" title={t('diffLargeHint')}>{t('diffLarge')}</span>{/if}
+        {/if}
+      </p>
+    </div>
 
-      {#if lookup.activeRun}
-        {@const activeRun = lookup.activeRun}
-        <p class="hint">{t('activeRunNotice')}</p>
+    {#if lookup.activeRun}
+      {@const activeRun = lookup.activeRun}
+      <div class="notice">
+        <p><strong>{t('activeRunNotice')}</strong></p>
         <div class="choices">
-          <button type="button" onclick={() => onopen(activeRun.id)}>{t('openRun')}</button>
+          <button type="button" class="primary" onclick={() => onopen(activeRun.id)}>{t('openRun')}</button>
           <button type="button" onclick={() => replace(activeRun.id)} disabled={busy !== null}>
             {t('abandonAndStart')}
           </button>
         </div>
-      {:else if options}
-        {@const diff = options.smartDiff}
-        <p class="meta">
-          {t('diffCore')}
-          {diff.core} · {t('diffWiring')}
-          {diff.wiring} · {t('diffBoilerplate')}
-          {diff.boilerplate}
-          {#if diff.large}· <strong>{t('diffLarge')}</strong>{/if}
-        </p>
-
-        <fieldset class="modes">
-          <legend>{t('modeLabel')}</legend>
+      </div>
+    {:else if options}
+      <fieldset>
+        <legend>{t('modeLabel')}</legend>
+        <div class="modes">
           {#each options.presets as preset (preset.mode)}
-            <label class="option">
+            <label class="mode card" class:chosen={mode === preset.mode}>
               <input type="radio" name="mode" checked={mode === preset.mode} onchange={() => chooseMode(preset.mode)} />
-              <span>{t(modeKey[preset.mode])}</span>
-              {#if options.suggestedMode === preset.mode}<span class="hint">({t('modeSuggested')})</span>{/if}
+              <span class="mode-name">
+                {t(modeKey[preset.mode])}
+                {#if options.suggestedMode === preset.mode}<span class="pill accent">{t('modeSuggested')}</span>{/if}
+              </span>
+              <span class="hint">{t(modeAbout[preset.mode])}</span>
             </label>
           {/each}
-        </fieldset>
-
+        </div>
         {#if options.reReview}
           <p class="hint">{reReviewHint(options.reReview)}</p>
         {/if}
+      </fieldset>
 
-        <fieldset>
-          <legend>{t('rolesLabel')} · {selectedRoles.length} {t('passes')}</legend>
+      <fieldset>
+        <legend>{t('rolesLabel')}</legend>
+        <p class="hint">{t('rolesHint')}</p>
+        <div class="roles card">
           {#each options.roles as role (role.id)}
             {@const layer = layerKey[role.layer]}
-            <label class="option">
+            <label class="role" class:unavailable={!role.available}>
               <input type="checkbox" value={role.id} bind:group={selectedRoles} disabled={!role.available} />
-              <span>{role.title}</span>
-              {#if layer}<span class="tag">{t(layer)}</span>{/if}
-              <span class="hint">{roleHint(role)}</span>
+              <span class="role-text">
+                <span class="role-name">
+                  {role.title}
+                  {#if layer}<span class="pill">{t(layer)}</span>{/if}
+                  {#if role.matches > 0}<span class="pill accent">{role.matches} {t('roleMatches')}</span>{/if}
+                </span>
+                <span class="hint">{role.available ? role.description : t('roleUnavailable')}</span>
+              </span>
             </label>
           {/each}
-        </fieldset>
-
+        </div>
         {#if options.skippedRoleFiles.length > 0}
           <p class="hint">{t('skippedRoleFiles')} {options.skippedRoleFiles.join(', ')}</p>
         {/if}
+      </fieldset>
 
+      <div class="start card">
+        <div>
+          <p><strong>{selectedRoles.length} {t('passes')}</strong></p>
+          <p class="hint">{t('startHint')}</p>
+        </div>
         <button type="button" class="primary" onclick={start} disabled={busy !== null || selectedRoles.length === 0}>
           {busy === 'start' ? t('starting') : t('startReview')}
         </button>
-      {:else}
-        <label class="field">
-          <span>{t('cloneLabel')}</span>
-          <input type="text" bind:value={clonePath} placeholder={t('clonePlaceholder')} spellcheck="false" />
-        </label>
+      </div>
+    {:else if busy === 'options'}
+      <p class="hint">{t('cloneChecking')}</p>
+    {:else}
+      <div class="card clone">
+        <label for="clone-path"><strong>{t('cloneLabel')}</strong></label>
         <p class="hint">{t('cloneHint')}</p>
-        <button
-          type="button"
-          class="primary"
-          onclick={() => loadOptions(clonePath.trim())}
-          disabled={busy !== null || clonePath.trim() === ''}
-        >
-          {busy === 'options' ? t('cloneChecking') : t('cloneContinue')}
-        </button>
-      {/if}
-    </div>
+        <div class="clone-row">
+          <input id="clone-path" type="text" bind:value={clonePath} placeholder={t('clonePlaceholder')} spellcheck="false" />
+          <button
+            type="button"
+            class="primary"
+            onclick={() => loadOptions(clonePath.trim())}
+            disabled={busy !== null || clonePath.trim() === ''}
+          >
+            {t('cloneContinue')}
+          </button>
+        </div>
+      </div>
+    {/if}
   {/if}
 
   {#if error}
@@ -244,43 +259,30 @@
 <style>
   section {
     display: grid;
-    gap: 10px;
+    gap: 16px;
+    max-width: 820px;
   }
 
-  h2 {
-    margin: 0;
-    font-size: 15px;
+  .back {
+    justify-self: start;
+    padding: 2px 6px;
   }
 
-  form {
+  .pr {
     display: grid;
-    grid-template-columns: 1fr auto;
-    gap: 8px;
-  }
-
-  .card {
-    display: grid;
-    gap: 10px;
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    padding: 12px;
+    gap: 4px;
   }
 
   .title {
-    margin: 0;
-    font-weight: 600;
+    font-weight: 650;
+    font-size: 15px;
   }
 
-  .meta,
-  .hint {
-    margin: 0;
-    color: var(--muted);
-    font-size: 12px;
-  }
-
-  .field {
-    display: grid;
-    gap: 4px;
+  .pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 4px;
   }
 
   fieldset {
@@ -288,41 +290,105 @@
     padding: 0;
     margin: 0;
     display: grid;
-    gap: 4px;
-  }
-
-  .modes {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 14px;
+    gap: 8px;
   }
 
   legend {
     padding: 0;
-    margin-bottom: 4px;
+    margin-bottom: 6px;
+    font-weight: 650;
+    font-size: 15px;
+  }
+
+  .modes {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: 8px;
+  }
+
+  .mode {
+    display: grid;
+    gap: 4px;
+    cursor: pointer;
+    padding: 10px 12px;
+  }
+
+  .mode input {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .mode.chosen {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 1px var(--accent);
+  }
+
+  .mode-name {
+    display: flex;
+    gap: 6px;
+    align-items: center;
     font-weight: 600;
   }
 
-  .option {
+  .roles {
+    display: grid;
+    gap: 2px;
+    padding: 6px 12px;
+  }
+
+  .role {
     display: flex;
-    align-items: baseline;
+    gap: 10px;
+    align-items: flex-start;
+    padding: 6px 0;
+    cursor: pointer;
+  }
+
+  .role input {
+    margin-top: 3px;
+    padding: 0;
+  }
+
+  .role.unavailable {
+    opacity: 0.6;
+    cursor: default;
+  }
+
+  .role-text {
+    display: grid;
+    gap: 1px;
+  }
+
+  .role-name {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+    font-weight: 600;
+  }
+
+  .start {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 16px;
+  }
+
+  .clone {
+    display: grid;
     gap: 6px;
   }
 
-  .tag {
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    padding: 0 6px;
-    font-size: 11px;
+  .clone-row {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 8px;
   }
 
   .choices {
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
-  }
-
-  .primary {
-    justify-self: start;
   }
 </style>
