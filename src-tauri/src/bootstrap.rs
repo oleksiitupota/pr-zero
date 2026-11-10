@@ -148,6 +148,19 @@ pub fn run() -> Result<(), StartupError> {
             app.notification()
                 .on_action(move |_action| window::open_main_or_report(&handle))?;
             #[cfg(target_os = "macos")]
+            {
+                let handle = app.handle().clone();
+                crate::adapters::notifier_macos::on_notification_click(move |_event_id| {
+                    let window_handle = handle.clone();
+                    // The system may call from any thread; windows belong to the main one.
+                    let scheduled = handle
+                        .run_on_main_thread(move || window::open_main_or_report(&window_handle));
+                    if let Err(error) = scheduled {
+                        eprintln!("notification click was not handled: {error}");
+                    }
+                });
+            }
+            #[cfg(target_os = "macos")]
             crate::app_menu::install(app.handle())?;
             tray::create(app.handle())?;
             if !start_in_background {

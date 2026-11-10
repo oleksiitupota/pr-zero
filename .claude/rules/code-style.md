@@ -7,7 +7,8 @@
   No `anyhow` in `core`.
 - Public functions in `core::domain` take and return owned/borrowed domain types — no `serde_json::Value`, no raw
   strings for ids or shas (use newtypes: `Sha`, `PrId`, `RunId`).
-- No `unsafe`.
+- No `unsafe`, with one exception (`SPEC.md §17`, 2026-11-10): declaring the notification delegate class in
+  `src-tauri/src/adapters/notifier_macos.rs`. Each `unsafe` there carries a `SAFETY:` line.
 - Async only where IO happens (ports/adapters/use cases); domain functions are sync.
 
 ## TypeScript / Svelte
