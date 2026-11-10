@@ -226,6 +226,8 @@ pub struct Inbox {
     pub sso_hidden_orgs: u32,
     /// Every repository the poll saw, for choosing which ones to look at now.
     pub repos: Vec<RepoChoice>,
+    /// A list of repositories is in force; otherwise everything the host returns is shown.
+    pub repos_listed: bool,
 }
 
 /// One repository in the picker above the lists.
@@ -239,10 +241,19 @@ pub struct RepoChoice {
     pub shown: bool,
 }
 
-/// The repositories of a poll with their pull request counts; muted ones stay listed even when empty.
-pub fn repo_choices(snapshot: &InboxSnapshot, muted: &[String]) -> Vec<RepoChoice> {
+/// The repositories of a poll with their pull request counts; muted and listed ones stay even when empty.
+pub fn repo_choices(
+    snapshot: &InboxSnapshot,
+    muted: &[String],
+    listed: &[String],
+) -> Vec<RepoChoice> {
     let mut ids: BTreeMap<String, BTreeSet<&str>> = BTreeMap::new();
-    for repo in muted {
+    // An owner entry names no repository by itself; its repositories show up once they have pull requests.
+    for repo in muted
+        .iter()
+        .chain(listed)
+        .filter(|entry| entry.contains('/'))
+    {
         ids.entry(repo.clone()).or_default();
     }
     let all = snapshot
@@ -475,7 +486,8 @@ pub fn classify(
         badge: u32::try_from(badge).unwrap_or(u32::MAX),
         not_shown: snapshot.not_shown,
         sso_hidden_orgs: snapshot.sso_hidden_orgs,
-        repos: repo_choices(snapshot, &[]),
+        repos: repo_choices(snapshot, &[], &[]),
+        repos_listed: false,
     }
 }
 
@@ -766,7 +778,16 @@ pub(crate) mod tests {
         };
         let muted = vec!["acme/api".to_owned(), "acme/gone".to_owned()];
 
-        let choices = repo_choices(&snapshot, &muted);
+        let listed = vec!["acme".to_owned(), "octo/quiet".to_owned()];
+        let with_listed = repo_choices(&snapshot, &[], &listed);
+        let names: Vec<_> = with_listed
+            .iter()
+            .map(|choice| choice.repo.as_str())
+            .collect();
+        assert_eq!(names, vec!["acme/api", "acme/web", "octo/quiet"]);
+        assert_eq!(with_listed[2].count, 0);
+
+        let choices = repo_choices(&snapshot, &muted, &[]);
         let view: Vec<_> = choices
             .iter()
             .map(|choice| (choice.repo.as_str(), choice.count > 0, choice.shown))

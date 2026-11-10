@@ -9,8 +9,9 @@ use super::runs::{self, StateError};
 use super::{list_runs, settings, Deps};
 use crate::domain::inbox::{self, HiddenMark, Inbox, InboxOptions, InboxPr, InboxSnapshot};
 use crate::domain::notify_diff;
-use crate::domain::pr::PrRef;
+use crate::domain::pr::{remote_slug, PrRef};
 use crate::domain::run::Run;
+use crate::domain::settings::{normalize_filter, with_repo, without_repo, Settings};
 use crate::ports::git_host::{GitHostError, InboxScope};
 
 const KEY: &str = "inbox";
@@ -24,6 +25,8 @@ pub enum InboxError {
     State(#[from] StateError),
     #[error("this pull request is not in the inbox")]
     UnknownPullRequest,
+    #[error("this is not a repository or an owner name")]
+    BadRepository,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -63,9 +66,6 @@ pub async fn sync_inbox(deps: &Deps) -> Result<Synced, InboxError> {
     };
     let snapshot = deps.git_host.inbox(&scope).await?;
     let runs = runs::all(deps)?;
-    let options = InboxOptions {
-        show_drafts: settings.show_drafts,
-    };
 
     load_details(deps, &snapshot).await;
     let runs_changed = list_runs::note_heads(deps, &snapshot, &runs);
@@ -79,9 +79,13 @@ pub async fn sync_inbox(deps: &Deps) -> Result<Synced, InboxError> {
         inbox::prune_hidden(&mut document.hidden, &snapshot);
         let muted = &settings.muted_repos;
         // Events of muted repositories are remembered too, so un-muting does not replay them.
-        let everything = build(deps, &snapshot, &document.hidden, &runs, options, &[]);
+        let unmuted = Settings {
+            muted_repos: Vec::new(),
+            ..settings.clone()
+        };
+        let everything = build(deps, &snapshot, &document.hidden, &runs, &unmuted);
         let events = notify_diff::events(&snapshot, &everything);
-        let inbox = build(deps, &snapshot, &document.hidden, &runs, options, muted);
+        let inbox = build(deps, &snapshot, &document.hidden, &runs, &settings);
         let news: Vec<_> = events
             .iter()
             .filter(|event| document.seeded && !document.notified.contains(&event.id))
@@ -116,16 +120,12 @@ pub fn current_inbox(deps: &Deps) -> Result<Option<Inbox>, InboxError> {
     let settings = settings::load(deps)?;
     let runs = runs::all(deps)?;
     let document = load(deps)?;
-    let options = InboxOptions {
-        show_drafts: settings.show_drafts,
-    };
     Ok(Some(build(
         deps,
         &snapshot,
         &document.hidden,
         &runs,
-        options,
-        &settings.muted_repos,
+        &settings,
     )))
 }
 
@@ -164,15 +164,65 @@ pub fn set_repo_shown(deps: &Deps, repo: &str, shown: bool) -> Result<Inbox, Inb
     current_inbox(deps)?.ok_or(InboxError::UnknownPullRequest)
 }
 
+/// A change to the list of repositories that are polled at all.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase", tag = "kind", content = "repo")]
+pub enum RepoListChange {
+    /// "owner/repo", an owner, or a link to a repository.
+    Add(String),
+    Remove(String),
+    /// Back to everything the host returns.
+    Clear,
+}
+
+/// Edits the list; the caller polls again, since the list changes what the host is asked.
+pub fn change_repo_list(deps: &Deps, change: RepoListChange) -> Result<(), InboxError> {
+    let seen: Vec<String> = cached(deps)
+        .map(|snapshot| inbox::repo_choices(&snapshot, &[], &[]))
+        .unwrap_or_default()
+        .into_iter()
+        .map(|choice| choice.repo)
+        .collect();
+    let entry = match &change {
+        RepoListChange::Add(text) => {
+            let text = text.trim().trim_end_matches('/');
+            let entry = remote_slug(text).unwrap_or_else(|| text.to_owned());
+            // One well-formed entry, or nothing is changed.
+            match normalize_filter(vec![entry]).pop() {
+                Some(entry) => Some(entry),
+                None => return Err(InboxError::BadRepository),
+            }
+        }
+        _ => None,
+    };
+    settings::update(deps, |settings| {
+        settings.repo_filter = match (&change, &entry) {
+            (RepoListChange::Add(_), Some(entry)) => {
+                settings.show_repo(entry, true);
+                with_repo(&settings.repo_filter, &seen, entry)
+            }
+            (RepoListChange::Remove(repo), _) => {
+                settings.show_repo(repo, true);
+                without_repo(&settings.repo_filter, &seen, repo)
+            }
+            _ => Vec::new(),
+        };
+    })?;
+    Ok(())
+}
+
 /// The classified inbox with whatever details are already loaded.
 fn build(
     deps: &Deps,
     snapshot: &InboxSnapshot,
     hidden: &BTreeMap<String, HiddenMark>,
     runs: &[Run],
-    options: InboxOptions,
-    muted: &[String],
+    settings: &Settings,
 ) -> Inbox {
+    let options = InboxOptions {
+        show_drafts: settings.show_drafts,
+    };
+    let muted = &settings.muted_repos;
     let shown = inbox::without_repos(snapshot, muted);
     let mut inbox = inbox::classify(&shown, hidden, runs, options);
     let details = deps
@@ -181,7 +231,8 @@ fn build(
         .unwrap_or_else(PoisonError::into_inner);
     inbox::enrich(&mut inbox, &shown, &details, &deps.config);
     // The picker lists every repository, muted ones included.
-    inbox.repos = inbox::repo_choices(snapshot, muted);
+    inbox.repos = inbox::repo_choices(snapshot, muted, &settings.repo_filter);
+    inbox.repos_listed = !settings.repo_filter.is_empty();
     inbox
 }
 
@@ -380,6 +431,36 @@ mod tests {
         assert_eq!(back.badge, 5);
         sync(&h);
         assert_eq!(announced(&h).len(), 1, "old events are not replayed");
+    }
+
+    #[test]
+    fn the_repository_list_is_edited_from_what_is_visible() {
+        let h = harness();
+        let mut seen = snapshot();
+        let mut elsewhere = pr("elsewhere", 90, "h1");
+        elsewhere.pr.repo = "api".into();
+        seen.requested.push(elsewhere);
+        h.git_host.set_inbox(seen);
+        assert!(!sync(&h).repos_listed);
+        let list = || settings::load(&h.deps).expect("settings").repo_filter;
+
+        let add = |text: &str| change_repo_list(&h.deps, RepoListChange::Add(text.into()));
+        assert_eq!(add("not a repo!"), Err(InboxError::BadRepository));
+        assert!(list().is_empty());
+
+        add(" https://github.com/octo/cat/ ").expect("added");
+        assert_eq!(list(), vec!["acme/api", "acme/web", "octo/cat"]);
+        let inbox = current_inbox(&h.deps).expect("inbox").expect("cached");
+        assert!(inbox.repos_listed);
+        assert!(inbox
+            .repos
+            .iter()
+            .any(|repo| repo.repo == "octo/cat" && repo.count == 0));
+
+        change_repo_list(&h.deps, RepoListChange::Remove("acme/api".into())).expect("removed");
+        assert_eq!(list(), vec!["acme/web", "octo/cat"]);
+        change_repo_list(&h.deps, RepoListChange::Clear).expect("cleared");
+        assert!(list().is_empty());
     }
 
     #[test]

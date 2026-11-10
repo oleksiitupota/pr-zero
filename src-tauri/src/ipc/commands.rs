@@ -13,7 +13,8 @@ use pr_zero_core::app::review_options::{review_options as review_options_use_cas
 use pr_zero_core::app::settings;
 use pr_zero_core::app::start_review::{start_review as start_review_use_case, StartReviewInput};
 use pr_zero_core::app::sync_inbox::{
-    current_inbox, set_hidden, set_repo_shown as set_repo_shown_use_case,
+    change_repo_list as change_repo_list_use_case, current_inbox, set_hidden,
+    set_repo_shown as set_repo_shown_use_case, RepoListChange,
 };
 use pr_zero_core::app::trial_launch::{trial_launch, TrialLaunchError};
 use pr_zero_core::app::update_compose::update_compose as update_compose_use_case;
@@ -200,6 +201,19 @@ pub async fn set_repo_shown(
     let inbox = set_repo_shown_use_case(&deps, &repo, shown)?;
     background::publish_inbox(&app, &inbox, &deps.config);
     Ok(inbox)
+}
+
+/// Adds or removes a repository on the list of what is polled, then polls with the new list.
+#[tauri::command]
+#[specta::specta]
+pub async fn change_repo_list(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    change: RepoListChange,
+) -> Result<Inbox, AppError> {
+    let deps = state.deps().await?;
+    change_repo_list_use_case(&deps, change)?;
+    background::refresh_inbox(&app).await
 }
 
 /// Opens a pull request page in the system browser; nothing but the host's https pages.

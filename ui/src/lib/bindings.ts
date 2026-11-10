@@ -32,6 +32,8 @@ export const commands = {
 	setPrHidden: (prId: string, hidden: boolean) => typedError<Inbox_Serialize, AppError_Serialize>(__TAURI_INVOKE("set_pr_hidden", { prId, hidden })),
 	/**  Shows a repository in the inbox, or puts it aside; the count everywhere follows. */
 	setRepoShown: (repo: string, shown: boolean) => typedError<Inbox_Serialize, AppError_Serialize>(__TAURI_INVOKE("set_repo_shown", { repo, shown })),
+	/**  Adds or removes a repository on the list of what is polled, then polls with the new list. */
+	changeRepoList: (change: RepoListChange) => typedError<Inbox_Serialize, AppError_Serialize>(__TAURI_INVOKE("change_repo_list", { change })),
 	/**  Opens a pull request page in the system browser; nothing but the host's https pages. */
 	openInBrowser: (url: string) => typedError<null, AppError_Serialize>(__TAURI_INVOKE("open_in_browser", { url })),
 	/**  What the last clicked notification was about; handed over once. */
@@ -190,7 +192,9 @@ export type ErrorKind = "invalidUrl" | "notFound" | "unauthorized" | "ssoRequire
 /**  The pull request moved between the last look and the click on "post". */
 "prChanged" | 
 /**  The agent rewrote its output after the human's decisions. */
-"outputChanged" | "verdictNotAllowed" | "emptySummary" | "invalidInput" | "internal";
+"outputChanged" | "verdictNotAllowed" | "emptySummary" | 
+/**  What was typed is not a repository or an owner. */
+"badRepository" | "invalidInput" | "internal";
 
 /**  A finding that passed validation. */
 export type Finding = Finding_Serialize | Finding_Deserialize;
@@ -344,6 +348,8 @@ export type Inbox_Deserialize = {
 	ssoHiddenOrgs: number,
 	/**  Every repository the poll saw, for choosing which ones to look at now. */
 	repos: RepoChoice[],
+	/**  A list of repositories is in force; otherwise everything the host returns is shown. */
+	reposListed: boolean,
 };
 
 export type Inbox_Serialize = {
@@ -356,6 +362,8 @@ export type Inbox_Serialize = {
 	ssoHiddenOrgs: number,
 	/**  Every repository the poll saw, for choosing which ones to look at now. */
 	repos: RepoChoice[],
+	/**  A list of repositories is in force; otherwise everything the host returns is shown. */
+	reposListed: boolean,
 };
 
 export type InvalidReason = "notJson" | "notAnObject" | "findingsNotArray" | "runIdMismatch" | "headShaMismatch";
@@ -507,6 +515,13 @@ export type RepoChoice = {
 	count: number,
 	shown: boolean,
 };
+
+/**  A change to the list of repositories that are polled at all. */
+export type RepoListChange = 
+/**  "owner/repo", an owner, or a link to a repository. */
+{ kind: "add"; repo: string } | { kind: "remove"; repo: string } | 
+/**  Back to everything the host returns. */
+{ kind: "clear" };
 
 export type ReviewOptions = ReviewOptions_Serialize | ReviewOptions_Deserialize;
 

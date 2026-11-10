@@ -36,6 +36,8 @@ pub enum ErrorKind {
     OutputChanged,
     VerdictNotAllowed,
     EmptySummary,
+    /// What was typed is not a repository or an owner.
+    BadRepository,
     InvalidInput,
     Internal,
 }
@@ -231,6 +233,7 @@ impl From<InboxError> for AppError {
             InboxError::GitHost(host) => host.into(),
             InboxError::State(state) => state.into(),
             InboxError::UnknownPullRequest => Self::invalid_input(message),
+            InboxError::BadRepository => Self::new(ErrorKind::BadRepository, message),
         }
     }
 }

@@ -16,6 +16,14 @@
 
   let active = $state<InboxList>('needsMyReview');
   let onlyNotReviewed = $state(false);
+  let newRepo = $state('');
+
+  async function addRepo(event: SubmitEvent) {
+    event.preventDefault();
+    if (await inbox.changeRepoList({ kind: 'add', repo: newRepo })) {
+      newRepo = '';
+    }
+  }
   let now = $state(Date.now());
 
   $effect(() => {
@@ -64,21 +72,49 @@
     </button>
   </header>
 
-  {#if inbox.inbox && inbox.inbox.repos.length > 1}
+  {#if inbox.inbox}
+    {@const listed = inbox.inbox.reposListed}
     <div class="repos" role="group" aria-label={t('reposTitle')}>
       {#each inbox.inbox.repos as choice (choice.repo)}
-        <button
-          type="button"
-          class="repo"
-          aria-pressed={choice.shown}
-          title={choice.shown ? t('repoShown') : t('repoMuted')}
-          onclick={() => inbox.setRepoShown(choice.repo, !choice.shown)}
-        >
-          {choice.repo}
-          <span class="count">{choice.count}</span>
-        </button>
+        <span class="chip">
+          <button
+            type="button"
+            class="repo"
+            aria-pressed={choice.shown}
+            title={choice.shown ? t('repoShown') : t('repoMuted')}
+            onclick={() => inbox.setRepoShown(choice.repo, !choice.shown)}
+          >
+            {choice.repo}
+            <span class="count">{choice.count}</span>
+          </button>
+          <button
+            type="button"
+            class="remove"
+            title={t('repoRemove')}
+            aria-label={`${t('repoRemove')}: ${choice.repo}`}
+            disabled={inbox.refreshing}
+            onclick={() => inbox.changeRepoList({ kind: 'remove', repo: choice.repo })}>×</button
+          >
+        </span>
       {/each}
+      <form class="add" onsubmit={addRepo}>
+        <input
+          type="text"
+          bind:value={newRepo}
+          placeholder={t('repoAddPlaceholder')}
+          aria-label={t('repoAdd')}
+          autocomplete="off"
+          spellcheck="false"
+        />
+        <button type="submit" disabled={inbox.refreshing || newRepo.trim() === ''}>{t('repoAdd')}</button>
+      </form>
+      {#if listed}
+        <button type="button" disabled={inbox.refreshing} onclick={() => inbox.changeRepoList({ kind: 'clear' })}>
+          {t('reposShowAll')}
+        </button>
+      {/if}
     </div>
+    <p class="hint">{listed ? t('reposListedHint') : t('reposAllHint')}</p>
   {/if}
 
   <div class="tabs" role="tablist">
@@ -134,10 +170,41 @@
     gap: 6px;
   }
 
+  .repos {
+    align-items: center;
+  }
+
+  .chip {
+    display: inline-flex;
+  }
+
   .repo {
-    border-radius: 12px;
-    padding: 2px 10px;
+    border-radius: 12px 0 0 12px;
+    padding: 2px 8px 2px 10px;
     font-size: 12px;
+  }
+
+  .remove {
+    border-radius: 0 12px 12px 0;
+    border-left: 0;
+    padding: 2px 8px;
+    font-size: 12px;
+  }
+
+  .add {
+    display: inline-flex;
+    gap: 4px;
+  }
+
+  .add input {
+    width: 150px;
+    font-size: 12px;
+    padding: 2px 8px;
+  }
+
+  .add button {
+    font-size: 12px;
+    padding: 2px 8px;
   }
 
   .repo[aria-pressed='false'] {

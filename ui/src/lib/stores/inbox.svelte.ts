@@ -1,5 +1,5 @@
 import { commands, events } from '../bindings';
-import type { AppError, Inbox, InboxStatus } from '../types';
+import type { AppError, Inbox, InboxStatus, RepoListChange } from '../types';
 
 /** The inbox as the backend last saw it; the backend polls, this only mirrors. */
 class InboxStore {
@@ -36,6 +36,16 @@ class InboxStore {
 
   async setRepoShown(repo: string, shown: boolean): Promise<void> {
     this.accept(await commands.setRepoShown(repo, shown));
+  }
+
+  /** Changes which repositories are checked at all; the backend polls again. */
+  async changeRepoList(change: RepoListChange): Promise<boolean> {
+    this.refreshing = true;
+    const result = await commands.changeRepoList(change);
+    this.accept(result);
+    this.status = await commands.inboxStatus();
+    this.refreshing = false;
+    return result.status === 'ok';
   }
 
   async listen(): Promise<() => void> {

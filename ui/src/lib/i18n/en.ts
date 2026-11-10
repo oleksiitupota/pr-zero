@@ -182,6 +182,12 @@ export const en = {
   ssoHidden:
     'organizations hide their pull requests: the GitHub CLI token is not authorized for their single sign-on. Run `gh auth refresh` in a terminal and authorize them in the browser.',
   reposTitle: 'Repositories',
+  repoAddPlaceholder: 'owner/repo',
+  repoAdd: 'Add',
+  repoRemove: 'Remove from the list',
+  reposShowAll: 'Show all',
+  reposAllHint: 'All your repositories are shown. Add or remove one to keep a list of your own.',
+  reposListedHint: 'Only the listed repositories are checked.',
   repoShown: 'shown',
   repoMuted: 'put aside',
   inboxStale: 'Not updated',
@@ -240,6 +246,7 @@ export const en = {
   errorVerdictNotAllowed:
     'This verdict is not available: the pull request is yours, or commits were added after the review.',
   errorEmptySummary: 'A comment or a change request needs a summary.',
+  errorBadRepository: 'Enter `owner/repo`, an owner name, or a link to a repository on GitHub.',
   errorInvalidInput: 'This action is not possible right now.',
   errorInternal: 'Something went wrong inside the app.',
   errorDetails: 'Details',

@@ -13,6 +13,7 @@ export type {
   Inbox,
   InboxItem,
   InboxList,
+  RepoListChange,
   InboxStatus_Serialize as InboxStatus,
   RunSummary_Serialize as RunSummary,
   MyReviewStatus,

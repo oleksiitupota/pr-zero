@@ -113,6 +113,52 @@ pub fn normalize_filter(entries: Vec<String>) -> Vec<String> {
     kept
 }
 
+/// Whether a filter entry (an owner or one repository) covers this "owner/repo".
+fn covers(entry: &str, repo: &str) -> bool {
+    entry == repo
+        || repo
+            .split_once('/')
+            .is_some_and(|(owner, _)| owner == entry)
+}
+
+/// The list after adding an entry. An empty list means "everything", so the first entry
+/// also brings in what is visible now: nothing disappears by surprise.
+pub fn with_repo(filter: &[String], seen: &[String], entry: &str) -> Vec<String> {
+    let mut entries = match filter.is_empty() {
+        true => seen.to_vec(),
+        false => filter.to_vec(),
+    };
+    if !entries.iter().any(|known| covers(known, entry)) {
+        entries.push(entry.to_owned());
+    }
+    normalize_filter(entries)
+}
+
+/// The list after removing a repository. An owner entry that covered it is spelled out
+/// as the owner's other visible repositories.
+pub fn without_repo(filter: &[String], seen: &[String], repo: &str) -> Vec<String> {
+    let entries = match filter.is_empty() {
+        true => seen.to_vec(),
+        false => filter.to_vec(),
+    };
+    let mut kept = Vec::new();
+    for entry in entries {
+        if entry == repo {
+            continue;
+        }
+        if covers(&entry, repo) {
+            kept.extend(
+                seen.iter()
+                    .filter(|other| covers(&entry, other) && *other != repo)
+                    .cloned(),
+            );
+        } else {
+            kept.push(entry);
+        }
+    }
+    normalize_filter(kept)
+}
+
 impl Settings {
     /// Shows a repository in the inbox again, or puts it aside.
     pub fn show_repo(&mut self, repo: &str, shown: bool) {
@@ -160,6 +206,47 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_repository_list_grows_and_shrinks_without_surprises() {
+        let list = |items: &[&str]| {
+            items
+                .iter()
+                .map(|item| (*item).to_owned())
+                .collect::<Vec<_>>()
+        };
+        let seen = list(&["acme/api", "acme/web", "octo/cat"]);
+
+        // From "everything": what is visible stays, the new one joins.
+        assert_eq!(
+            with_repo(&[], &seen, "new/repo"),
+            list(&["acme/api", "acme/web", "octo/cat", "new/repo"])
+        );
+        assert_eq!(
+            with_repo(&list(&["acme/web"]), &seen, "octo/cat"),
+            list(&["acme/web", "octo/cat"])
+        );
+        assert_eq!(
+            with_repo(&list(&["acme"]), &seen, "acme/web"),
+            list(&["acme"]),
+            "already covered"
+        );
+
+        assert_eq!(
+            without_repo(&[], &seen, "octo/cat"),
+            list(&["acme/api", "acme/web"])
+        );
+        assert_eq!(
+            without_repo(&list(&["acme/web", "octo/cat"]), &seen, "acme/web"),
+            list(&["octo/cat"])
+        );
+        assert_eq!(
+            without_repo(&list(&["acme", "octo/cat"]), &seen, "acme/web"),
+            list(&["acme/api", "octo/cat"]),
+            "the owner entry is spelled out"
+        );
+        assert!(without_repo(&list(&["acme/web"]), &seen, "acme/web").is_empty());
+    }
 
     #[test]
     fn applies_changes_within_limits() {

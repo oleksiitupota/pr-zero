@@ -58,6 +58,7 @@ export const errorKey: Record<ErrorKind, MessageKey> = {
   outputChanged: 'errorOutputChanged',
   verdictNotAllowed: 'errorVerdictNotAllowed',
   emptySummary: 'errorEmptySummary',
+  badRepository: 'errorBadRepository',
   invalidInput: 'errorInvalidInput',
   internal: 'errorInternal',
 };
