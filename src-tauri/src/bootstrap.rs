@@ -8,6 +8,7 @@ use notify::RecommendedWatcher;
 use pr_zero_core::app::Deps;
 use pr_zero_core::domain::config::Config;
 use pr_zero_core::domain::run::DataLayout;
+use pr_zero_core::ports::notifier::Notifier;
 use tauri::{AppHandle, Manager, RunEvent};
 use tauri_plugin_notification::NotificationExt;
 use tokio::sync::OnceCell;
@@ -99,12 +100,21 @@ async fn build_deps(
         store: Arc::new(JsonStore::new(config_dir)),
         clock: Arc::new(SystemClock),
         run_ids: Arc::new(RandomRunIds),
-        notifier: Arc::new(SystemNotifier::new(app)),
+        notifier: system_notifier(app),
         layout,
         config,
         state_lock: Mutex::new(()),
         inbox_cache: Mutex::new(None),
     }))
+}
+
+/// The platform's own notification API where the plugin's does not show banners.
+fn system_notifier(app: AppHandle) -> Arc<dyn Notifier> {
+    #[cfg(target_os = "macos")]
+    if let Some(notifier) = crate::adapters::notifier_macos::MacNotifier::new() {
+        return Arc::new(notifier);
+    }
+    Arc::new(SystemNotifier::new(app))
 }
 
 pub fn run() -> Result<(), StartupError> {

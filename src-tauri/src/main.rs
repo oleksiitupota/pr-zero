@@ -8,6 +8,8 @@ mod adapters;
 mod app_menu;
 mod background;
 mod bootstrap;
+#[cfg(target_os = "macos")]
+mod dock;
 mod ipc;
 mod tray;
 mod window;

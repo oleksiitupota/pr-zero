@@ -5,6 +5,8 @@ pub mod git_cli;
 pub mod github;
 pub mod json_store;
 pub mod notifier;
+#[cfg(target_os = "macos")]
+pub mod notifier_macos;
 pub mod quoting;
 pub mod role_catalog;
 pub mod run_files;

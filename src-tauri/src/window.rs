@@ -20,15 +20,16 @@ pub fn open_main(app: &AppHandle) -> tauri::Result<()> {
     window.show()?;
     window.set_focus()?;
     // A window created just now has not seen the current count yet.
-    let badge = app
-        .state::<crate::bootstrap::AppState>()
-        .badge
-        .load(std::sync::atomic::Ordering::Relaxed);
-    set_badge(app, badge);
+    #[cfg(not(target_os = "macos"))]
+    {
+        let state = app.state::<crate::bootstrap::AppState>();
+        set_badge(app, state.badge.load(std::sync::atomic::Ordering::Relaxed));
+    }
     Ok(())
 }
 
-/// The Dock or taskbar badge. It can only be set through a window, so it waits for one.
+/// The taskbar badge. It can only be set through a window, so it waits for one.
+#[cfg(not(target_os = "macos"))]
 pub fn set_badge(app: &AppHandle, count: u32) {
     let Some(window) = app.get_webview_window(MAIN_LABEL) else {
         return;

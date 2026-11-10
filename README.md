@@ -50,6 +50,12 @@ Not yet: re-review, onboarding, settings screen, cleanup. See `SPEC.md §16`.
 - A repository's own roles: `.review/roles/*.md`; its rules: `.claude/rules/*.md` and `.review/rules/*.md`.
   Both are read from the **base branch**, so a pull request cannot weaken its own review.
 
+## macOS notifications
+
+Allow notifications for PR Zero once (System Settings → Notifications → PR Zero). The count on the Dock icon
+depends on the same permission. The app bundle is ad-hoc signed; without a signature macOS refuses its
+notifications.
+
 ## macOS folder access
 
 If your clone lives under Documents, Desktop or Downloads, macOS asks once whether PR Zero may access that

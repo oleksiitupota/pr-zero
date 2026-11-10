@@ -19,7 +19,9 @@ use crate::adapters::watcher;
 use crate::bootstrap::AppState;
 use crate::ipc::error::AppError;
 use crate::ipc::events::{InboxUpdated, RunUpdated};
-use crate::{tray, window};
+use crate::tray;
+#[cfg(not(target_os = "macos"))]
+use crate::window;
 
 /// After a failed poll the wait doubles, up to this.
 const MAX_BACKOFF: Duration = Duration::from_secs(15 * 60);
@@ -126,6 +128,10 @@ pub fn publish_inbox(app: &AppHandle, inbox: &Inbox) {
         .badge
         .store(inbox.badge, Ordering::Relaxed);
     tray::set_badge(app, inbox.badge);
+    // macOS has an app-wide badge; elsewhere the badge hangs on a window and waits for one.
+    #[cfg(target_os = "macos")]
+    crate::dock::set_badge(app, inbox.badge);
+    #[cfg(not(target_os = "macos"))]
     window::set_badge(app, inbox.badge);
     if let Err(error) = InboxUpdated.emit(app) {
         eprintln!("inbox update was not delivered: {error}");

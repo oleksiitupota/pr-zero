@@ -1,4 +1,5 @@
-//! System notifications. The wording lives here; the core only says what happened.
+//! System notifications through the plugin, and the wording for all platforms.
+//! The core only says what happened.
 
 use pr_zero_core::domain::notify_diff::{Notification, NotifyKind};
 use pr_zero_core::ports::notifier::{Notifier, NotifierError};
@@ -29,7 +30,7 @@ impl Notifier for SystemNotifier {
 }
 
 /// The pull request title is untrusted text; the system shows it as plain text only.
-fn text(notification: &Notification) -> (&'static str, String) {
+pub fn text(notification: &Notification) -> (&'static str, String) {
     let title = match notification.kind {
         NotifyKind::ReviewRequested => "Review requested",
         NotifyKind::UpdatedAfterMyReview => "Updated after your review",
