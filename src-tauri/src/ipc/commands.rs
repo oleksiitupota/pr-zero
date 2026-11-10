@@ -3,15 +3,16 @@
 use pr_zero_core::app::abandon_run::abandon_run as abandon_run_use_case;
 use pr_zero_core::app::check_drift::check_drift as check_drift_use_case;
 use pr_zero_core::app::ingest_review::ingest_review;
+use pr_zero_core::app::list_runs::{list_runs as list_runs_use_case, RunSummary};
 use pr_zero_core::app::load_review::{load_review as load_review_use_case, ReviewView};
 use pr_zero_core::app::lookup_pr::{lookup_pr as lookup_pr_use_case, PrLookup};
 use pr_zero_core::app::post_review::post_review as post_review_use_case;
 use pr_zero_core::app::review_options::{review_options as review_options_use_case, ReviewOptions};
+use pr_zero_core::app::settings;
 use pr_zero_core::app::start_review::{start_review as start_review_use_case, StartReviewInput};
 use pr_zero_core::app::sync_inbox::{current_inbox, set_hidden};
 use pr_zero_core::app::trial_launch::{trial_launch, TrialLaunchError};
 use pr_zero_core::app::update_compose::update_compose as update_compose_use_case;
-use pr_zero_core::app::{runs, settings};
 use pr_zero_core::domain::compose::{ComposeChange, Drift};
 use pr_zero_core::domain::inbox::Inbox;
 use pr_zero_core::domain::pr::{PrRef, RunId};
@@ -19,7 +20,7 @@ use pr_zero_core::domain::run::Run;
 use pr_zero_core::domain::settings::{Settings, SettingsPatch};
 use tauri::State;
 
-use super::dto::{AppInfo, EnvironmentReport, StartReviewRequest, ToolStatus};
+use super::dto::{AppInfo, EnvironmentReport, InboxStatus, StartReviewRequest, ToolStatus};
 use super::error::AppError;
 use crate::adapters::shell_env;
 use crate::background;
@@ -71,9 +72,9 @@ pub async fn start_review(
 
 #[tauri::command]
 #[specta::specta]
-pub async fn list_runs(state: State<'_, AppState>) -> Result<Vec<Run>, AppError> {
+pub async fn list_runs(state: State<'_, AppState>) -> Result<Vec<RunSummary>, AppError> {
     let deps = state.deps().await?;
-    Ok(runs::all(&deps)?)
+    Ok(list_runs_use_case(&deps)?)
 }
 
 /// Checks for output first, so the view is right even if a file event was missed.
@@ -139,6 +140,17 @@ pub async fn post_review(
 pub async fn get_inbox(state: State<'_, AppState>) -> Result<Option<Inbox>, AppError> {
     let deps = state.deps().await?;
     Ok(current_inbox(&deps)?)
+}
+
+/// When the host last answered, and what went wrong since.
+#[tauri::command]
+#[specta::specta]
+pub fn inbox_status(state: State<'_, AppState>) -> InboxStatus {
+    state
+        .inbox_status
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()
 }
 
 /// Polls the host now instead of waiting for the next round.

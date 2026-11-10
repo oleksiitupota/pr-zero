@@ -287,7 +287,9 @@ pub fn parse_pull_request(body: &str, pr: &PrRef) -> Result<PullRequest, GitHost
         .iter()
         .any(|error| error.extensions.saml_failure || error.message.contains("SAML"))
     {
-        return Err(GitHostError::SsoRequired);
+        return Err(GitHostError::SsoRequired {
+            organization: Some(pr.owner.clone()),
+        });
     }
     let viewer = response
         .data
@@ -469,7 +471,9 @@ mod tests {
             ),
             (
                 include_str!("fixtures/pull_request_saml.json"),
-                GitHostError::SsoRequired,
+                GitHostError::SsoRequired {
+                    organization: Some(pr().owner),
+                },
             ),
             (r#"{"data":{"repository":null}}"#, GitHostError::NotFound),
             (

@@ -1,9 +1,9 @@
-use pr_zero_core::domain::pr::PrRef;
+use pr_zero_core::domain::pr::{PrRef, Timestamp};
 use pr_zero_core::domain::review::Mode;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
-use super::error::ErrorKind;
+use super::error::{AppError, ErrorKind};
 
 #[derive(Debug, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -19,6 +19,16 @@ pub struct StartReviewRequest {
     pub role_ids: Vec<String>,
     /// A local clone path entered in the dialog; omitted when one is already remembered.
     pub clone_path: Option<String>,
+}
+
+/// How the background polling is doing; the window shows it next to the lists.
+#[derive(Debug, Clone, Default, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct InboxStatus {
+    /// When the host last answered a poll.
+    pub synced_at: Option<Timestamp>,
+    /// Why the latest poll failed; none when it worked.
+    pub problem: Option<AppError>,
 }
 
 /// One command line tool the app relies on.

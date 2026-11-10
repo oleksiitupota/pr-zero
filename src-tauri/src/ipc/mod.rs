@@ -22,6 +22,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             commands::check_drift,
             commands::get_inbox,
             commands::refresh_inbox,
+            commands::inbox_status,
             commands::set_pr_hidden,
             commands::open_in_browser,
             commands::take_focus_target,

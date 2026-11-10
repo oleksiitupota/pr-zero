@@ -10,7 +10,7 @@ export const commands = {
 	/**  Fetches the pull request into the local clone and says which roles and mode fit it. */
 	reviewOptions: (pr: PrRef, clonePath: string | null) => typedError<ReviewOptions_Serialize, AppError_Serialize>(__TAURI_INVOKE("review_options", { pr, clonePath })),
 	startReview: (request: StartReviewRequest_Deserialize) => typedError<Run_Serialize, AppError_Serialize>(__TAURI_INVOKE("start_review", { request })),
-	listRuns: () => typedError<Run_Serialize[], AppError_Serialize>(__TAURI_INVOKE("list_runs")),
+	listRuns: () => typedError<RunSummary_Serialize[], AppError_Serialize>(__TAURI_INVOKE("list_runs")),
 	/**  Checks for output first, so the view is right even if a file event was missed. */
 	loadReview: (runId: RunId) => typedError<ReviewView_Serialize, AppError_Serialize>(__TAURI_INVOKE("load_review", { runId })),
 	abandonRun: (runId: RunId) => typedError<Run_Serialize, AppError_Serialize>(__TAURI_INVOKE("abandon_run", { runId })),
@@ -24,6 +24,8 @@ export const commands = {
 	getInbox: () => typedError<Inbox_Serialize | null, AppError_Serialize>(__TAURI_INVOKE("get_inbox")),
 	/**  Polls the host now instead of waiting for the next round. */
 	refreshInbox: () => typedError<Inbox_Serialize, AppError_Serialize>(__TAURI_INVOKE("refresh_inbox")),
+	/**  When the host last answered, and what went wrong since. */
+	inboxStatus: () => __TAURI_INVOKE<InboxStatus_Serialize>("inbox_status"),
 	/**  Hides a pull request until it changes, or shows it again. */
 	setPrHidden: (prId: string, hidden: boolean) => typedError<Inbox_Serialize, AppError_Serialize>(__TAURI_INVOKE("set_pr_hidden", { prId, hidden })),
 	/**  Opens a pull request page in the system browser; nothing but the host's https pages. */
@@ -66,6 +68,8 @@ export type AppError_Deserialize = {
 	retryable: boolean,
 	/**  The run the error is about, when there is one. */
 	runId?: RunId | null,
+	/**  The organization to authorize single sign-on for, when the host named one. */
+	organization?: string | null,
 };
 
 export type AppError_Serialize = {
@@ -75,6 +79,8 @@ export type AppError_Serialize = {
 	retryable: boolean,
 	/**  The run the error is about, when there is one. */
 	runId: RunId | null,
+	/**  The organization to authorize single sign-on for, when the host named one. */
+	organization: string | null,
 };
 
 export type AppInfo = {
@@ -300,6 +306,25 @@ export type InboxItem_Serialize = {
 
 export type InboxList = "needsMyReview" | "updatedAfterMyReview" | "changesRequested" | "readyToMerge";
 
+/**  How the background polling is doing; the window shows it next to the lists. */
+export type InboxStatus = InboxStatus_Serialize | InboxStatus_Deserialize;
+
+/**  How the background polling is doing; the window shows it next to the lists. */
+export type InboxStatus_Deserialize = {
+	/**  When the host last answered a poll. */
+	syncedAt?: Timestamp | null,
+	/**  Why the latest poll failed; none when it worked. */
+	problem?: AppError_Deserialize | null,
+};
+
+/**  How the background polling is doing; the window shows it next to the lists. */
+export type InboxStatus_Serialize = {
+	/**  When the host last answered a poll. */
+	syncedAt: Timestamp | null,
+	/**  Why the latest poll failed; none when it worked. */
+	problem: AppError_Serialize | null,
+};
+
 /**  The inbox was polled again; an open window should reload it. */
 export type InboxUpdated = null;
 
@@ -309,6 +334,8 @@ export type Inbox_Deserialize = {
 	/**  Unique pull requests waiting for my review or updated after it, without hidden ones. */
 	badge: number,
 	notShown: number,
+	/**  Organizations whose pull requests are missing until the token is authorized for them. */
+	ssoHiddenOrgs: number,
 };
 
 export type Inbox_Serialize = {
@@ -317,6 +344,8 @@ export type Inbox_Serialize = {
 	/**  Unique pull requests waiting for my review or updated after it, without hidden ones. */
 	badge: number,
 	notShown: number,
+	/**  Organizations whose pull requests are missing until the token is authorized for them. */
+	ssoHiddenOrgs: number,
 };
 
 export type InvalidReason = "notJson" | "notAnObject" | "findingsNotArray" | "runIdMismatch" | "headShaMismatch";
@@ -575,6 +604,20 @@ export type Run = Run_Serialize | Run_Deserialize;
 export type RunId = string;
 
 export type RunStatus = "preparing" | "running" | "ready" | "invalid" | "posted" | "abandoned";
+
+export type RunSummary = RunSummary_Serialize | RunSummary_Deserialize;
+
+export type RunSummary_Deserialize = {
+	run: Run_Deserialize,
+	/**  How the pull request moved since the run; only reported while the run still matters. */
+	drift: Drift,
+};
+
+export type RunSummary_Serialize = {
+	run: Run_Serialize,
+	/**  How the pull request moved since the run; only reported while the run still matters. */
+	drift: Drift,
+};
 
 /**  A run changed in the background (the agent finished, or its output was rewritten). */
 export type RunUpdated = {

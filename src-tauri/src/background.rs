@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError};
 use std::time::Duration;
 
 use pr_zero_core::app::housekeeping::{housekeeping, Housekeeping};
@@ -121,9 +121,37 @@ async fn poll_interval(app: &AppHandle) -> Duration {
 pub async fn refresh_inbox(app: &AppHandle) -> Result<Inbox, AppError> {
     let state = app.state::<AppState>();
     let deps: Arc<Deps> = state.deps().await?;
-    let inbox = sync_inbox(&deps).await?;
-    publish_inbox(app, &inbox, &deps.config);
-    Ok(inbox)
+    let outcome = sync_inbox(&deps).await.map_err(AppError::from);
+    {
+        let mut status = state
+            .inbox_status
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        match &outcome {
+            Ok(_) => {
+                status.synced_at = Some(deps.clock.now());
+                status.problem = None;
+            }
+            Err(error) => status.problem = Some(error.clone()),
+        }
+    }
+    let synced = match outcome {
+        Ok(synced) => synced,
+        Err(error) => {
+            // The lists stay as they were; the window only learns they are getting old.
+            if let Err(failed) = InboxUpdated.emit(app) {
+                tracing::warn!("inbox update was not delivered: {failed}");
+            }
+            return Err(error);
+        }
+    };
+    publish_inbox(app, &synced.inbox, &deps.config);
+    if synced.runs_changed {
+        if let Err(error) = RunsChanged.emit(app) {
+            tracing::warn!("run list update was not delivered: {error}");
+        }
+    }
+    Ok(synced.inbox)
 }
 
 /// Shows the count everywhere it is visible and tells an open window to redraw.

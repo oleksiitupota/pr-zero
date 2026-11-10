@@ -78,10 +78,13 @@ mod tests {
             block_on(lookup_pr(&h.deps, "https://example.com/x")),
             Err(LookupError::Url(PrUrlError::NotPullRequestUrl))
         );
-        *h.git_host.response.lock().expect("lock") = Err(GitHostError::SsoRequired);
+        *h.git_host.response.lock().expect("lock") =
+            Err(GitHostError::SsoRequired { organization: None });
         assert_eq!(
             block_on(lookup_pr(&h.deps, URL)),
-            Err(LookupError::GitHost(GitHostError::SsoRequired))
+            Err(LookupError::GitHost(GitHostError::SsoRequired {
+                organization: None
+            }))
         );
     }
 }

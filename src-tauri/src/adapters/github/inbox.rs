@@ -141,6 +141,22 @@ pub fn parse_viewer(body: &str) -> Result<String, GitHostError> {
         .ok_or(GitHostError::Unauthorized)
 }
 
+/// Counts the organizations a partial answer left out, from the host's single sign-on header.
+pub fn sso_hidden_orgs(header: &str) -> u32 {
+    let Some((kind, rest)) = header.split_once(';') else {
+        return 0;
+    };
+    if kind.trim() != "partial-results" {
+        return 0;
+    }
+    let ids = rest
+        .trim()
+        .strip_prefix("organizations=")
+        .unwrap_or_default();
+    let count = ids.split(',').filter(|id| !id.trim().is_empty()).count();
+    u32::try_from(count).unwrap_or(u32::MAX)
+}
+
 pub fn parse_inbox(body: &str, viewer: &str) -> Result<InboxSnapshot, GitHostError> {
     let response: Response = serde_json::from_str(body).map_err(|_| unreadable())?;
     // Without single sign-on authorization the organization's pull requests are silently missing.
@@ -149,7 +165,7 @@ pub fn parse_inbox(body: &str, viewer: &str) -> Result<InboxSnapshot, GitHostErr
         .iter()
         .any(|error| error.extensions.saml_failure || error.message.contains("SAML"))
     {
-        return Err(GitHostError::SsoRequired);
+        return Err(GitHostError::SsoRequired { organization: None });
     }
     let Some(data) = response.data else {
         let message = response
@@ -179,6 +195,7 @@ pub fn parse_inbox(body: &str, viewer: &str) -> Result<InboxSnapshot, GitHostErr
         reviewed,
         mine,
         not_shown,
+        sso_hidden_orgs: 0,
     })
 }
 
@@ -260,6 +277,23 @@ mod tests {
     use std::collections::BTreeMap;
 
     const RECORDED: &str = include_str!("fixtures/inbox.json");
+
+    #[test]
+    fn counts_organizations_hidden_by_single_sign_on() {
+        let cases = [
+            ("partial-results; organizations=21955151,20582480", 2),
+            ("partial-results; organizations=7", 1),
+            ("partial-results; organizations=", 0),
+            (
+                "required; url=https://github.com/orgs/acme/sso?authorization_request=x",
+                0,
+            ),
+            ("", 0),
+        ];
+        for (header, expected) in cases {
+            assert_eq!(sso_hidden_orgs(header), expected, "{header}");
+        }
+    }
 
     #[test]
     fn builds_the_search_queries() {
@@ -365,7 +399,10 @@ mod tests {
     fn reports_single_sign_on_and_broken_answers() {
         let saml = r#"{"data":{"requested":{"issueCount":0,"nodes":[]},"reviewed":{"issueCount":0,"nodes":[]},"mine":{"issueCount":0,"nodes":[]}},
             "errors":[{"type":"FORBIDDEN","extensions":{"saml_failure":true},"message":"Resource protected by organization SAML enforcement."}]}"#;
-        assert_eq!(parse_inbox(saml, "octocat"), Err(GitHostError::SsoRequired));
+        assert_eq!(
+            parse_inbox(saml, "octocat"),
+            Err(GitHostError::SsoRequired { organization: None })
+        );
         assert!(matches!(
             parse_inbox("<html>", "octocat"),
             Err(GitHostError::Failed(_))

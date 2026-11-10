@@ -65,6 +65,8 @@ pub struct InboxSnapshot {
     pub mine: Vec<InboxPr>,
     /// Results the host has beyond what one page returned, summed over the searches.
     pub not_shown: u32,
+    /// Organizations whose pull requests the host left out for lack of single sign-on authorization.
+    pub sso_hidden_orgs: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, specta::Type)]
@@ -220,6 +222,8 @@ pub struct Inbox {
     /// Unique pull requests waiting for my review or updated after it, without hidden ones.
     pub badge: u32,
     pub not_shown: u32,
+    /// Organizations whose pull requests are missing until the token is authorized for them.
+    pub sso_hidden_orgs: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -392,6 +396,7 @@ pub fn classify(
         items,
         badge: u32::try_from(badge).unwrap_or(u32::MAX),
         not_shown: snapshot.not_shown,
+        sso_hidden_orgs: snapshot.sso_hidden_orgs,
     }
 }
 
@@ -583,6 +588,7 @@ pub(crate) mod tests {
                 pr("mine-waiting", 13, "h1"),
             ],
             not_shown: 7,
+            sso_hidden_orgs: 0,
         }
     }
 

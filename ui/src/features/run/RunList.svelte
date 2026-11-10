@@ -2,9 +2,9 @@
   import { formatTime } from '../../lib/format';
   import { t } from '../../lib/i18n';
   import { statusKey } from '../../lib/i18n/labels';
-  import type { Run, RunId } from '../../lib/types';
+  import type { RunId, RunSummary } from '../../lib/types';
 
-  type Props = { runs: Run[]; onopen: (runId: RunId) => void };
+  type Props = { runs: RunSummary[]; onopen: (runId: RunId) => void };
   const { runs, onopen }: Props = $props();
 </script>
 
@@ -14,11 +14,14 @@
     <p class="empty">{t('runsEmpty')}</p>
   {:else}
     <ul>
-      {#each runs as run (run.id)}
+      {#each runs as { run, drift } (run.id)}
         <li>
           <button type="button" class="row" onclick={() => onopen(run.id)}>
             <span class="status {run.status}">{t(statusKey[run.status])}</span>
-            <span class="title">{run.title}</span>
+            <span class="title">
+              {run.title}
+              {#if drift.kind !== 'current'}<span class="tag">{t('runPrChanged')}</span>{/if}
+            </span>
             <span class="meta">{run.pr.owner}/{run.pr.repo} #{run.pr.number} · {formatTime(run.startedAt)}</span>
           </button>
         </li>
@@ -55,6 +58,14 @@
     text-align: left;
     background: none;
     border: 1px solid var(--border);
+  }
+
+  .tag {
+    border: 1px solid var(--danger);
+    border-radius: 10px;
+    padding: 0 6px;
+    font-size: 11px;
+    font-weight: 400;
   }
 
   .title {

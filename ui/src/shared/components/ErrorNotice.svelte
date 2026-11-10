@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { commands } from '../../lib/bindings';
   import { t } from '../../lib/i18n';
   import { errorKey } from '../../lib/i18n/labels';
   import type { AppError } from '../../lib/types';
@@ -9,6 +10,14 @@
 
 <div class="notice" role="alert">
   <p>{t(errorKey[error.kind])}</p>
+  {#if error.kind === 'ssoRequired' && error.organization}
+    {@const organization = error.organization}
+    <p>
+      <button type="button" onclick={() => commands.openInBrowser(`https://github.com/orgs/${organization}/sso`)}>
+        {t('ssoAuthorize')} {organization}
+      </button>
+    </p>
+  {/if}
   {#if error.kind === 'prepareFailed' || error.kind === 'internal' || error.kind === 'hostFailed' || error.kind === 'rejected'}
     <details>
       <summary>{t('errorDetails')}</summary>

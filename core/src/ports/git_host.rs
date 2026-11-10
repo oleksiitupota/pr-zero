@@ -12,7 +12,10 @@ pub enum GitHostError {
     #[error("not signed in to the git host")]
     Unauthorized,
     #[error("the organization requires single sign-on authorization for this account")]
-    SsoRequired,
+    SsoRequired {
+        /// The organization to authorize, when the request was about one repository.
+        organization: Option<String>,
+    },
     /// The host understood the review but refused it, typically for a comment on a line it cannot place.
     #[error("the git host rejected the review: {0}")]
     Rejected(String),

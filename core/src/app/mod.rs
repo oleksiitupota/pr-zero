@@ -4,6 +4,7 @@ pub mod abandon_run;
 pub mod check_drift;
 pub mod housekeeping;
 pub mod ingest_review;
+pub mod list_runs;
 pub mod load_review;
 pub mod lookup_pr;
 pub mod post_review;

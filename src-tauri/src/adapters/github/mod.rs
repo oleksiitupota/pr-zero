@@ -19,6 +19,7 @@ use tokio::process::Command;
 use tokio::sync::Mutex;
 
 const GRAPHQL_URL: &str = "https://api.github.com/graphql";
+const SSO_HEADER: &str = "x-github-sso";
 const REST_URL: &str = "https://api.github.com";
 const REST_ACCEPT: &str = "application/vnd.github+json";
 const REST_VERSION: &str = "2022-11-28";
@@ -86,6 +87,15 @@ impl GitHubHost {
         query: &str,
         variables: serde_json::Value,
     ) -> Result<String, GitHostError> {
+        Ok(self.request(query, variables).await?.0)
+    }
+
+    /// The answer, and how many organizations it left out for lack of single sign-on authorization.
+    async fn request(
+        &self,
+        query: &str,
+        variables: serde_json::Value,
+    ) -> Result<(String, u32), GitHostError> {
         let payload = serde_json::json!({ "query": query, "variables": variables });
         let failed = |error: reqwest::Error| GitHostError::Failed(error.without_url().to_string());
         // A rejected token may simply be stale: ask the CLI again once.
@@ -102,7 +112,14 @@ impl GitHubHost {
             match response.status() {
                 StatusCode::UNAUTHORIZED if !refresh => continue,
                 StatusCode::UNAUTHORIZED => return Err(GitHostError::Unauthorized),
-                status if status.is_success() => return response.text().await.map_err(failed),
+                status if status.is_success() => {
+                    let hidden = response
+                        .headers()
+                        .get(SSO_HEADER)
+                        .and_then(|value| value.to_str().ok())
+                        .map_or(0, inbox::sso_hidden_orgs);
+                    return Ok((response.text().await.map_err(failed)?, hidden));
+                }
                 status => {
                     return Err(GitHostError::Failed(format!(
                         "the git host answered {status}"
@@ -131,10 +148,13 @@ impl GitHost for GitHubHost {
 
     async fn inbox(&self, scope: &InboxScope) -> Result<InboxSnapshot, GitHostError> {
         let login = self.viewer().await?;
-        let body = self
-            .graphql(inbox::INBOX_QUERY, inbox::variables(&login, scope))
+        let (body, sso_hidden_orgs) = self
+            .request(inbox::INBOX_QUERY, inbox::variables(&login, scope))
             .await?;
-        inbox::parse_inbox(&body, &login)
+        Ok(InboxSnapshot {
+            sso_hidden_orgs,
+            ..inbox::parse_inbox(&body, &login)?
+        })
     }
 
     async fn pr_details(&self, prs: &[PrRef]) -> Result<Vec<(PrRef, PrDetails)>, GitHostError> {

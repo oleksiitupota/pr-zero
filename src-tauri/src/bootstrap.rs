@@ -52,6 +52,8 @@ pub struct AppState {
     pub badge: AtomicU32,
     /// What a clicked notification asks the window to show.
     pub focus: PendingFocus,
+    /// The outcome of the latest poll, for a window that opens later.
+    pub inbox_status: Mutex<crate::ipc::dto::InboxStatus>,
     /// Keeps the log file open; dropping it flushes what is buffered.
     _log: Option<tracing_appender::non_blocking::WorkerGuard>,
 }
@@ -155,6 +157,7 @@ pub fn run() -> Result<(), StartupError> {
                 watcher: Mutex::new(None),
                 badge: AtomicU32::new(0),
                 focus: PendingFocus::default(),
+                inbox_status: Mutex::default(),
                 _log: app
                     .path()
                     .app_log_dir()

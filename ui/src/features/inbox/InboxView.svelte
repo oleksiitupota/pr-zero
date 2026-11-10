@@ -1,5 +1,6 @@
 <script lang="ts">
   import { commands } from '../../lib/bindings';
+  import { formatTime } from '../../lib/format';
   import { t } from '../../lib/i18n';
   import { listKey } from '../../lib/i18n/labels';
   import { inbox } from '../../lib/stores/inbox.svelte';
@@ -81,6 +82,11 @@
 
   {#if inbox.error}
     <ErrorNotice error={inbox.error} />
+  {:else if inbox.status?.problem}
+    <p class="hint" role="status">
+      {inbox.status.syncedAt ? `${t('inboxStaleSince')} ${formatTime(inbox.status.syncedAt)}` : t('inboxStale')}
+    </p>
+    <ErrorNotice error={inbox.status.problem} />
   {/if}
 
   {#if !inbox.inbox && !inbox.error}
@@ -93,6 +99,10 @@
         <InboxRow {item} {now} {onreview} highlighted={item.id === focused?.id} onopen={open} {onrun} onhide={(id, hidden) => inbox.setHidden(id, hidden)} />
       {/each}
     </ul>
+  {/if}
+
+  {#if inbox.inbox && inbox.inbox.ssoHiddenOrgs > 0}
+    <p class="hint" role="alert">{inbox.inbox.ssoHiddenOrgs} {t('ssoHidden')}</p>
   {/if}
 
   {#if inbox.inbox && inbox.inbox.notShown > 0}

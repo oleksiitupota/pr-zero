@@ -6,7 +6,7 @@ use std::sync::PoisonError;
 use serde::{Deserialize, Serialize};
 
 use super::runs::{self, StateError};
-use super::{settings, Deps};
+use super::{list_runs, settings, Deps};
 use crate::domain::inbox::{self, HiddenMark, Inbox, InboxOptions, InboxPr, InboxSnapshot};
 use crate::domain::notify_diff;
 use crate::domain::pr::PrRef;
@@ -47,7 +47,15 @@ impl Default for InboxDocument {
     }
 }
 
-pub async fn sync_inbox(deps: &Deps) -> Result<Inbox, InboxError> {
+/// What one poll produced.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Synced {
+    pub inbox: Inbox,
+    /// A run's pull request moved on, or came back: the run list should be redrawn.
+    pub runs_changed: bool,
+}
+
+pub async fn sync_inbox(deps: &Deps) -> Result<Synced, InboxError> {
     let settings = settings::load(deps)?;
     let scope = InboxScope {
         include_team_requests: settings.include_team_requests,
@@ -59,6 +67,7 @@ pub async fn sync_inbox(deps: &Deps) -> Result<Inbox, InboxError> {
     };
 
     load_details(deps, &snapshot).await;
+    let runs_changed = list_runs::note_heads(deps, &snapshot, &runs);
 
     let (inbox, news) = {
         let _guard = deps
@@ -88,7 +97,10 @@ pub async fn sync_inbox(deps: &Deps) -> Result<Inbox, InboxError> {
         .inbox_cache
         .lock()
         .unwrap_or_else(PoisonError::into_inner) = Some(snapshot);
-    Ok(inbox)
+    Ok(Synced {
+        inbox,
+        runs_changed,
+    })
 }
 
 /// The inbox from the last poll, without asking the host; none before the first poll.
@@ -241,11 +253,48 @@ mod tests {
             reviewed: vec![updated],
             mine: Vec::new(),
             not_shown: 0,
+            sso_hidden_orgs: 0,
         }
     }
 
     fn sync(h: &Harness) -> Inbox {
-        block_on(sync_inbox(&h.deps)).expect("synced")
+        block_on(sync_inbox(&h.deps)).expect("synced").inbox
+    }
+
+    #[test]
+    fn a_poll_notices_that_a_run_s_pull_request_moved_on() {
+        use crate::app::list_runs::list_runs;
+        use crate::app::start_review::{start_review, StartReviewInput};
+        use crate::domain::compose::Drift;
+        use crate::domain::review::Mode;
+        use crate::fakes::{sample_pr, FETCHED_HEAD};
+
+        let h = harness();
+        let input = StartReviewInput {
+            pr: sample_pr(),
+            mode: Mode::Standard,
+            role_ids: vec!["general".into()],
+            clone_path: Some("/code/web".into()),
+        };
+        block_on(start_review(&h.deps, input)).expect("started");
+        let mut reviewed = pr("run-pr", sample_pr().number, FETCHED_HEAD);
+        reviewed.pr = sample_pr();
+        let mut seen = snapshot();
+        seen.requested.push(reviewed);
+        h.git_host.set_inbox(seen.clone());
+        let drift = || list_runs(&h.deps).expect("runs")[0].drift;
+
+        assert!(!block_on(sync_inbox(&h.deps)).expect("synced").runs_changed);
+        assert_eq!(drift(), Drift::Current);
+
+        seen.requested[1].head_sha = Sha::new("pushed");
+        h.git_host.set_inbox(seen);
+        assert!(block_on(sync_inbox(&h.deps)).expect("synced").runs_changed);
+        assert!(!drift().is_current());
+        assert!(
+            !block_on(sync_inbox(&h.deps)).expect("synced").runs_changed,
+            "the same situation is not news twice"
+        );
     }
 
     fn announced(h: &Harness) -> Vec<(NotifyKind, u32)> {

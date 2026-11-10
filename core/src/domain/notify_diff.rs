@@ -124,6 +124,7 @@ mod tests {
             reviewed: vec![reviewed],
             mine: vec![mine],
             not_shown: 0,
+            sso_hidden_orgs: 0,
         }
     }
 

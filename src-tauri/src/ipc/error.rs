@@ -48,6 +48,8 @@ pub struct AppError {
     pub retryable: bool,
     /// The run the error is about, when there is one.
     pub run_id: Option<RunId>,
+    /// The organization to authorize single sign-on for, when the host named one.
+    pub organization: Option<String>,
 }
 
 impl AppError {
@@ -57,6 +59,7 @@ impl AppError {
             message: message.to_string(),
             retryable: matches!(kind, ErrorKind::HostFailed | ErrorKind::PrepareFailed),
             run_id: None,
+            organization: None,
         }
     }
 
@@ -74,11 +77,18 @@ impl From<GitHostError> for AppError {
         let kind = match error {
             GitHostError::NotFound => ErrorKind::NotFound,
             GitHostError::Unauthorized => ErrorKind::Unauthorized,
-            GitHostError::SsoRequired => ErrorKind::SsoRequired,
+            GitHostError::SsoRequired { .. } => ErrorKind::SsoRequired,
             GitHostError::Rejected(_) => ErrorKind::Rejected,
             GitHostError::Failed(_) => ErrorKind::HostFailed,
         };
-        Self::new(kind, error)
+        let organization = match &error {
+            GitHostError::SsoRequired { organization } => organization.clone(),
+            _ => None,
+        };
+        Self {
+            organization,
+            ..Self::new(kind, error)
+        }
     }
 }
 

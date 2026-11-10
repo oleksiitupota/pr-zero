@@ -1,9 +1,9 @@
 import { commands, events } from '../bindings';
-import type { AppError, Run } from '../types';
+import type { AppError, RunSummary } from '../types';
 
 /** The list of runs, kept fresh by backend events. */
 class RunsStore {
-  items = $state<Run[]>([]);
+  items = $state<RunSummary[]>([]);
   error = $state<AppError | null>(null);
   /** Bumped on every backend update, so open screens know to reload. */
   revision = $state(0);

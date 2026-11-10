@@ -163,6 +163,12 @@ export const en = {
   posting: 'Posting…',
   postHint: 'Publishes the accepted findings as inline comments, from your account.',
   acceptedCount: 'accepted',
+  runPrChanged: 'PR changed',
+  ssoAuthorize: 'Open the single sign-on page of',
+  ssoHidden:
+    'organizations hide their pull requests: the GitHub CLI token is not authorized for their single sign-on. Run `gh auth refresh` in a terminal and authorize them in the browser.',
+  inboxStale: 'Not updated',
+  inboxStaleSince: 'Not updated since',
   outputChangedTitle: 'The agent rewrote the review after your decisions',
   outputChangedHint:
     'Decisions stay with findings that are still there, but their texts may have changed — read them again. Nothing can be edited or published until you choose.',
