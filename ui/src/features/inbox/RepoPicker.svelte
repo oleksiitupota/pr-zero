@@ -1,6 +1,7 @@
 <script lang="ts">
   import { t } from '../../lib/i18n';
   import { inbox } from '../../lib/stores/inbox.svelte';
+  import { tip } from '../../shared/actions/tooltip';
 
   let open = $state(false);
   let newRepo = $state('');
@@ -42,7 +43,7 @@
             <button
               type="button"
               class="ghost remove"
-              title={t('repoRemoveHint')}
+              use:tip={t('repoRemoveHint')}
               disabled={inbox.refreshing}
               onclick={() => inbox.changeRepoList({ kind: 'remove', repo: choice.repo })}
             >

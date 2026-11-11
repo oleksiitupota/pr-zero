@@ -40,6 +40,11 @@ pub struct Config {
     pub tray_menu_prs: usize,
     /// Longest label of a pull request in the tray menu, in characters.
     pub tray_label_chars: usize,
+    /// Inbox refreshes after publishing a review, in seconds from the publish; the host's search
+    /// lags behind, so one immediate poll can still list the pull request.
+    pub refresh_after_post_secs: Vec<u64>,
+    /// The largest finding count the progress display believes; the file is untrusted.
+    pub max_progress_findings: u32,
 }
 
 impl Default for Config {
@@ -66,6 +71,8 @@ impl Default for Config {
             clone_search_max_dirs: 2000,
             tray_menu_prs: 5,
             tray_label_chars: 60,
+            refresh_after_post_secs: vec![0, 5, 20],
+            max_progress_findings: 500,
         }
     }
 }

@@ -55,7 +55,7 @@
         <ul>
           {#each items as { run, drift } (run.id)}
             <li>
-              <button type="button" class="row card" onclick={() => onopen(run.id)}>
+              <button type="button" class="row" onclick={() => onopen(run.id)}>
                 <span class="main">
                   <span class="title">{run.title}</span>
                   <span class="hint">
@@ -67,6 +67,7 @@
                   <span class="pill {tone[run.status]}">{t(statusKey[run.status])}</span>
                   {#if drift.kind !== 'current'}<span class="pill warn">{t('runPrChanged')}</span>{/if}
                   <span class="hint">{t(next[run.status])}</span>
+                  <span class="chevron" aria-hidden="true">›</span>
                 </span>
               </button>
             </li>
@@ -81,7 +82,7 @@
   section {
     display: grid;
     gap: 18px;
-    max-width: 980px;
+    max-width: 1280px;
   }
 
   .empty {
@@ -99,8 +100,15 @@
     list-style: none;
     margin: 4px 0 0;
     padding: 0;
-    display: grid;
-    gap: 6px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    overflow: hidden;
+  }
+
+  li + li {
+    border-top: 1px solid var(--border);
   }
 
   .row {
@@ -110,7 +118,21 @@
     gap: 14px;
     align-items: center;
     text-align: left;
-    padding: 10px 14px;
+    padding: 12px 16px;
+    border: 0;
+    border-radius: 0;
+    background: none;
+  }
+
+  .row:focus-visible {
+    outline-offset: -2px;
+  }
+
+  .chevron {
+    color: var(--muted);
+    font-size: 18px;
+    line-height: 1;
+    margin-left: 4px;
   }
 
   .main {

@@ -6,7 +6,7 @@ use super::review_context::{gather, gather_re_review};
 use super::runs::{self, StateError};
 use super::{settings, Deps};
 use crate::domain::pr::{PrRef, PullRequest, RunId, Sha};
-use crate::domain::prompt::{PromptInput, ReReviewPrompt};
+use crate::domain::prompt::{Conventions, PromptInput, ReReviewPrompt};
 use crate::domain::review::Mode;
 use crate::domain::roles::{Role, RULES_COMPLIANCE};
 use crate::domain::run::{self, Run};
@@ -22,6 +22,8 @@ pub struct StartReviewInput {
     pub role_ids: Vec<String>,
     /// A clone path given now; it is remembered for the repository.
     pub clone_path: Option<String>,
+    /// None leaves the model to the agent's own default.
+    pub model: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -34,6 +36,8 @@ pub enum StartReviewError {
     NoRoles,
     #[error("no agent is configured")]
     NoAgent,
+    #[error("`{0}` is not a model name")]
+    BadModel(String),
     #[error(transparent)]
     GitHost(#[from] GitHostError),
     #[error("preparing the review failed: {message}")]
@@ -63,9 +67,15 @@ pub async fn start_review(deps: &Deps, input: StartReviewInput) -> Result<Run, S
     if settings.agents.is_empty() {
         return Err(StartReviewError::NoAgent);
     }
+    let model = match input.model.as_deref() {
+        Some(text) => {
+            Some(run::model_name(text).ok_or_else(|| StartReviewError::BadModel(text.to_owned()))?)
+        }
+        None => None,
+    };
 
     let pull_request = deps.git_host.pr(&input.pr).await?;
-    let run = register(deps, &input, &pull_request)?;
+    let run = register(deps, &input, model, &pull_request)?;
 
     match prepare(deps, &run, &pull_request, &settings, Path::new(&clone)).await {
         Ok(prepared) => Ok(runs::apply_event(
@@ -93,6 +103,7 @@ pub async fn start_review(deps: &Deps, input: StartReviewInput) -> Result<Run, S
 fn register(
     deps: &Deps,
     input: &StartReviewInput,
+    model: Option<String>,
     pull_request: &PullRequest,
 ) -> Result<Run, StartReviewError> {
     let run = Run {
@@ -109,6 +120,7 @@ fn register(
         own_pr: pull_request.viewer_is_author,
         compose: Default::default(),
         posted_url: None,
+        model,
     };
     runs::update(deps, |stored| {
         if let Some(active) = stored
@@ -138,16 +150,11 @@ async fn prepare(
     let agent = settings.agents.first().ok_or("no agent is configured")?;
     let context = gather(deps, &run.pr, &pull_request.base_ref, clone).await?;
     let roles = select_roles(&context.roles, &run.role_ids)?;
-    // Rule files are only handed over when the role that reads them takes part.
+    // The rules role has nothing to check without rule files.
     let wants_rules = run.role_ids.iter().any(|id| id == RULES_COMPLIANCE);
     if wants_rules && context.rules.is_empty() {
         return Err("the base branch has no rule files for the rules role".to_owned());
     }
-    let rules = if wants_rules {
-        context.rules.as_slice()
-    } else {
-        &[]
-    };
     let re_review = match run.mode {
         Mode::ReReview => Some(
             gather_re_review(deps, &run.pr, clone, &context)
@@ -186,18 +193,25 @@ async fn prepare(
                 run_dir: &run_dir_text,
                 worktree: &worktree_text,
                 review_language: &settings.review_language,
+                conventions: Conventions {
+                    notes: context.project_notes.is_some(),
+                    rules: !context.rules.is_empty(),
+                },
                 re_review: re_review.as_ref().map(|data| ReReviewPrompt {
                     changes_known: data.changed.is_some(),
                 }),
             },
             roles: &roles,
-            rules,
+            // Every role gets the project's conventions; the rules role is the one that checks them.
+            rules: &context.rules,
             re_review: re_review.as_ref().map(|data| ReReviewFiles {
                 threads: &data.threads,
                 changed: data.changed.as_deref(),
             }),
             diff: &context.diff,
             settings_template: &template,
+            model: run.model.as_deref(),
+            project_notes: context.project_notes.as_deref(),
         },
         &deps.config,
     )
@@ -240,6 +254,7 @@ mod tests {
             mode: Mode::Standard,
             role_ids: vec!["general".into()],
             clone_path: clone_path.map(str::to_owned),
+            model: None,
         }
     }
 
@@ -275,6 +290,7 @@ mod tests {
                 "read-dir base-tip .claude/rules".to_owned(),
                 "read-dir base-tip .review/rules".to_owned(),
                 "read-file base-tip .review/modes.yaml".to_owned(),
+                "read-file base-tip CLAUDE.md".to_owned(),
                 format!("worktree {FETCHED_HEAD} /data/.pr-zero/wt/run00001"),
             ]
         );
@@ -298,6 +314,40 @@ mod tests {
             std::path::PathBuf::from("/data/.pr-zero/workspace")
         );
         assert_eq!(launches[0].program, "claude");
+    }
+
+    #[test]
+    fn the_chosen_model_reaches_the_session_settings() {
+        let h = harness();
+        let run = block_on(start_review(
+            &h.deps,
+            StartReviewInput {
+                model: Some(" sonnet ".into()),
+                ..input(Some("/code/web"))
+            },
+        ))
+        .expect("started");
+        assert_eq!(run.model.as_deref(), Some("sonnet"));
+        let written = h.run_files.written.lock().expect("lock");
+        let settings = &written["run00001"]
+            .iter()
+            .find(|f| f.path == "session-settings.json")
+            .expect("session settings")
+            .content;
+        assert!(settings.contains("\"model\": \"sonnet\""), "{settings}");
+        drop(written);
+
+        let bad = block_on(start_review(
+            &h.deps,
+            StartReviewInput {
+                model: Some("sonnet --print".into()),
+                ..input(None)
+            },
+        ));
+        assert_eq!(
+            bad,
+            Err(StartReviewError::BadModel("sonnet --print".into()))
+        );
     }
 
     #[test]
@@ -425,7 +475,7 @@ mod tests {
     }
 
     #[test]
-    fn rule_files_stay_out_when_the_rules_role_is_not_selected() {
+    fn every_role_gets_the_conventions_of_the_base_branch() {
         use crate::ports::vcs::RepoFile;
         let h = harness();
         h.vcs.put_dir(
@@ -435,10 +485,40 @@ mod tests {
                 text: "# Style".into(),
             }],
         );
+        h.vcs
+            .files
+            .lock()
+            .expect("lock")
+            .insert("CLAUDE.md".into(), "# Project notes".into());
+        let run = start(&h).expect("started without the rules role");
+        let written = h.run_files.written.lock().expect("lock");
+        let files = written.get(run.id.as_str()).expect("run files");
+        let content = |path: &str| {
+            files
+                .iter()
+                .find(|f| f.path == path)
+                .map(|f| f.content.as_str())
+        };
+        assert_eq!(content("rules/claude-rules/style.md"), Some("# Style"));
+        assert_eq!(content("context/CLAUDE.md"), Some("# Project notes"));
+        let prompt = content("prompt.md").expect("prompt");
+        assert!(prompt.contains("`context/CLAUDE.md` and the files in `rules/`"));
+    }
+
+    #[test]
+    fn without_conventions_the_prompt_does_not_mention_them() {
+        let h = harness();
         let run = start(&h).expect("started");
         let written = h.run_files.written.lock().expect("lock");
         let files = written.get(run.id.as_str()).expect("run files");
-        assert!(files.iter().all(|f| !f.path.starts_with("rules/")));
+        assert!(files
+            .iter()
+            .all(|f| !f.path.starts_with("rules/") && !f.path.starts_with("context/")));
+        let prompt = files
+            .iter()
+            .find(|f| f.path == "prompt.md")
+            .expect("prompt");
+        assert!(!prompt.content.contains("# Project conventions"));
     }
 
     #[test]

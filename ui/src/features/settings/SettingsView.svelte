@@ -2,7 +2,11 @@
   import { commands } from '../../lib/bindings';
   import { t } from '../../lib/i18n';
   import type { AppError, Settings, SettingsPatch } from '../../lib/types';
+  import ChooseFolder from '../../shared/components/ChooseFolder.svelte';
   import ErrorNotice from '../../shared/components/ErrorNotice.svelte';
+  import ModelPicker from '../../shared/components/ModelPicker.svelte';
+  import { appearance, type Theme } from '../../lib/stores/appearance.svelte';
+  import type { MessageKey } from '../../lib/i18n/en';
 
   type Props = { onsetup: () => void };
   const { onsetup }: Props = $props();
@@ -17,7 +21,15 @@
   let gitPath = $state('');
   let ghPath = $state('');
   let agentPath = $state('');
+  let model = $state('');
   let finding = $state(false);
+
+  type ThemeOption = { value: Theme; label: MessageKey };
+  const THEMES: ThemeOption[] = [
+    { value: 'system', label: 'themeSystem' },
+    { value: 'light', label: 'themeLight' },
+    { value: 'dark', label: 'themeDark' },
+  ];
 
   function accept(result: Awaited<ReturnType<typeof commands.getSettings>>) {
     if (result.status === 'error') {
@@ -32,6 +44,7 @@
     gitPath = result.data.gitPath ?? '';
     ghPath = result.data.ghPath ?? '';
     agentPath = result.data.agents[0]?.bin ?? '';
+    model = result.data.model ?? '';
     error = null;
   }
 
@@ -52,6 +65,7 @@
       gitPath: null,
       ghPath: null,
       agentPath: null,
+      model: null,
     };
     accept(await commands.updateSettings({ ...empty, ...patch }));
     saved = error === null;
@@ -76,6 +90,34 @@
   </div>
 
   {#if settings}
+    <div class="card group">
+      <p class="section-title">{t('settingsGroupLook')}</p>
+      <div class="field">
+        <span id="theme-label">{t('settingsTheme')}</span>
+        <div class="segmented" role="radiogroup" aria-labelledby="theme-label">
+          {#each THEMES as option (option.value)}
+            <button
+              type="button"
+              role="radio"
+              aria-checked={appearance.theme === option.value}
+              onclick={() => appearance.set({ theme: option.value })}
+            >
+              {t(option.label)}
+            </button>
+          {/each}
+        </div>
+      </div>
+      <label class="check">
+        <input
+          type="checkbox"
+          checked={appearance.compact}
+          onchange={(event) => appearance.set({ compact: event.currentTarget.checked })}
+        />
+        <span>{t('settingsCompact')}</span>
+      </label>
+      <p class="hint">{t('settingsLookHint')}</p>
+    </div>
+
     <div class="card group">
       <p class="section-title">{t('settingsGroupInbox')}</p>
       <label class="check">
@@ -133,6 +175,11 @@
         <input class="medium" type="text" bind:value={language} onchange={() => save({ reviewLanguage: language })} />
         <span class="hint">{t('settingsLanguageHint')}</span>
       </label>
+      <div class="field">
+        <label for="settings-model">{t('settingsModel')}</label>
+        <ModelPicker id="settings-model" bind:value={model} onchange={(next) => save({ model: next })} />
+        <span class="hint">{t('settingsModelHint')}</span>
+      </div>
     </div>
 
     <div class="card group">
@@ -142,6 +189,7 @@
         <span>{t('settingsClonesRoot')}</span>
         <span class="row">
           <input type="text" bind:value={clonesRoot} spellcheck="false" />
+          <ChooseFolder onpick={(path) => (clonesRoot = path)} disabled={finding} />
           <button type="button" onclick={findClones} disabled={finding || clonesRoot.trim() === ''}>
             {finding ? t('settingsFinding') : t('settingsFindClones')}
           </button>
@@ -187,6 +235,32 @@
 </section>
 
 <style>
+  .segmented {
+    display: inline-flex;
+    justify-self: start;
+  }
+
+  .segmented button {
+    border-radius: 0;
+    margin-left: -1px;
+  }
+
+  .segmented button:first-child {
+    border-radius: var(--radius-sm) 0 0 var(--radius-sm);
+  }
+
+  .segmented button:last-child {
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  }
+
+  .segmented button[aria-checked='true'] {
+    position: relative;
+    border-color: var(--accent);
+    background: var(--accent-bg);
+    color: var(--accent);
+    font-weight: 600;
+  }
+
   section {
     display: grid;
     gap: 14px;
@@ -229,7 +303,9 @@
 
   .row {
     display: grid;
-    grid-template-columns: 1fr auto;
+    grid-template-columns: 1fr;
+    grid-auto-flow: column;
+    grid-auto-columns: auto;
     gap: 8px;
   }
 

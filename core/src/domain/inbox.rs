@@ -54,6 +54,26 @@ pub struct InboxPr {
     pub my_reviews: Vec<ReviewRecord>,
     /// The latest reviews by anyone (the viewer's pull requests), oldest first.
     pub recent_reviews: Vec<ReviewRecord>,
+    /// Whether the viewer's own pull request can be merged as it is; asked only for those.
+    pub health: PrHealth,
+}
+
+/// The combined result of the checks on the head commit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum ChecksState {
+    Passing,
+    Failing,
+    Running,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PrHealth {
+    /// None when the repository runs no checks, or for someone else's pull request.
+    pub checks: Option<ChecksState>,
+    /// The branch conflicts with its base and cannot be merged until that is resolved.
+    pub conflicts: bool,
 }
 
 /// What the three searches returned, before any decision is made.
@@ -119,6 +139,8 @@ pub struct InboxItem {
     pub commits_after: Option<CommitsAfter>,
     /// File classes of the change; known once the details are loaded.
     pub smart_diff: Option<SmartDiffSummary>,
+    /// Checks and conflicts of my own pull request; empty for the others.
+    pub health: PrHealth,
 }
 
 /// Files and recent commits of one pull request, loaded apart from the inbox itself.
@@ -454,6 +476,7 @@ pub fn classify(
             ),
             commits_after: None,
             smart_diff: None,
+            health: pr.health,
         });
     };
 
@@ -544,6 +567,7 @@ pub(crate) mod tests {
             opinions: Vec::new(),
             my_reviews: Vec::new(),
             recent_reviews: Vec::new(),
+            health: PrHealth::default(),
         }
     }
 
@@ -760,6 +784,7 @@ pub(crate) mod tests {
             own_pr: false,
             compose: Default::default(),
             posted_url: None,
+            model: None,
         };
         let mut posted = run.clone();
         posted.pr.number = 1;

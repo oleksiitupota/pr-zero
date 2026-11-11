@@ -35,6 +35,9 @@ pub struct Run {
     /// Where the published review can be seen.
     #[serde(default)]
     pub posted_url: Option<String>,
+    /// The model the session was started with; none means the agent's own default.
+    #[serde(default)]
+    pub model: Option<String>,
 }
 
 /// Folder paths are derived from the run id and never stored.
@@ -93,6 +96,21 @@ impl AgentSpec {
             args: args.map(str::to_owned).to_vec(),
         }
     }
+}
+
+/// Names the agent resolves to its newest model of that kind, so the list rarely changes.
+pub const MODEL_ALIASES: [&str; 4] = ["opus", "sonnet", "fable", "haiku"];
+const MAX_MODEL_NAME_LEN: usize = 120;
+
+/// A model alias or full name as typed; `None` for an empty or implausible one.
+pub fn model_name(text: &str) -> Option<String> {
+    let name = text.trim();
+    let plausible = !name.is_empty()
+        && name.len() <= MAX_MODEL_NAME_LEN
+        && name.chars().all(|c| {
+            c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | ':' | '@' | '/' | '[' | ']')
+        });
+    plausible.then(|| name.to_owned())
 }
 
 /// A structured command: quoting happens only where the launch script is written.
@@ -162,6 +180,31 @@ pub fn trial_launch(spec: &AgentSpec, layout: &DataLayout) -> Launch {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn accepts_aliases_and_full_model_names_only() {
+        let cases = [
+            (" opus ", Some("opus")),
+            ("claude-opus-5-5", Some("claude-opus-5-5")),
+            ("sonnet[1m]", Some("sonnet[1m]")),
+            (
+                "us.anthropic.claude-sonnet-5-5-v1:0",
+                Some("us.anthropic.claude-sonnet-5-5-v1:0"),
+            ),
+            ("", None),
+            ("   ", None),
+            ("opus --print", None),
+            ("opus;rm", None),
+            ("модель", None),
+        ];
+        for (text, expected) in cases {
+            assert_eq!(model_name(text).as_deref(), expected, "{text:?}");
+        }
+        assert_eq!(model_name(&"a".repeat(MAX_MODEL_NAME_LEN + 1)), None);
+        assert!(MODEL_ALIASES
+            .iter()
+            .all(|alias| model_name(alias).is_some()));
+    }
 
     #[test]
     fn layout_keeps_worktrees_outside_the_workspace() {

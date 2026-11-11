@@ -13,9 +13,11 @@
   import { runs } from './lib/stores/runs.svelte';
   import type { PrRef, RunId } from './lib/types';
   import ErrorNotice from './shared/components/ErrorNotice.svelte';
+  import Icon, { type IconName } from './shared/components/Icon.svelte';
+  import { tip } from './shared/actions/tooltip';
 
   type Page = 'pullRequests' | 'reviews' | 'settings';
-  type NavItem = { page: Page; label: MessageKey; count: number };
+  type NavItem = { page: Page; label: MessageKey; count: number; icon: IconName; hint?: MessageKey };
 
   let info = $state<AppInfo | null>(null);
   let page = $state<Page>('pullRequests');
@@ -30,9 +32,9 @@
     runs.items.filter(({ run }) => run.status === 'ready' || run.status === 'invalid').length,
   );
   const nav = $derived<NavItem[]>([
-    { page: 'pullRequests', label: 'navPullRequests', count: inbox.inbox?.badge ?? 0 },
-    { page: 'reviews', label: 'navReviews', count: waitingReviews },
-    { page: 'settings', label: 'navSettings', count: 0 },
+    { page: 'pullRequests', label: 'navPullRequests', count: inbox.inbox?.badge ?? 0, icon: 'pullRequest', hint: 'navPullRequestsHint' },
+    { page: 'reviews', label: 'navReviews', count: waitingReviews, icon: 'reviews', hint: 'navReviewsHint' },
+    { page: 'settings', label: 'navSettings', count: 0, icon: 'settings' },
   ]);
 
   function go(next: Page) {
@@ -87,7 +89,7 @@
 
 <div class="shell">
   <nav aria-label={t('appName')}>
-    <p class="brand">{t('appName')}</p>
+    <p class="brand"><span class="mark" aria-hidden="true"><Icon name="pullRequest" size={13} /></span>{t('appName')}</p>
     <ul>
       {#each nav as item, index (item.page)}
         <li>
@@ -98,23 +100,34 @@
             data-stand={index === 1 ? 'nav-reviews' : undefined}
             onclick={() => go(item.page)}
           >
-            <span>{t(item.label)}</span>
-            {#if item.count > 0}<span class="count">{item.count}</span>{/if}
+            <Icon name={item.icon} />
+            <span class="label">{t(item.label)}</span>
+            {#if item.count > 0}<span class="count" use:tip={item.hint ? t(item.hint) : null}>{item.count}</span>{/if}
           </button>
         </li>
       {/each}
     </ul>
     <div class="status">
       {#if inbox.inbox}<p class="account">@{inbox.inbox.viewer}</p>{/if}
-      {#if inbox.status?.problem}
-        <p class="pill danger">{t('syncProblem')}</p>
-      {:else if inbox.status?.syncedAt}
-        <p class="hint">{t('syncedAt')} {formatClock(inbox.status.syncedAt)}</p>
-      {/if}
-      <button type="button" class="refresh" onclick={() => inbox.refresh()} disabled={inbox.refreshing}>
-        {inbox.refreshing ? t('inboxRefreshing') : t('inboxRefresh')}
-      </button>
-      {#if info}<p class="hint">{t('versionLabel')} {info.version}</p>{/if}
+      <div class="sync">
+        {#if inbox.status?.problem}
+          <p class="pill danger">{t('syncProblem')}</p>
+        {:else if inbox.status?.syncedAt}
+          <p class="hint">{t('syncedAt')} {formatClock(inbox.status.syncedAt)}</p>
+        {/if}
+        <button
+          type="button"
+          class="ghost refresh"
+          class:spinning={inbox.refreshing}
+          onclick={() => inbox.refresh()}
+          disabled={inbox.refreshing}
+          use:tip={inbox.refreshing ? t('inboxRefreshing') : t('refreshHint')}
+          aria-label={inbox.refreshing ? t('inboxRefreshing') : t('inboxRefresh')}
+        >
+          <Icon name="refresh" size={14} />
+        </button>
+      </div>
+      {#if info}<p class="hint version">{t('versionLabel')} {info.version}</p>{/if}
     </div>
   </nav>
 
@@ -144,24 +157,40 @@
 <style>
   .shell {
     display: grid;
-    grid-template-columns: 190px 1fr;
+    grid-template-columns: 210px 1fr;
     height: 100%;
   }
 
   nav {
     display: grid;
     grid-template-rows: auto 1fr auto;
-    gap: 14px;
-    padding: 16px 10px 12px;
+    gap: 18px;
+    padding: 18px 10px 14px;
     border-right: 1px solid var(--border);
-    background: var(--surface);
+    background: var(--sidebar);
     min-height: 0;
   }
 
   .brand {
+    display: flex;
+    align-items: center;
+    gap: 9px;
     font-weight: 700;
     font-size: 15px;
     padding: 0 8px;
+  }
+
+  /* The app icon in small: a dark tyre with a yellow sidewall around the pull request mark. */
+  .mark {
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background: var(--brand-ink);
+    border: 3px solid var(--brand-edge);
+    box-shadow: inset 0 0 0 1.5px var(--brand);
+    color: var(--brand);
   }
 
   ul {
@@ -176,18 +205,31 @@
   .nav {
     width: 100%;
     display: flex;
-    justify-content: space-between;
+    gap: 10px;
     align-items: center;
     border: 0;
     background: none;
-    padding: 7px 8px;
+    padding: 7px 9px;
     text-align: left;
+    color: var(--muted);
+  }
+
+  .nav:hover:not(:disabled) {
+    color: var(--fg);
   }
 
   .nav[aria-current='page'] {
-    background: var(--accent-bg);
-    color: var(--accent);
+    background: var(--hover);
+    color: var(--fg);
     font-weight: 600;
+  }
+
+  .nav[aria-current='page'] :global(svg) {
+    color: var(--accent);
+  }
+
+  .label {
+    flex: 1;
   }
 
   .count {
@@ -195,17 +237,17 @@
     text-align: center;
     border-radius: 999px;
     padding: 0 6px;
-    font-size: 12px;
-    font-weight: 600;
+    font-size: 11.5px;
+    font-weight: 650;
     background: var(--accent);
     color: var(--accent-fg);
   }
 
   .status {
     display: grid;
-    gap: 6px;
-    padding: 0 8px;
-    justify-items: start;
+    gap: 4px;
+    padding: 10px 8px 0;
+    border-top: 1px solid var(--border);
   }
 
   .account {
@@ -213,15 +255,42 @@
     font-size: 13px;
   }
 
+  .sync {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+
   .refresh {
-    font-size: 12px;
-    padding: 3px 10px;
+    display: grid;
+    place-items: center;
+    padding: 4px;
+  }
+
+  .spinning :global(svg) {
+    animation: spin 0.9s linear infinite;
+  }
+
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  .version {
+    font-size: 11.5px;
   }
 
   main {
     overflow-y: auto;
-    padding: 20px 24px 0;
+    padding: 28px 32px 0;
     min-width: 0;
+  }
+
+  /* On a wide window the page sits in the middle instead of hugging the sidebar. */
+  main > :global(section) {
+    margin-inline: auto;
   }
 
   /* Bottom room that scrolls away, so a bar stuck to the bottom sits flush. */

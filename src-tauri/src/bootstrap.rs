@@ -160,6 +160,7 @@ pub fn run() -> Result<(), StartupError> {
         }))
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
         // A login launch stays in the tray: no window until the user asks for one.
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,

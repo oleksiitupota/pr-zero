@@ -17,7 +17,7 @@ use tauri::{AppHandle, Manager};
 use tauri_specta::Event;
 use tokio::sync::mpsc;
 
-use crate::adapters::watcher;
+use crate::adapters::watcher::{self, Signal};
 use crate::bootstrap::AppState;
 use crate::ipc::error::AppError;
 use crate::ipc::events::{InboxUpdated, RunUpdated, RunsChanged};
@@ -40,21 +40,28 @@ pub async fn watch_runs(app: AppHandle, data_root: PathBuf) {
             return;
         }
     };
-    let (sender, mut receiver) = mpsc::unbounded_channel::<RunId>();
+    let (sender, mut receiver) = mpsc::unbounded_channel::<(RunId, Signal)>();
 
     // File events from before this start are gone, so active runs are checked once directly.
     for run in runs::all(&deps).unwrap_or_default() {
         if run.status.is_active() {
-            let _ = sender.send(run.id);
+            let _ = sender.send((run.id, Signal::Done));
         }
     }
-    let on_done = move |run| drop(sender.send(run));
-    match watcher::watch_done_files(&data_root.join("runs"), on_done) {
+    let on_signal = move |run, signal| drop(sender.send((run, signal)));
+    match watcher::watch_run_folders(&data_root.join("runs"), on_signal) {
         Ok(handle) => state.keep_watcher(handle),
         Err(error) => tracing::warn!("run folders are not watched: {error}"),
     }
 
-    while let Some(run_id) = receiver.recv().await {
+    while let Some((run_id, signal)) = receiver.recv().await {
+        // Progress only changes what the open screen shows.
+        if signal == Signal::Progress {
+            if let Err(error) = (RunUpdated { run_id }).emit(&app) {
+                tracing::warn!("run update was not delivered: {error}");
+            }
+            continue;
+        }
         match ingest_review(&deps, &run_id) {
             Ok(IngestOutcome::Ignored) => {}
             Ok(outcome) => {
@@ -168,6 +175,22 @@ pub fn publish_inbox(app: &AppHandle, inbox: &Inbox, config: &Config) {
     window::set_badge(app, inbox.badge);
     if let Err(error) = InboxUpdated.emit(app) {
         tracing::warn!("inbox update was not delivered: {error}");
+    }
+}
+
+/// Takes a reviewed pull request off the lists without waiting for the next regular poll.
+pub async fn refresh_after_post(app: AppHandle) {
+    let delays = match app.state::<AppState>().deps().await {
+        Ok(deps) => deps.config.refresh_after_post_secs.clone(),
+        Err(_) => return,
+    };
+    let mut elapsed = 0;
+    for at in delays {
+        tokio::time::sleep(Duration::from_secs(at.saturating_sub(elapsed))).await;
+        elapsed = elapsed.max(at);
+        if let Err(error) = refresh_inbox(&app).await {
+            tracing::warn!("inbox refresh after publishing failed: {:?}", error.kind);
+        }
     }
 }
 

@@ -12,7 +12,7 @@ or rendering of agent/PR text is checked against these.
   `permissions.additionalDirectories` in the session settings file. Never use `--add-dir` for PR code (it loads
   skills, commands and subagents from that directory), and never place a worktree under the session cwd.
 - **Sessions start with** `--setting-sources user --strict-mcp-config --permission-mode dontAsk
-  --settings <run>/session-settings.json`. The allow list contains only the two output files; the deny list
+  --settings <run>/session-settings.json`. The allow list contains only the three output files (`review.json`, `progress.json`, `DONE`); the deny list
   blocks `Bash`, `WebFetch` and `WebSearch` entirely; auto memory is off. Changing any of this needs a `SPEC.md`
   change first.
 - **Roles and rules come from the base branch** (read at the fetched base ref), never from the PR head or the worktree.

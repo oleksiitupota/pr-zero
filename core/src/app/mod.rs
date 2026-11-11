@@ -9,6 +9,7 @@ pub mod list_runs;
 pub mod load_review;
 pub mod lookup_pr;
 pub mod post_review;
+pub mod preview_review;
 pub mod restart_run;
 pub(crate) mod review_context;
 pub mod review_options;

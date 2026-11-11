@@ -1,7 +1,7 @@
 {
   "permissions": {
     "additionalDirectories": ["{runDir}", "{worktree}"],
-    "allow": ["Edit(/review.json)", "Edit(/DONE)"],
+    "allow": ["Edit(/review.json)", "Edit(/progress.json)", "Edit(/DONE)"],
     "deny": ["Edit({worktreeRule}/**)", "Bash", "WebFetch", "WebSearch"]
   },
   "autoMemoryEnabled": false

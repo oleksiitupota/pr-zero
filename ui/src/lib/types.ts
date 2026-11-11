@@ -22,6 +22,7 @@ export type {
   ReviewState,
   Mode,
   ReviewOptions,
+  OutgoingReview_Serialize as OutgoingReview,
   Finding_Serialize as Finding,
   InvalidReason,
   PrLookup_Serialize as PrLookup,

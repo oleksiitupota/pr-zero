@@ -10,6 +10,8 @@
   import HowItWorks from './HowItWorks.svelte';
   import InboxRow from './InboxRow.svelte';
   import RepoPicker from './RepoPicker.svelte';
+  import { tip } from '../../shared/actions/tooltip';
+  import InfoTip from '../../shared/components/InfoTip.svelte';
 
   type Props = { onreview: (url: string) => void; onrun: (runId: RunId) => void; focus: PrRef | null };
   const { onreview, onrun, focus }: Props = $props();
@@ -125,14 +127,20 @@
   <div class="lists">
     <div class="tabs" role="tablist">
       {#each LISTS as list (list)}
-        <button type="button" role="tab" aria-selected={active === list} onclick={() => (active = list)}>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={active === list}
+          use:tip={t(about[list])}
+          onclick={() => (active = list)}
+        >
           {t(listKey[list])}
           <span class="count" class:zero={count(list) === 0}>{count(list)}</span>
         </button>
       {/each}
     </div>
     <div class="about">
-      <p class="hint">{t(about[active])}</p>
+      <p class="hint">{t(about[active])} <InfoTip text={t('rowLegend')} /></p>
       {#if active === 'needsMyReview'}
         <label class="filter hint">
           <input type="checkbox" bind:checked={onlyNotReviewed} />
@@ -172,7 +180,7 @@
   section {
     display: grid;
     gap: 16px;
-    max-width: 980px;
+    max-width: 1280px;
   }
 
   header {
@@ -185,9 +193,9 @@
   .link {
     display: grid;
     grid-template-columns: auto 1fr auto;
-    gap: 10px;
+    gap: 12px;
     align-items: center;
-    padding: 10px 14px;
+    padding: 10px 12px 10px 16px;
   }
 
   .link label {
@@ -222,6 +230,11 @@
     color: var(--fg);
     font-weight: 600;
     border-bottom-color: var(--accent);
+  }
+
+  .tabs button:hover:not(:disabled) {
+    background: none;
+    color: var(--fg);
   }
 
   .count {
@@ -269,7 +282,10 @@
     list-style: none;
     margin: 0;
     padding: 0;
-    display: grid;
-    gap: 8px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    overflow: hidden;
   }
 </style>

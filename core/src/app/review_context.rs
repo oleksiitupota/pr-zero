@@ -17,6 +17,8 @@ use crate::ports::vcs::FetchedPr;
 
 const REPO_ROLES_DIR: &str = ".review/roles";
 const REPO_MODES_FILE: &str = ".review/modes.yaml";
+/// The project's notes for coding agents; read at the base branch like everything else here.
+const PROJECT_NOTES: &str = "CLAUDE.md";
 const PERSONAL_MODES_NAME: &str = "personal/modes.yaml";
 /// Rule folders, with the name each gets inside the run folder.
 const RULE_DIRS: [(&str, &str); 2] = [
@@ -34,6 +36,8 @@ pub(crate) struct ReviewContext {
     pub config: Config,
     /// Lines of modes files that were not understood, each with its file.
     pub mode_warnings: Vec<String>,
+    /// The base branch's `CLAUDE.md`, when it has one.
+    pub project_notes: Option<String>,
 }
 
 impl ReviewContext {
@@ -101,6 +105,11 @@ pub(crate) async fn gather(
         .await
         .map_err(|e| text(&e))?;
     let personal_modes = deps.roles.personal_modes().map_err(|e| text(&e))?;
+    let project_notes = deps
+        .vcs
+        .read_file_at(clone, &fetched.base, PROJECT_NOTES)
+        .await
+        .map_err(|e| text(&e))?;
     let layers = [
         ("built-in/modes.yaml", Some(deps.roles.built_in_modes())),
         (REPO_MODES_FILE, repo_modes),
@@ -113,6 +122,7 @@ pub(crate) async fn gather(
     Ok(ReviewContext {
         config,
         mode_warnings,
+        project_notes,
         fetched,
         diff: diff_parser::parse(&diff_text),
         roles,

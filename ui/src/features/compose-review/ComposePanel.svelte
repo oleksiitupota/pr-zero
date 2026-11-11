@@ -1,6 +1,7 @@
 <script lang="ts">
   import { t } from '../../lib/i18n';
   import type { ComposeChange, ReviewView } from '../../lib/types';
+  import { tip } from '../../shared/actions/tooltip';
 
   type Props = {
     view: ReviewView;
@@ -51,7 +52,7 @@
       <p class="hint">{t('driftRewrittenHint')}</p>
     {/if}
     <div class="choices">
-      <button type="button" disabled={posting} onclick={onrestart} title={t('reviewAgainHint')}>
+      <button type="button" disabled={posting} onclick={onrestart} use:tip={t('reviewAgainHint')}>
         {t('reviewAgain')}
       </button>
       <span class="hint">{t('driftKeepHint')}</span>
@@ -62,7 +63,7 @@
 <div class="card summary">
   <label for="review-summary" class="section-title">{t('summaryTitle')}</label>
   <p class="hint">{t('summaryHint')}</p>
-  <textarea id="review-summary" bind:value={summary} rows="4" onblur={saveSummary}></textarea>
+  <textarea id="review-summary" bind:value={summary} rows="3" onblur={saveSummary}></textarea>
 </div>
 
 <style>

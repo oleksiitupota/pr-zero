@@ -51,6 +51,8 @@ pub struct ReviewOptions {
     pub skipped_role_files: Vec<String>,
     /// Present when I reviewed this pull request before and it changed since.
     pub re_review: Option<ReReviewOffer>,
+    /// The model the start dialog preselects; none is the agent's own default.
+    pub default_model: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
@@ -191,6 +193,7 @@ pub async fn review_options(
         re_review,
         smart_diff,
         rules_present,
+        default_model: settings.model.clone(),
         skipped_role_files: context
             .role_warnings
             .into_iter()
@@ -263,6 +266,7 @@ mod tests {
             "a small change with no security files"
         );
         assert!(!options.rules_present);
+        assert_eq!(options.default_model, None, "nothing chosen in settings");
         let unavailable: Vec<_> = options
             .roles
             .iter()

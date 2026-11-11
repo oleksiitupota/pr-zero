@@ -9,8 +9,10 @@
   import ErrorNotice from '../../shared/components/ErrorNotice.svelte';
   import SafeMarkdown from '../../shared/components/SafeMarkdown.svelte';
   import ComposePanel from '../compose-review/ComposePanel.svelte';
-  import FindingCard from '../compose-review/FindingCard.svelte';
+  import FindingsList from '../compose-review/FindingsList.svelte';
   import PostBar from '../compose-review/PostBar.svelte';
+  import { tip } from '../../shared/actions/tooltip';
+  import InfoTip from '../../shared/components/InfoTip.svelte';
 
   type Props = {
     runId: RunId;
@@ -21,7 +23,13 @@
   const { runId, onback, onreview, onopen }: Props = $props();
 
   const CLOCK_TICK_MS = 30_000;
-  const STEPS: MessageKey[] = ['stepPrepare', 'stepClaude', 'stepYou', 'stepPosted'];
+  type Step = { label: MessageKey; hint: MessageKey };
+  const STEPS: Step[] = [
+    { label: 'stepPrepare', hint: 'stepPrepareHint' },
+    { label: 'stepClaude', hint: 'stepClaudeHint' },
+    { label: 'stepYou', hint: 'stepYouHint' },
+    { label: 'stepPosted', hint: 'stepPostedHint' },
+  ];
   /** The step a review is at; a cancelled one is at none. */
   const stepOf: Record<RunStatus, number> = {
     preparing: 0,
@@ -166,8 +174,7 @@
   const prUrl = $derived(
     view ? `https://github.com/${view.run.pr.owner}/${view.run.pr.repo}/pull/${view.run.pr.number}` : '',
   );
-  const pending = $derived(view?.findings.filter((item) => item.decision === 'pending').length ?? 0);
-  const dismissed = $derived(view?.findings.filter((item) => item.decision === 'dismissed').length ?? 0);
+  let postBar = $state<PostBar | null>(null);
 
   function openOnGitHub(url: string) {
     void commands.openInBrowser(url);
@@ -194,14 +201,19 @@
           {formatTime(run.startedAt)}
         </p>
       </div>
-      <button type="button" onclick={() => openOnGitHub(prUrl)}>{t('rowOpen')}</button>
+      <button type="button" class="open" onclick={() => openOnGitHub(prUrl)}>{t('rowOpen')}</button>
     </header>
 
     <ol class="steps" aria-label={t('stepsLabel')}>
-      {#each STEPS as label, index (label)}
-        <li class:done={step > index} class:current={step === index} aria-current={step === index ? 'step' : undefined}>
+      {#each STEPS as item, index (item.label)}
+        <li
+          class:done={step > index}
+          class:current={step === index}
+          aria-current={step === index ? 'step' : undefined}
+          use:tip={t(item.hint)}
+        >
           <span class="dot">{step > index ? '✓' : index + 1}</span>
-          <span>{t(label)}</span>
+          <span>{t(item.label)}</span>
         </li>
       {/each}
     </ol>
@@ -213,6 +225,36 @@
           {#if run.status === 'running'}<span class="pill accent">{formatElapsed(run.startedAt, now)}</span>{/if}
         </p>
         <p class="hint">{t(advice[run.status])}</p>
+        {#if run.status === 'running'}
+          {@const progress = view.progress}
+          <div class="progress" use:tip={t('progressHint')}>
+            <div
+              class="bar"
+              role="progressbar"
+              aria-label={t('progressLabel')}
+              aria-valuemin="0"
+              aria-valuemax={progress?.rolesTotal ?? run.roleIds.length}
+              aria-valuenow={progress?.rolesDone ?? 0}
+            >
+              <span
+                class="fill"
+                class:unknown={!progress}
+                style:width={progress && progress.rolesTotal > 0
+                  ? `${(100 * progress.rolesDone) / progress.rolesTotal}%`
+                  : undefined}
+              ></span>
+            </div>
+            <p class="hint">
+              {#if progress}
+                {progress.rolesDone} / {progress.rolesTotal}
+                {t('progressRoles')} · {progress.findings}
+                {t('progressFindings')}
+              {:else}
+                {t('progressUnknown')}
+              {/if}
+            </p>
+          </div>
+        {/if}
         {#if run.error}<pre>{run.error}</pre>{/if}
         {#if view.invalid.length > 0}
           <ul class="reasons">
@@ -232,12 +274,12 @@
           <button type="button" class="primary" onclick={() => openOnGitHub(posted)}>{t('postedOpen')}</button>
         {/if}
         {#if run.status === 'running' || run.status === 'invalid' || run.status === 'abandoned'}
-          <button type="button" onclick={restartRun} disabled={restarting} title={t('restartHint')}>
+          <button type="button" onclick={restartRun} disabled={restarting} use:tip={t('restartHint')}>
             {restarting ? t('restarting') : t('restartRun')}
           </button>
         {/if}
         {#if view.active}
-          <button type="button" class="ghost danger" onclick={markFailed} title={t('markFailedHint')}>
+          <button type="button" class="ghost danger" onclick={markFailed} use:tip={t('markFailedHint')}>
             {t('markFailed')}
           </button>
         {/if}
@@ -256,7 +298,7 @@
 
       {#if view.previous.length > 0}
         <div class="block">
-          <p class="section-title">{t('previousTitle')} · {view.previous.length}</p>
+          <p class="section-title">{t('previousTitle')} · {view.previous.length} <InfoTip text={t('previousHint')} /></p>
           <ul class="previous">
             {#each view.previous as item (item.thread.id)}
               <li class="card">
@@ -279,24 +321,13 @@
         </div>
       {/if}
 
-      <div class="block">
-        <div class="findings-top">
-          <p class="section-title">{t('findingsTitle')} · {view.findings.length}</p>
-          {#if view.canPost && view.findings.length > 0}
-            <p class="hint">
-              {view.acceptedCount}
-              {t('acceptedCount')} · {dismissed}
-              {t('dismissedCount')} · <strong>{pending} {t('pendingCount')}</strong>
-            </p>
-          {/if}
-        </div>
-        {#if view.findings.length === 0}
-          <p class="card hint">{t('noFindings')}</p>
-        {/if}
-        {#each view.findings as item (item.finding.id)}
-          <FindingCard {item} editable={view.canPost} onchange={change} />
-        {/each}
-      </div>
+      <FindingsList
+        findings={view.findings}
+        editable={view.canPost}
+        acceptedCount={view.acceptedCount}
+        onchange={change}
+        onpreview={() => postBar?.preview()}
+      />
 
       {#if view.rejected.length > 0}
         <details class="card">
@@ -323,7 +354,7 @@
   {/if}
 
   {#if view?.canPost && view.finished && view.invalid.length === 0}
-    <PostBar {view} {posting} onchange={change} onpost={post} />
+    <PostBar bind:this={postBar} {runId} {view} {posting} onchange={change} onpost={post} />
   {/if}
 </section>
 
@@ -331,7 +362,11 @@
   section {
     display: grid;
     gap: 14px;
-    max-width: 940px;
+    max-width: 1280px;
+  }
+
+  .open {
+    flex: none;
   }
 
   .back {
@@ -371,20 +406,30 @@
     list-style: none;
     margin: 0;
     padding: 0;
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    gap: 6px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
   }
 
   .steps li {
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 8px 10px;
-    border-radius: var(--radius);
-    border: 1px solid var(--border);
     color: var(--muted);
     font-size: 13px;
+  }
+
+  /* A thin connector between steps keeps them reading as one sequence. */
+  .steps li + li::before {
+    content: '';
+    width: 28px;
+    height: 1px;
+    background: var(--border-strong);
+  }
+
+  .steps .done + li::before {
+    background: var(--ok);
   }
 
   .steps .dot {
@@ -394,9 +439,9 @@
     border-radius: 50%;
     display: grid;
     place-items: center;
-    font-size: 12px;
+    font-size: 11px;
     font-weight: 700;
-    background: var(--surface-2);
+    border: 1px solid var(--border-strong);
   }
 
   .steps .done {
@@ -404,6 +449,7 @@
   }
 
   .steps .done .dot {
+    border-color: transparent;
     background: var(--ok-bg);
     color: var(--ok);
   }
@@ -411,16 +457,17 @@
   .steps .current {
     color: var(--fg);
     font-weight: 600;
-    border-color: var(--accent);
-    background: var(--accent-bg);
   }
 
   .steps .current .dot {
+    border-color: var(--accent);
     background: var(--accent);
     color: var(--accent-fg);
+    box-shadow: 0 0 0 3px var(--accent-bg);
   }
 
   .now {
+    border-left: 3px solid var(--accent);
     display: flex;
     justify-content: space-between;
     align-items: flex-start;
@@ -446,6 +493,44 @@
     align-items: center;
   }
 
+  .progress {
+    display: grid;
+    gap: 6px;
+    margin-top: 6px;
+    max-width: 420px;
+  }
+
+  .bar {
+    height: 6px;
+    border-radius: 999px;
+    background: var(--surface-2);
+    overflow: hidden;
+  }
+
+  .fill {
+    display: block;
+    height: 100%;
+    width: 0;
+    background: var(--accent);
+    border-radius: inherit;
+    transition: width 400ms ease-out;
+  }
+
+  /* Nothing reported yet: a slow sweep says "working" without claiming how far. */
+  .fill.unknown {
+    width: 30%;
+    animation: sweep 1.6s ease-in-out infinite;
+  }
+
+  @keyframes sweep {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(340%);
+    }
+  }
+
   .reasons {
     margin: 4px 0 0;
     padding-left: 18px;
@@ -462,13 +547,6 @@
   .block {
     display: grid;
     gap: 8px;
-  }
-
-  .findings-top {
-    display: flex;
-    justify-content: space-between;
-    align-items: baseline;
-    gap: 12px;
   }
 
   .previous {

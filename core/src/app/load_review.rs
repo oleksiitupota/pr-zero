@@ -10,6 +10,7 @@ use crate::domain::compose::{self, Decision, Drift, Limits};
 use crate::domain::diff_parser::{self, ParsedDiff};
 use crate::domain::ingest::{self, ProcessedReview};
 use crate::domain::pr::RunId;
+use crate::domain::progress::{self, RunProgress};
 use crate::domain::rereview::{self, PreviousView};
 use crate::domain::review::{self, Expected, Finding, InvalidReason, RejectedFinding};
 use crate::domain::run::Run;
@@ -58,6 +59,8 @@ pub struct ReviewView {
     pub drift: Drift,
     /// The agent rewrote its output after the human's decisions; they must choose what to keep.
     pub output_changed: bool,
+    /// How far the agent got, while it works and has said so.
+    pub progress: Option<RunProgress>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -153,8 +156,19 @@ pub async fn load_review(deps: &Deps, run_id: &RunId) -> Result<ReviewView, Load
         previous: Vec::new(),
         drift,
         output_changed: false,
+        progress: None,
         run,
     };
+    if view.run.status == RunStatus::Running {
+        view.progress = deps
+            .run_files
+            .read_output(&view.run.id)
+            .ok()
+            .and_then(|output| output.progress)
+            .and_then(|text| {
+                progress::parse(&text, &view.run.role_ids, deps.config.max_progress_findings)
+            });
+    }
     match load_output(deps, &view.run).await? {
         Loaded::NotFinished => {}
         Loaded::Invalid(reasons) => {
@@ -220,6 +234,7 @@ mod tests {
             mode: Mode::Standard,
             role_ids: vec!["general".into()],
             clone_path: Some("/code/web".into()),
+            model: None,
         };
         block_on(start_review(&h.deps, input)).expect("started").id
     }
@@ -231,6 +246,26 @@ mod tests {
         let view = block_on(load_review(&h.deps, &run)).expect("view");
         assert!(!view.finished && view.active);
         assert!(view.findings.is_empty() && view.invalid.is_empty());
+    }
+
+    #[test]
+    fn a_running_run_shows_how_far_the_agent_got() {
+        let h = harness();
+        let run = running(&h);
+        let view = block_on(load_review(&h.deps, &run)).expect("view");
+        assert_eq!(view.progress, None, "nothing said yet");
+
+        h.run_files
+            .agent_progress(&run, r#"{"rolesDone": ["general"], "findings": 2}"#);
+        let view = block_on(load_review(&h.deps, &run)).expect("view");
+        assert_eq!(
+            view.progress,
+            Some(RunProgress {
+                roles_done: 1,
+                roles_total: 1,
+                findings: 2
+            })
+        );
     }
 
     #[test]

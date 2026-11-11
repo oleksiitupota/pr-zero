@@ -5,6 +5,7 @@ use serde_json::Value;
 const RUN_DIR: &str = "{runDir}";
 const WORKTREE: &str = "{worktree}";
 const WORKTREE_RULE: &str = "{worktreeRule}";
+const MODEL_KEY: &str = "model";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum TemplateError {
@@ -13,7 +14,12 @@ pub enum TemplateError {
 }
 
 /// Placeholders are replaced inside JSON strings, so paths never need manual escaping.
-pub fn render(template: &str, run_dir: &str, worktree: &str) -> Result<String, TemplateError> {
+pub fn render(
+    template: &str,
+    run_dir: &str,
+    worktree: &str,
+    model: Option<&str>,
+) -> Result<String, TemplateError> {
     let mut value: Value = serde_json::from_str(template).map_err(|_| TemplateError::NotJson)?;
     let worktree_rule = permission_rule_path(worktree);
     fill(
@@ -24,6 +30,10 @@ pub fn render(template: &str, run_dir: &str, worktree: &str) -> Result<String, T
             (WORKTREE_RULE, &worktree_rule),
         ],
     );
+    // The model is added after filling, so a placeholder-like name stays as typed.
+    if let (Some(model), Value::Object(fields)) = (model, &mut value) {
+        fields.insert(MODEL_KEY.to_owned(), Value::String(model.to_owned()));
+    }
     serde_json::to_string_pretty(&value).map_err(|_| TemplateError::NotJson)
 }
 
@@ -65,7 +75,7 @@ mod tests {
     const TEMPLATE: &str = include_str!("../../../assets/session-settings.template.json");
 
     fn rendered(run_dir: &str, worktree: &str) -> Value {
-        let text = render(TEMPLATE, run_dir, worktree).expect("renders");
+        let text = render(TEMPLATE, run_dir, worktree, None).expect("renders");
         serde_json::from_str(&text).expect("output is JSON")
     }
 
@@ -85,7 +95,7 @@ mod tests {
         );
         assert_eq!(
             permissions["allow"],
-            serde_json::json!(["Edit(/review.json)", "Edit(/DONE)"])
+            serde_json::json!(["Edit(/review.json)", "Edit(/progress.json)", "Edit(/DONE)"])
         );
         assert_eq!(
             permissions["deny"],
@@ -97,6 +107,18 @@ mod tests {
             ])
         );
         assert_eq!(value["autoMemoryEnabled"], Value::Bool(false));
+        assert!(value.get("model").is_none(), "the agent's own default");
+    }
+
+    #[test]
+    fn sets_the_chosen_model() {
+        let text = render(TEMPLATE, "/r", "/w", Some("{runDir}")).expect("renders");
+        let value: Value = serde_json::from_str(&text).expect("output is JSON");
+        assert_eq!(value["model"], "{runDir}");
+        assert_eq!(
+            value["permissions"]["deny"][1], "Bash",
+            "permissions untouched"
+        );
     }
 
     #[test]
@@ -131,7 +153,7 @@ mod tests {
     #[test]
     fn rejects_a_broken_template() {
         assert_eq!(
-            render("{ not json", "/r", "/w"),
+            render("{ not json", "/r", "/w", None),
             Err(TemplateError::NotJson)
         );
     }

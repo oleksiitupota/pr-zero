@@ -9,7 +9,11 @@
   import type { MessageKey } from '../../lib/i18n/en';
   import { modeKey } from '../../lib/i18n/labels';
   import type { AppError, Mode, PrLookup, PullRequest, ReviewOptions, RoleLayer, RunId } from '../../lib/types';
+  import ChooseFolder from '../../shared/components/ChooseFolder.svelte';
   import ErrorNotice from '../../shared/components/ErrorNotice.svelte';
+  import ModelPicker from '../../shared/components/ModelPicker.svelte';
+  import { tip } from '../../shared/actions/tooltip';
+  import InfoTip from '../../shared/components/InfoTip.svelte';
 
   type Props = { onopen: (runId: RunId) => void; onback: () => void; request: ReviewRequest | null };
   const { onopen, onback, request }: Props = $props();
@@ -36,6 +40,7 @@
   let options = $state<ReviewOptions | null>(null);
   let clonePath = $state('');
   let mode = $state<Mode>('standard');
+  let model = $state('');
   let selectedRoles = $state<string[]>([]);
   let busy = $state<Busy>(null);
   let error = $state<AppError | null>(null);
@@ -81,6 +86,7 @@
       return;
     }
     options = result.data;
+    model = result.data.defaultModel ?? '';
     chooseMode(result.data.suggestedMode);
   }
 
@@ -118,6 +124,7 @@
       mode,
       roleIds: selectedRoles,
       clonePath: null,
+      model: model.trim() || null,
     });
     busy = null;
     if (result.status === 'ok') {
@@ -152,16 +159,16 @@
         {pr.author} · {t(stateKey[pr.state])}{pr.isDraft ? ` · ${t('prDraft')}` : ''}
       </p>
       <p class="pills">
-        <span class="pill" title={t('sizeHint')}>+{pr.additions} −{pr.deletions} · {pr.changedFiles} {t('prFiles')}</span>
+        <span class="pill" use:tip={t('sizeHint')}>+{pr.additions} −{pr.deletions} · {pr.changedFiles} {t('prFiles')}</span>
         {#if options}
           {@const diff = options.smartDiff}
-          <span class="pill" title={t('diffHint')}>
+          <span class="pill" use:tip={t('diffHint')}>
             {diff.core}
             {t('diffCore')} · {diff.wiring}
             {t('diffWiring')} · {diff.boilerplate}
             {t('diffBoilerplate')}
           </span>
-          {#if diff.large}<span class="pill warn" title={t('diffLargeHint')}>{t('diffLarge')}</span>{/if}
+          {#if diff.large}<span class="pill warn" use:tip={t('diffLargeHint')}>{t('diffLarge')}</span>{/if}
         {/if}
       </p>
     </div>
@@ -186,7 +193,7 @@
               <input type="radio" name="mode" checked={mode === preset.mode} onchange={() => chooseMode(preset.mode)} />
               <span class="mode-name">
                 {t(modeKey[preset.mode])}
-                {#if options.suggestedMode === preset.mode}<span class="pill accent">{t('modeSuggested')}</span>{/if}
+                {#if options.suggestedMode === preset.mode}<span class="pill accent" use:tip={t('modeSuggestedHint')}>{t('modeSuggested')}</span>{/if}
               </span>
               <span class="hint">{t(modeAbout[preset.mode])}</span>
             </label>
@@ -209,7 +216,7 @@
                 <span class="role-name">
                   {role.title}
                   {#if layer}<span class="pill">{t(layer)}</span>{/if}
-                  {#if role.matches > 0}<span class="pill accent">{role.matches} {t('roleMatches')}</span>{/if}
+                  {#if role.matches > 0}<span class="pill accent" use:tip={t('roleMatchesHint')}>{role.matches} {t('roleMatches')}</span>{/if}
                 </span>
                 <span class="hint">{role.available ? role.description : t('roleUnavailable')}</span>
               </span>
@@ -223,8 +230,13 @@
 
       <div class="start card">
         <div>
-          <p><strong>{selectedRoles.length} {t('passes')}</strong></p>
+          <p><strong>{selectedRoles.length} {t('passes')}</strong> <InfoTip text={t('passesHint')} /></p>
           <p class="hint">{t('startHint')}</p>
+        </div>
+        <div class="model">
+          <label for="run-model" class="hint">{t('modelLabel')}</label>
+          <InfoTip text={t('modelHint')} />
+          <ModelPicker id="run-model" bind:value={model} />
         </div>
         <button type="button" class="primary" onclick={start} disabled={busy !== null || selectedRoles.length === 0}>
           {busy === 'start' ? t('starting') : t('startReview')}
@@ -238,6 +250,7 @@
         <p class="hint">{t('cloneHint')}</p>
         <div class="clone-row">
           <input id="clone-path" type="text" bind:value={clonePath} placeholder={t('clonePlaceholder')} spellcheck="false" />
+          <ChooseFolder onpick={(path) => (clonePath = path)} disabled={busy !== null} />
           <button
             type="button"
             class="primary"
@@ -370,9 +383,17 @@
 
   .start {
     display: flex;
+    flex-wrap: wrap;
     justify-content: space-between;
     align-items: center;
     gap: 16px;
+  }
+
+  .model {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    margin-left: auto;
   }
 
   .clone {
@@ -382,7 +403,7 @@
 
   .clone-row {
     display: grid;
-    grid-template-columns: 1fr auto;
+    grid-template-columns: 1fr auto auto;
     gap: 8px;
   }
 

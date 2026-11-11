@@ -4,6 +4,7 @@
   import type { MessageKey } from '../../lib/i18n/en';
   import { errorKey } from '../../lib/i18n/labels';
   import type { AppError, EnvironmentReport, ToolStatus } from '../../lib/types';
+  import ChooseFolder from '../../shared/components/ChooseFolder.svelte';
   import ErrorNotice from '../../shared/components/ErrorNotice.svelte';
 
   type Props = { onback: () => void };
@@ -120,6 +121,7 @@
       <p class="hint">{t('setupClonesHint')}</p>
       <div class="find">
         <input type="text" bind:value={clonesRoot} spellcheck="false" aria-label={t('settingsClonesRoot')} />
+        <ChooseFolder onpick={(path) => (clonesRoot = path)} disabled={finding} />
         <button type="button" onclick={findClones} disabled={finding || clonesRoot.trim() === ''}>
           {finding ? t('settingsFinding') : t('settingsFindClones')}
         </button>
@@ -150,7 +152,9 @@
 <style>
   .find {
     display: grid;
-    grid-template-columns: 1fr auto;
+    grid-template-columns: 1fr;
+    grid-auto-flow: column;
+    grid-auto-columns: auto;
     gap: 8px;
   }
 

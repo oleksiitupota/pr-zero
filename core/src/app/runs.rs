@@ -12,8 +12,9 @@ use crate::domain::run_state::{transition, ForbiddenTransition, RunEvent};
 use crate::ports::store::StoreError;
 
 const KEY: &str = "runs";
-/// Version 2 added the human's decisions, the own-PR mark and the published review link.
-const SCHEMA_VERSION: u32 = 3;
+/// Version 2 added the human's decisions, the own-PR mark and the published review link;
+/// version 3 the output fingerprint, version 4 the model.
+const SCHEMA_VERSION: u32 = 4;
 /// Older documents only lack fields that have defaults, so reading them is the migration.
 const OLDEST_READABLE_VERSION: u32 = 1;
 
@@ -112,15 +113,16 @@ mod tests {
         let run = get(&h.deps, &RunId::new("yqr2y7ey")).expect("migrated");
         assert_eq!(run.status, RunStatus::Ready);
         assert!(!run.own_pr && run.posted_url.is_none() && run.compose.decisions.is_empty());
+        assert_eq!(run.model, None, "older runs used the agent's default");
 
         apply_event(&h.deps, &run.id, RunEvent::MarkedFailed, |_| {}).expect("saved");
         let saved = h.deps.store.load(KEY).expect("load").expect("document");
-        assert!(saved.contains(r#""schemaVersion":3"#), "{saved}");
+        assert!(saved.contains(r#""schemaVersion":4"#), "{saved}");
     }
 
     #[test]
     fn refuses_unknown_versions_and_broken_documents() {
-        for document in [r#"{"schemaVersion":4,"items":{}}"#, "{ broken"] {
+        for document in [r#"{"schemaVersion":5,"items":{}}"#, "{ broken"] {
             let h = harness();
             h.deps.store.save(KEY, document).expect("seed");
             assert_eq!(all(&h.deps), Err(StateError::Corrupt(KEY)), "{document}");

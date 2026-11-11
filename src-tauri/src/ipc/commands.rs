@@ -8,6 +8,7 @@ use pr_zero_core::app::list_runs::{list_runs as list_runs_use_case, RunSummary};
 use pr_zero_core::app::load_review::{load_review as load_review_use_case, ReviewView};
 use pr_zero_core::app::lookup_pr::{lookup_pr as lookup_pr_use_case, PrLookup};
 use pr_zero_core::app::post_review::post_review as post_review_use_case;
+use pr_zero_core::app::preview_review::preview_review as preview_review_use_case;
 use pr_zero_core::app::restart_run::restart_run as restart_run_use_case;
 use pr_zero_core::app::review_options::{review_options as review_options_use_case, ReviewOptions};
 use pr_zero_core::app::settings;
@@ -18,10 +19,10 @@ use pr_zero_core::app::sync_inbox::{
 };
 use pr_zero_core::app::trial_launch::{trial_launch, TrialLaunchError};
 use pr_zero_core::app::update_compose::update_compose as update_compose_use_case;
-use pr_zero_core::domain::compose::{ComposeChange, Drift};
+use pr_zero_core::domain::compose::{ComposeChange, Drift, OutgoingReview};
 use pr_zero_core::domain::inbox::Inbox;
 use pr_zero_core::domain::pr::{PrRef, RunId};
-use pr_zero_core::domain::run::Run;
+use pr_zero_core::domain::run::{Run, MODEL_ALIASES};
 use pr_zero_core::domain::settings::{Settings, SettingsPatch};
 use tauri::State;
 
@@ -71,6 +72,7 @@ pub async fn start_review(
         mode: request.mode,
         role_ids: request.role_ids,
         clone_path: request.clone_path,
+        model: request.model,
     };
     Ok(start_review_use_case(&deps, input).await?)
 }
@@ -138,13 +140,27 @@ pub async fn check_drift(
 #[tauri::command]
 #[specta::specta]
 pub async fn post_review(
+    app: tauri::AppHandle,
     state: State<'_, AppState>,
     run_id: RunId,
     seen: Drift,
 ) -> Result<ReviewView, AppError> {
     let deps = state.deps().await?;
     post_review_use_case(&deps, &run_id, seen).await?;
+    tauri::async_runtime::spawn(background::refresh_after_post(app));
     Ok(load_review_use_case(&deps, &run_id).await?)
+}
+
+/// The exact review a click on "post" would publish; nothing is sent.
+#[tauri::command]
+#[specta::specta]
+pub async fn preview_review(
+    state: State<'_, AppState>,
+    run_id: RunId,
+    seen: Drift,
+) -> Result<OutgoingReview, AppError> {
+    let deps = state.deps().await?;
+    Ok(preview_review_use_case(&deps, &run_id, seen).await?)
 }
 
 /// The inbox from the last poll; none until the first poll has finished.
@@ -230,6 +246,30 @@ pub fn open_in_browser(app: tauri::AppHandle, url: String) -> Result<(), AppErro
 }
 
 const ALLOWED_URL_PREFIX: &str = "https://github.com/";
+
+/// Model aliases the pickers offer; any full model name can be typed instead.
+#[tauri::command]
+#[specta::specta]
+pub fn model_aliases() -> Vec<String> {
+    MODEL_ALIASES.map(str::to_owned).to_vec()
+}
+
+/// Lets the user point at a folder in the system file browser; `None` when they cancel.
+#[tauri::command]
+#[specta::specta]
+pub async fn pick_folder(app: tauri::AppHandle) -> Result<Option<String>, AppError> {
+    use tauri_plugin_dialog::DialogExt;
+    let (sender, receiver) = tokio::sync::oneshot::channel();
+    app.dialog().file().pick_folder(move |folder| {
+        // The receiver only goes away if the command was dropped; nobody is left to tell.
+        let _ = sender.send(folder);
+    });
+    let folder = receiver.await.map_err(AppError::internal)?;
+    folder
+        .map(|path| path.into_path().map_err(AppError::internal))
+        .transpose()
+        .map(|path| path.map(|path| path.to_string_lossy().into_owned()))
+}
 
 /// What the last clicked notification was about; handed over once.
 #[tauri::command]

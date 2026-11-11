@@ -4,7 +4,7 @@ use super::check_drift;
 use super::load_review::{load_output, LoadReviewError, Loaded};
 use super::runs::{self, StateError};
 use super::Deps;
-use crate::domain::compose::{self, ComposeError, Drift, Limits};
+use crate::domain::compose::{self, ComposeError, Drift, Limits, OutgoingReview};
 use crate::domain::pr::RunId;
 use crate::domain::run::Run;
 use crate::domain::run_state::{RunEvent, RunStatus};
@@ -30,6 +30,43 @@ pub enum PostReviewError {
 
 /// `seen` is the state of the pull request the human was shown when they clicked.
 pub async fn post_review(deps: &Deps, run_id: &RunId, seen: Drift) -> Result<Run, PostReviewError> {
+    let outgoing = outgoing_for(deps, run_id, seen).await?;
+    let pr = runs::get(deps, run_id)?.pr;
+
+    // An earlier attempt may have reached the host without its answer reaching us.
+    let already_there = deps
+        .git_host
+        .my_reviews_on(&pr, &outgoing.commit)
+        .await?
+        .into_iter()
+        .find(|existing| !outgoing.body.is_empty() && existing.body == outgoing.body);
+    let posted: PostedReview = match already_there {
+        Some(existing) => existing,
+        None => match deps.git_host.post_review(&pr, &outgoing).await {
+            // The host does not say which comment it could not place: move them all into the text.
+            Err(GitHostError::Rejected(_)) if !outgoing.comments.is_empty() => {
+                let flat = compose::without_inline_comments(&outgoing);
+                deps.git_host.post_review(&pr, &flat).await?
+            }
+            other => other?,
+        },
+    };
+    Ok(runs::apply_event(
+        deps,
+        run_id,
+        RunEvent::ReviewPosted,
+        |stored| {
+            stored.posted_url = Some(posted.url);
+        },
+    )?)
+}
+
+/// Everything publishing checks and the exact review it would send; also what the preview shows.
+pub(super) async fn outgoing_for(
+    deps: &Deps,
+    run_id: &RunId,
+    seen: Drift,
+) -> Result<OutgoingReview, PostReviewError> {
     let run = runs::get(deps, run_id)?;
     if run.status != RunStatus::Ready {
         return Err(StateError::NotReady.into());
@@ -65,33 +102,7 @@ pub async fn post_review(deps: &Deps, run_id: &RunId, seen: Drift) -> Result<Run
     if drift == Drift::Rewritten {
         outgoing = compose::for_rewritten_history(&outgoing, &pull_request.head_sha, &run.head_sha);
     }
-
-    // An earlier attempt may have reached the host without its answer reaching us.
-    let already_there = deps
-        .git_host
-        .my_reviews_on(&run.pr, &outgoing.commit)
-        .await?
-        .into_iter()
-        .find(|existing| !outgoing.body.is_empty() && existing.body == outgoing.body);
-    let posted: PostedReview = match already_there {
-        Some(existing) => existing,
-        None => match deps.git_host.post_review(&run.pr, &outgoing).await {
-            // The host does not say which comment it could not place: move them all into the text.
-            Err(GitHostError::Rejected(_)) if !outgoing.comments.is_empty() => {
-                let flat = compose::without_inline_comments(&outgoing);
-                deps.git_host.post_review(&run.pr, &flat).await?
-            }
-            other => other?,
-        },
-    };
-    Ok(runs::apply_event(
-        deps,
-        run_id,
-        RunEvent::ReviewPosted,
-        |stored| {
-            stored.posted_url = Some(posted.url);
-        },
-    )?)
+    Ok(outgoing)
 }
 
 #[cfg(test)]
@@ -117,6 +128,7 @@ mod tests {
             mode: Mode::Standard,
             role_ids: vec!["general".into()],
             clone_path: Some("/code/web".into()),
+            model: None,
         };
         let run = block_on(start_review(&h.deps, input)).expect("started").id;
         h.run_files
@@ -156,6 +168,27 @@ mod tests {
         if let Ok(pull_request) = guard.as_mut() {
             change(pull_request);
         }
+    }
+
+    #[test]
+    fn the_preview_is_what_gets_published_and_sends_nothing() {
+        let h = harness();
+        let run = ready(&h);
+        let preview = block_on(crate::app::preview_review::preview_review(
+            &h.deps,
+            &run,
+            Drift::Current,
+        ))
+        .expect("previewed");
+        assert!(h.git_host.post_attempts.lock().expect("lock").is_empty());
+        assert_eq!(
+            runs::get(&h.deps, &run).expect("run").status,
+            RunStatus::Ready
+        );
+
+        post(&h, &run).expect("posted");
+        let attempts = h.git_host.post_attempts.lock().expect("lock");
+        assert_eq!(attempts.as_slice(), [preview]);
     }
 
     #[test]
@@ -363,6 +396,7 @@ mod tests {
             mode: Mode::ReReview,
             role_ids: vec!["general".into()],
             clone_path: Some("/code/web".into()),
+            model: None,
         };
         let run = block_on(start_review(&h.deps, input)).expect("started").id;
         let output = format!(

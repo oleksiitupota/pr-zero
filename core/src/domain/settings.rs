@@ -5,12 +5,12 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use super::config::Config;
-use super::run::AgentSpec;
+use super::run::{self, AgentSpec};
 
 /// Version 2 added the inbox options, version 3 tool paths, the clone folder and the repository
-/// filter, version 4 the muted repositories, version 5 the approved-updates option; older
-/// documents get the defaults.
-pub const SETTINGS_SCHEMA_VERSION: u32 = 5;
+/// filter, version 4 the muted repositories, version 5 the approved-updates option, version 6
+/// the model; older documents get the defaults.
+pub const SETTINGS_SCHEMA_VERSION: u32 = 6;
 pub const OLDEST_READABLE_SETTINGS_VERSION: u32 = 1;
 const DEFAULT_POLL_INTERVAL_SECS: u64 = 120;
 
@@ -48,6 +48,9 @@ pub struct Settings {
     /// Also list pull requests that changed after I approved them.
     #[serde(default)]
     pub show_approved_updates: bool,
+    /// The model new reviews start with; none leaves it to the agent.
+    #[serde(default)]
+    pub model: Option<String>,
 }
 
 fn default_poll_interval() -> u64 {
@@ -70,6 +73,7 @@ impl Default for Settings {
             gh_path: None,
             muted_repos: Vec::new(),
             show_approved_updates: false,
+            model: None,
         }
     }
 }
@@ -90,6 +94,8 @@ pub struct SettingsPatch {
     pub git_path: Option<String>,
     pub gh_path: Option<String>,
     pub agent_path: Option<String>,
+    /// An empty text goes back to the agent's own default model.
+    pub model: Option<String>,
 }
 
 /// A text field where empty means "not set".
@@ -206,6 +212,14 @@ impl Settings {
         if let Some(path) = patch.gh_path {
             self.gh_path = optional(path);
         }
+        if let Some(model) = patch.model {
+            // An implausible name keeps the previous choice rather than silently clearing it.
+            if model.trim().is_empty() {
+                self.model = None;
+            } else if let Some(name) = run::model_name(&model) {
+                self.model = Some(name);
+            }
+        }
         if let (Some(path), Some(agent)) = (patch.agent_path, self.agents.first_mut()) {
             agent.bin = optional(path).unwrap_or_else(|| AgentSpec::claude().bin);
         }
@@ -286,6 +300,7 @@ mod tests {
                 git_path: Some(" /opt/git ".into()),
                 gh_path: Some(String::new()),
                 agent_path: Some("/opt/claude".into()),
+                model: Some(" opus ".into()),
             },
             &config,
         );
@@ -303,12 +318,14 @@ mod tests {
             (Some("/opt/git"), None)
         );
         assert_eq!(settings.agents[0].bin, "/opt/claude");
+        assert_eq!(settings.model.as_deref(), Some("opus"));
 
         settings.apply(
             SettingsPatch {
                 poll_interval_secs: Some(300),
                 review_language: Some("   ".into()),
                 agent_path: Some(" ".into()),
+                model: Some("opus; rm".into()),
                 ..SettingsPatch::default()
             },
             &config,
@@ -319,6 +336,19 @@ mod tests {
             "an empty language is ignored"
         );
         assert!(settings.show_drafts, "absent fields stay");
+        assert_eq!(
+            settings.model.as_deref(),
+            Some("opus"),
+            "a bad name is ignored"
+        );
+        settings.apply(
+            SettingsPatch {
+                model: Some(String::new()),
+                ..SettingsPatch::default()
+            },
+            &config,
+        );
+        assert_eq!(settings.model, None, "empty means the agent's default");
 
         settings.show_repo("b/two", false);
         settings.show_repo("a/one", false);

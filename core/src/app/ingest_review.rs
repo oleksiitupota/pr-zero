@@ -72,6 +72,7 @@ mod tests {
             mode: Mode::Standard,
             role_ids: vec!["general".into()],
             clone_path: Some("/code/web".into()),
+            model: None,
         };
         block_on(start_review(&h.deps, input)).expect("started").id
     }

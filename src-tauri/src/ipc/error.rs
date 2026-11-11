@@ -130,7 +130,9 @@ impl From<StartReviewError> for AppError {
                 ..Self::new(ErrorKind::PrepareFailed, message)
             },
             StartReviewError::NoClone => Self::new(ErrorKind::NoClone, message),
-            StartReviewError::NoRoles => Self::new(ErrorKind::InvalidInput, message),
+            StartReviewError::NoRoles | StartReviewError::BadModel(_) => {
+                Self::new(ErrorKind::InvalidInput, message)
+            }
             StartReviewError::GitHost(host) => host.into(),
             StartReviewError::State(state) => state.into(),
             StartReviewError::NoAgent => Self::internal(message),

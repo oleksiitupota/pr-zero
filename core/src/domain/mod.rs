@@ -11,6 +11,7 @@ pub mod ingest;
 pub mod modes;
 pub mod notify_diff;
 pub mod pr;
+pub mod progress;
 pub mod prompt;
 pub mod rereview;
 pub mod review;

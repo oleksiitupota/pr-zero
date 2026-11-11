@@ -13,6 +13,8 @@ pub struct AgentOutput {
     pub done: Option<String>,
     /// The earlier comments the run was given, for a re-review.
     pub previous: Option<String>,
+    /// The agent's progress file while it works; untrusted.
+    pub progress: Option<String>,
 }
 
 pub trait RunFiles: Send + Sync {

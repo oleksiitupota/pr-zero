@@ -1,6 +1,8 @@
 //! The inbox query: three searches in one request, read into plain inbox data.
 
-use pr_zero_core::domain::inbox::{InboxPr, InboxSnapshot, ReviewRecord, ReviewState};
+use pr_zero_core::domain::inbox::{
+    ChecksState, InboxPr, InboxSnapshot, PrHealth, ReviewRecord, ReviewState,
+};
 use pr_zero_core::domain::pr::{PrRef, Sha};
 use pr_zero_core::ports::git_host::{GitHostError, InboxScope};
 use serde::Deserialize;
@@ -97,6 +99,29 @@ struct Node {
     my_reviews: Option<Reviews>,
     reviews: Option<Reviews>,
     latest_opinionated_reviews: Option<Opinions>,
+    mergeable: Option<String>,
+    commits: Option<HeadCommits>,
+}
+
+#[derive(Deserialize)]
+struct HeadCommits {
+    nodes: Vec<HeadCommitNode>,
+}
+
+#[derive(Deserialize)]
+struct HeadCommitNode {
+    commit: HeadCommit,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct HeadCommit {
+    status_check_rollup: Option<Rollup>,
+}
+
+#[derive(Deserialize)]
+struct Rollup {
+    state: String,
 }
 
 #[derive(Deserialize)]
@@ -243,7 +268,24 @@ fn pull_request(node: Node) -> Option<InboxPr> {
             .unwrap_or_default(),
         my_reviews: reviews(node.my_reviews),
         recent_reviews: reviews(node.reviews),
+        health: PrHealth {
+            checks: node
+                .commits
+                .and_then(|commits| commits.nodes.into_iter().last())
+                .and_then(|head| head.commit.status_check_rollup)
+                .and_then(|rollup| checks_state(&rollup.state)),
+            conflicts: node.mergeable.as_deref() == Some("CONFLICTING"),
+        },
     })
+}
+
+fn checks_state(state: &str) -> Option<ChecksState> {
+    match state {
+        "SUCCESS" => Some(ChecksState::Passing),
+        "FAILURE" | "ERROR" => Some(ChecksState::Failing),
+        "PENDING" | "EXPECTED" => Some(ChecksState::Running),
+        _ => None,
+    }
 }
 
 fn reviews(list: Option<Reviews>) -> Vec<ReviewRecord> {
@@ -370,6 +412,38 @@ mod tests {
         assert!(!thread_reply.has_body && thread_reply.state == ReviewState::Commented);
         assert_eq!(snapshot.mine[1].opinions, vec![ReviewState::Approved]);
         assert_eq!(snapshot.mine[1].recent_reviews.len(), 9);
+    }
+
+    #[test]
+    fn reads_checks_and_conflicts_of_my_pull_requests() {
+        let mut body: Value = serde_json::from_str(RECORDED).expect("json");
+        let mine = &mut body["data"]["mine"]["nodes"];
+        let rollup = |state: &str| json!({ "nodes": [{ "commit": { "statusCheckRollup": { "state": state } } }] });
+        mine[0]["mergeable"] = json!("CONFLICTING");
+        mine[0]["commits"] = rollup("FAILURE");
+        mine[1]["mergeable"] = json!("MERGEABLE");
+        mine[1]["commits"] = rollup("PENDING");
+        mine[2]["commits"] = json!({ "nodes": [{ "commit": { "statusCheckRollup": null } }] });
+        let snapshot = parse_inbox(&body.to_string(), "octocat").expect("parsed");
+        let health: Vec<_> = snapshot.mine.iter().take(3).map(|pr| pr.health).collect();
+        assert_eq!(
+            health,
+            vec![
+                PrHealth {
+                    checks: Some(ChecksState::Failing),
+                    conflicts: true
+                },
+                PrHealth {
+                    checks: Some(ChecksState::Running),
+                    conflicts: false
+                },
+                PrHealth::default(),
+            ]
+        );
+        assert!(snapshot
+            .reviewed
+            .iter()
+            .all(|pr| pr.health == PrHealth::default()));
     }
 
     #[test]

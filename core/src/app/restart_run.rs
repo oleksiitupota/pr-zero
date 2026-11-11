@@ -18,6 +18,7 @@ pub async fn restart_run(deps: &Deps, run_id: &RunId) -> Result<Run, StartReview
         mode: old.mode,
         role_ids: old.role_ids,
         clone_path: None,
+        model: old.model,
     };
     start_review(deps, input).await
 }
@@ -31,13 +32,14 @@ mod tests {
     use pollster::block_on;
 
     #[test]
-    fn the_new_run_repeats_the_mode_and_roles_and_the_old_one_is_given_up() {
+    fn the_new_run_repeats_the_mode_roles_and_model_and_the_old_one_is_given_up() {
         let h = harness();
         let input = StartReviewInput {
             pr: sample_pr(),
             mode: Mode::Deep,
             role_ids: vec!["general".into(), "security".into()],
             clone_path: Some("/code/web".into()),
+            model: Some("opus".into()),
         };
         let first = block_on(start_review(&h.deps, input)).expect("started");
         let second = block_on(restart_run(&h.deps, &first.id)).expect("restarted");
@@ -47,6 +49,7 @@ mod tests {
             (second.mode, second.role_ids.as_slice(), second.status),
             (Mode::Deep, first.role_ids.as_slice(), RunStatus::Running)
         );
+        assert_eq!(second.model.as_deref(), Some("opus"), "the same model too");
         let old = runs::get(&h.deps, &first.id).expect("kept");
         assert_eq!(old.status, RunStatus::Abandoned);
 

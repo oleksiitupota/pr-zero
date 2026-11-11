@@ -20,6 +20,8 @@ export const commands = {
 	updateCompose: (runId: RunId, change: ComposeChange_Deserialize) => typedError<ReviewView_Serialize, AppError_Serialize>(__TAURI_INVOKE("update_compose", { runId, change })),
 	/**  Publishes the accepted findings. Only ever called from the user's explicit click. */
 	postReview: (runId: RunId, seen: Drift) => typedError<ReviewView_Serialize, AppError_Serialize>(__TAURI_INVOKE("post_review", { runId, seen })),
+	/**  The exact review a click on "post" would publish; nothing is sent. */
+	previewReview: (runId: RunId, seen: Drift) => typedError<OutgoingReview_Serialize, AppError_Serialize>(__TAURI_INVOKE("preview_review", { runId, seen })),
 	/**  Asks the host whether the pull request moved since the run; returns the refreshed view. */
 	checkDrift: (runId: RunId) => typedError<ReviewView_Serialize, AppError_Serialize>(__TAURI_INVOKE("check_drift", { runId })),
 	/**  The inbox from the last poll; none until the first poll has finished. */
@@ -36,6 +38,10 @@ export const commands = {
 	changeRepoList: (change: RepoListChange) => typedError<Inbox_Serialize, AppError_Serialize>(__TAURI_INVOKE("change_repo_list", { change })),
 	/**  Opens a pull request page in the system browser; nothing but the host's https pages. */
 	openInBrowser: (url: string) => typedError<null, AppError_Serialize>(__TAURI_INVOKE("open_in_browser", { url })),
+	/**  Lets the user point at a folder in the system file browser; `None` when they cancel. */
+	pickFolder: () => typedError<string | null, AppError_Serialize>(__TAURI_INVOKE("pick_folder")),
+	/**  Model aliases the pickers offer; any full model name can be typed instead. */
+	modelAliases: () => __TAURI_INVOKE<string[]>("model_aliases"),
 	/**  What the last clicked notification was about; handed over once. */
 	takeFocusTarget: () => __TAURI_INVOKE<FocusTarget | null>("take_focus_target"),
 	getSettings: () => typedError<Settings_Serialize, AppError_Serialize>(__TAURI_INVOKE("get_settings")),
@@ -95,6 +101,9 @@ export type AppInfo = {
 	version: string,
 };
 
+/**  The combined result of the checks on the head commit. */
+export type ChecksState = "passing" | "failing" | "running";
+
 export type CommitsAfter = 
 /**  Exactly this many commits came after the reviewed one. */
 { kind: "exactly"; count: number } | 
@@ -105,13 +114,17 @@ export type CommitsAfter =
 
 export type ComposeChange = ComposeChange_Serialize | ComposeChange_Deserialize;
 
-export type ComposeChange_Deserialize = { kind: "decide"; finding: FindingId; decision: Decision } | { kind: "editBody"; finding: FindingId; body: string } | { kind: "editSummary"; summary: string } | { kind: "chooseVerdict"; verdict?: Verdict | null } | 
+export type ComposeChange_Deserialize = { kind: "decide"; finding: FindingId; decision: Decision } | 
+/**  One decision for several findings at once, e.g. every critical one. */
+{ kind: "decideMany"; findings: FindingId[]; decision: Decision } | { kind: "editBody"; finding: FindingId; body: string } | { kind: "editSummary"; summary: string } | { kind: "chooseVerdict"; verdict?: Verdict | null } | 
 /**  The agent rewrote its output: carry the decisions over to the new version. */
 { kind: "keepDecisions" } | 
 /**  The agent rewrote its output: forget every decision and edit. */
 { kind: "startOver" };
 
-export type ComposeChange_Serialize = { kind: "decide"; finding: FindingId; decision: Decision } | { kind: "editBody"; finding: FindingId; body: string } | { kind: "editSummary"; summary: string } | { kind: "chooseVerdict"; verdict: Verdict | null } | 
+export type ComposeChange_Serialize = { kind: "decide"; finding: FindingId; decision: Decision } | 
+/**  One decision for several findings at once, e.g. every critical one. */
+{ kind: "decideMany"; findings: FindingId[]; decision: Decision } | { kind: "editBody"; finding: FindingId; body: string } | { kind: "editSummary"; summary: string } | { kind: "chooseVerdict"; verdict: Verdict | null } | 
 /**  The agent rewrote its output: carry the decisions over to the new version. */
 { kind: "keepDecisions" } | 
 /**  The agent rewrote its output: forget every decision and edit. */
@@ -286,6 +299,8 @@ export type InboxItem_Deserialize = {
 	commitsAfter?: CommitsAfter | null,
 	/**  File classes of the change; known once the details are loaded. */
 	smartDiff?: SmartDiffSummary | null,
+	/**  Checks and conflicts of my own pull request; empty for the others. */
+	health: PrHealth_Deserialize,
 };
 
 export type InboxItem_Serialize = {
@@ -312,6 +327,8 @@ export type InboxItem_Serialize = {
 	commitsAfter: CommitsAfter | null,
 	/**  File classes of the change; known once the details are loaded. */
 	smartDiff: SmartDiffSummary | null,
+	/**  Checks and conflicts of my own pull request; empty for the others. */
+	health: PrHealth_Serialize,
 };
 
 export type InboxList = "needsMyReview" | "updatedAfterMyReview" | "changesRequested" | "readyToMerge";
@@ -389,6 +406,56 @@ export type MyReviewStatus_Serialize = { kind: "notReviewed" } |
 { kind: "reviewed"; state: ReviewState; at: string | null } | 
 /**  Commits were added, or history was rewritten, after my review. */
 { kind: "reviewedThenUpdated"; state: ReviewState };
+
+export type OutgoingComment = OutgoingComment_Serialize | OutgoingComment_Deserialize;
+
+export type OutgoingComment_Deserialize = {
+	path: string,
+	line: number,
+	startLine?: number | null,
+	body: string,
+};
+
+export type OutgoingComment_Serialize = {
+	path: string,
+	line: number,
+	startLine: number | null,
+	body: string,
+};
+
+export type OutgoingReview = OutgoingReview_Serialize | OutgoingReview_Deserialize;
+
+export type OutgoingReview_Deserialize = {
+	/**  The commit the agent reviewed; line numbers are only right for it. */
+	commit: Sha,
+	verdict: Verdict,
+	body: string,
+	comments: OutgoingComment_Deserialize[],
+};
+
+export type OutgoingReview_Serialize = {
+	/**  The commit the agent reviewed; line numbers are only right for it. */
+	commit: Sha,
+	verdict: Verdict,
+	body: string,
+	comments: OutgoingComment_Serialize[],
+};
+
+export type PrHealth = PrHealth_Serialize | PrHealth_Deserialize;
+
+export type PrHealth_Deserialize = {
+	/**  None when the repository runs no checks, or for someone else's pull request. */
+	checks?: ChecksState | null,
+	/**  The branch conflicts with its base and cannot be merged until that is resolved. */
+	conflicts: boolean,
+};
+
+export type PrHealth_Serialize = {
+	/**  None when the repository runs no checks, or for someone else's pull request. */
+	checks: ChecksState | null,
+	/**  The branch conflicts with its base and cannot be merged until that is resolved. */
+	conflicts: boolean,
+};
 
 export type PrLookup = PrLookup_Serialize | PrLookup_Deserialize;
 
@@ -536,6 +603,8 @@ export type ReviewOptions_Deserialize = {
 	skippedRoleFiles: string[],
 	/**  Present when I reviewed this pull request before and it changed since. */
 	reReview?: ReReviewOffer | null,
+	/**  The model the start dialog preselects; none is the agent's own default. */
+	defaultModel?: string | null,
 };
 
 export type ReviewOptions_Serialize = {
@@ -549,6 +618,8 @@ export type ReviewOptions_Serialize = {
 	skippedRoleFiles: string[],
 	/**  Present when I reviewed this pull request before and it changed since. */
 	reReview: ReReviewOffer | null,
+	/**  The model the start dialog preselects; none is the agent's own default. */
+	defaultModel: string | null,
 };
 
 export type ReviewState = "approved" | "changesRequested" | "commented" | "dismissed" | "pending";
@@ -584,6 +655,8 @@ export type ReviewView_Deserialize = {
 	drift: Drift,
 	/**  The agent rewrote its output after the human's decisions; they must choose what to keep. */
 	outputChanged: boolean,
+	/**  How far the agent got, while it works and has said so. */
+	progress?: RunProgress | null,
 };
 
 export type ReviewView_Serialize = {
@@ -615,6 +688,8 @@ export type ReviewView_Serialize = {
 	drift: Drift,
 	/**  The agent rewrote its output after the human's decisions; they must choose what to keep. */
 	outputChanged: boolean,
+	/**  How far the agent got, while it works and has said so. */
+	progress: RunProgress | null,
 };
 
 /**  Where a role comes from; a later layer overrides an earlier one with the same id. */
@@ -636,6 +711,13 @@ export type RoleOption = {
 export type Run = Run_Serialize | Run_Deserialize;
 
 export type RunId = string;
+
+/**  How far the agent got; shown while it works, never relied on. */
+export type RunProgress = {
+	rolesDone: number,
+	rolesTotal: number,
+	findings: number,
+};
 
 export type RunStatus = "preparing" | "running" | "ready" | "invalid" | "posted" | "abandoned";
 
@@ -678,6 +760,8 @@ export type Run_Deserialize = {
 	compose?: ComposeState_Deserialize,
 	/**  Where the published review can be seen. */
 	postedUrl?: string | null,
+	/**  The model the session was started with; none means the agent's own default. */
+	model?: string | null,
 };
 
 export type Run_Serialize = {
@@ -700,6 +784,8 @@ export type Run_Serialize = {
 	compose: ComposeState_Serialize,
 	/**  Where the published review can be seen. */
 	postedUrl: string | null,
+	/**  The model the session was started with; none means the agent's own default. */
+	model: string | null,
 };
 
 /**  Runs were timed out or removed by housekeeping; the list should reload. */
@@ -724,6 +810,8 @@ export type SettingsPatch_Deserialize = {
 	gitPath?: string | null,
 	ghPath?: string | null,
 	agentPath?: string | null,
+	/**  An empty text goes back to the agent's own default model. */
+	model?: string | null,
 };
 
 /**  Changes from the settings screen; an absent field stays as it is. */
@@ -740,6 +828,8 @@ export type SettingsPatch_Serialize = {
 	gitPath: string | null,
 	ghPath: string | null,
 	agentPath: string | null,
+	/**  An empty text goes back to the agent's own default model. */
+	model: string | null,
 };
 
 export type Settings_Deserialize = {
@@ -764,6 +854,8 @@ export type Settings_Deserialize = {
 	mutedRepos?: string[],
 	/**  Also list pull requests that changed after I approved them. */
 	showApprovedUpdates?: boolean,
+	/**  The model new reviews start with; none leaves it to the agent. */
+	model?: string | null,
 };
 
 export type Settings_Serialize = {
@@ -788,6 +880,8 @@ export type Settings_Serialize = {
 	mutedRepos: string[],
 	/**  Also list pull requests that changed after I approved them. */
 	showApprovedUpdates: boolean,
+	/**  The model new reviews start with; none leaves it to the agent. */
+	model: string | null,
 };
 
 /**  Ordered from least to most severe. */
@@ -832,6 +926,8 @@ export type StartReviewRequest_Deserialize = {
 	roleIds: string[],
 	/**  A local clone path entered in the dialog; omitted when one is already remembered. */
 	clonePath?: string | null,
+	/**  The model for this run; omitted for the agent's own default. */
+	model?: string | null,
 };
 
 export type StartReviewRequest_Serialize = {
@@ -840,6 +936,8 @@ export type StartReviewRequest_Serialize = {
 	roleIds: string[],
 	/**  A local clone path entered in the dialog; omitted when one is already remembered. */
 	clonePath: string | null,
+	/**  The model for this run; omitted for the agent's own default. */
+	model: string | null,
 };
 
 /**  Milliseconds since the Unix epoch. */

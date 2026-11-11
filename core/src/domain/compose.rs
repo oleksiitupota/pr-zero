@@ -44,6 +44,11 @@ pub enum ComposeChange {
         finding: FindingId,
         decision: Decision,
     },
+    /// One decision for several findings at once, e.g. every critical one.
+    DecideMany {
+        findings: Vec<FindingId>,
+        decision: Decision,
+    },
     EditBody {
         finding: FindingId,
         body: String,
@@ -94,6 +99,11 @@ impl ComposeState {
             ComposeChange::KeepDecisions | ComposeChange::StartOver => {}
             ComposeChange::Decide { finding, decision } => {
                 self.decisions.insert(finding.as_str().to_owned(), decision);
+            }
+            ComposeChange::DecideMany { findings, decision } => {
+                for finding in findings {
+                    self.decisions.insert(finding.as_str().to_owned(), decision);
+                }
             }
             ComposeChange::EditBody { finding, body } => {
                 self.bodies.insert(finding.as_str().to_owned(), body);
@@ -234,7 +244,8 @@ fn accepted<'a>(
         .filter(|finding| state.decision(&finding.id) == Decision::Accepted)
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
 pub struct OutgoingComment {
     pub path: String,
     pub line: u32,
@@ -242,7 +253,8 @@ pub struct OutgoingComment {
     pub body: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
 pub struct OutgoingReview {
     /// The commit the agent reviewed; line numbers are only right for it.
     pub commit: Sha,
@@ -584,6 +596,40 @@ mod tests {
             flat.body,
             "Two blocking problems in the user service.\n\n---\n\n`src/users/routes handler.ts:4`\n\n\
              **Warning: limit 0 becomes 50**\n\n`||` treats 0 as absent."
+        );
+    }
+
+    #[test]
+    fn one_decision_covers_several_findings() {
+        let id =
+            |text: &str| -> FindingId { serde_json::from_str(&format!("\"{text}\"")).expect("id") };
+        let mut state = ComposeState::default();
+        let ids = [id("a"), id("b")];
+        state
+            .apply_on(
+                ComposeChange::DecideMany {
+                    findings: ids.to_vec(),
+                    decision: Decision::Accepted,
+                },
+                "v1",
+            )
+            .expect("applied");
+        assert!(ids
+            .iter()
+            .all(|id| state.decision(id) == Decision::Accepted));
+        assert_eq!(state.decision(&id("c")), Decision::Pending);
+
+        let blind = state.apply_on(
+            ComposeChange::DecideMany {
+                findings: vec![id("a")],
+                decision: Decision::Dismissed,
+            },
+            "v2",
+        );
+        assert_eq!(
+            blind,
+            Err(ComposeError::OutputChanged),
+            "never on an unseen version"
         );
     }
 

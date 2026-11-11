@@ -2,10 +2,12 @@
   color-scheme: light dark;
   --bg: #f6f7f9;
   --surface: #ffffff;
-  --surface-2: #eef0f4;
-  --fg: #1c2030;
-  --muted: #646b7a;
-  --border: #dfe3ea;
+  --surface-2: #f0f2f5;
+  --hover: #eceff3;
+  --fg: #161a22;
+  --muted: #5d6575;
+  --border: #e2e5ea;
+  --border-strong: #cdd2da;
   --accent: #2f5fe0;
   --accent-fg: #ffffff;
   --accent-bg: #e8eefc;
@@ -15,36 +17,93 @@
   --warn-bg: #fdf1dc;
   --danger: #b91c1c;
   --danger-bg: #fde8e8;
-  --code-bg: #f0f2f5;
+  --code-bg: #f3f4f7;
   --added-bg: #e6f6ea;
   --removed-bg: #fdeaea;
+  --sidebar: #eef0f3;
+  --tip-bg: #1d222c;
+  --tip-fg: #f3f5f9;
+  --shadow: 0 1px 2px rgb(16 24 40 / 6%);
+  /* Brand colours of the app icon: the same in both themes. */
+  --brand: #ffc72c;
+  --brand-ink: #15171b;
+  --brand-edge: #2c2f36;
   --mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   --radius: 10px;
+  --radius-sm: 6px;
+  --ease: 150ms ease-out;
   font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
   font-size: 14px;
   line-height: 1.45;
+  font-feature-settings: 'tnum' 1;
+  accent-color: var(--accent);
+}
+
+/* Dark tokens: chosen in settings, or following the system unless light is chosen. */
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #111318;
+  --surface: #171a21;
+  --surface-2: #1e222a;
+  --hover: #222731;
+  --fg: #e8eaef;
+  --muted: #8c94a4;
+  --border: #252a34;
+  --border-strong: #343a46;
+  --accent: #5b8cff;
+  --accent-fg: #ffffff;
+  --accent-bg: rgb(91 140 255 / 14%);
+  --ok: #4ccf7f;
+  --ok-bg: rgb(76 207 127 / 13%);
+  --warn: #f0b860;
+  --warn-bg: rgb(240 184 96 / 13%);
+  --danger: #ff7b7b;
+  --danger-bg: rgb(255 123 123 / 13%);
+  --code-bg: #14171d;
+  --added-bg: rgb(76 207 127 / 12%);
+  --removed-bg: rgb(255 123 123 / 12%);
+  --sidebar: #0c0e12;
+  --tip-bg: #2a303c;
+  --tip-fg: #f3f5f9;
+  --shadow: 0 1px 2px rgb(0 0 0 / 30%);
 }
 
 @media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #14171f;
-    --surface: #1c202b;
-    --surface-2: #262b38;
-    --fg: #e6e8ee;
-    --muted: #9aa1b0;
-    --border: #2e3444;
-    --accent: #7aa7ff;
-    --accent-fg: #0f1320;
-    --accent-bg: #1f2c4a;
-    --ok: #5fd08a;
-    --ok-bg: #173323;
+  :root:not([data-theme='light']) {
+    --bg: #111318;
+    --surface: #171a21;
+    --surface-2: #1e222a;
+    --hover: #222731;
+    --fg: #e8eaef;
+    --muted: #8c94a4;
+    --border: #252a34;
+    --border-strong: #343a46;
+    --accent: #5b8cff;
+    --accent-fg: #ffffff;
+    --accent-bg: rgb(91 140 255 / 14%);
+    --ok: #4ccf7f;
+    --ok-bg: rgb(76 207 127 / 13%);
     --warn: #f0b860;
-    --warn-bg: #3a2d14;
-    --danger: #ff8a8a;
-    --danger-bg: #3d1c1f;
-    --code-bg: #232836;
-    --added-bg: #17341f;
-    --removed-bg: #3d1c1f;
+    --warn-bg: rgb(240 184 96 / 13%);
+    --danger: #ff7b7b;
+    --danger-bg: rgb(255 123 123 / 13%);
+    --code-bg: #14171d;
+    --added-bg: rgb(76 207 127 / 12%);
+    --removed-bg: rgb(255 123 123 / 12%);
+    --sidebar: #0c0e12;
+    --tip-bg: #2a303c;
+    --tip-fg: #f3f5f9;
+    --shadow: 0 1px 2px rgb(0 0 0 / 30%);
+  }
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
   }
 }
 
@@ -74,10 +133,20 @@ textarea,
 select {
   font: inherit;
   color: inherit;
-  border: 1px solid var(--border);
-  border-radius: 7px;
-  padding: 6px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  padding: 5px 12px;
   background: var(--surface);
+  transition:
+    background-color var(--ease),
+    border-color var(--ease),
+    color var(--ease);
+}
+
+input:hover:not(:disabled),
+textarea:hover:not(:disabled),
+select:hover:not(:disabled) {
+  border-color: var(--muted);
 }
 
 textarea {
@@ -93,7 +162,7 @@ button {
 }
 
 button:hover:not(:disabled) {
-  background: var(--surface-2);
+  background: var(--hover);
 }
 
 button:disabled {
@@ -110,7 +179,20 @@ button.primary {
 
 button.primary:hover:not(:disabled) {
   background: var(--accent);
-  filter: brightness(1.08);
+  filter: brightness(1.1);
+}
+
+/* An accent action that does not compete with the page's main one. */
+button.soft {
+  border-color: transparent;
+  background: var(--accent-bg);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+button.soft:hover:not(:disabled) {
+  background: var(--accent);
+  color: var(--accent-fg);
 }
 
 /* A quiet action: looks like text until hovered. */
@@ -134,15 +216,16 @@ button.danger {
 }
 
 .page-title {
-  font-size: 20px;
+  font-size: 22px;
   font-weight: 650;
+  letter-spacing: -0.01em;
 }
 
 .section-title {
-  font-size: 13px;
+  font-size: 11.5px;
   font-weight: 650;
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.06em;
   color: var(--muted);
 }
 
@@ -156,15 +239,17 @@ button.danger {
   border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 14px 16px;
+  box-shadow: var(--shadow);
 }
 
 .pill {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  border-radius: 999px;
-  padding: 1px 9px;
+  border-radius: var(--radius-sm);
+  padding: 1px 7px;
   font-size: 12px;
+  font-weight: 500;
   background: var(--surface-2);
   color: var(--muted);
   white-space: nowrap;
@@ -199,7 +284,50 @@ button.danger {
   gap: 6px;
 }
 
+.added {
+  color: var(--ok);
+}
+
+.removed {
+  color: var(--danger);
+}
+
 .mono {
   font-family: var(--mono);
   font-size: 12px;
+}
+
+/* The shared explanation bubble; placed next to its element by the tooltip action. */
+.tooltip {
+  position: fixed;
+  z-index: 1000;
+  max-width: 320px;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--tip-bg);
+  color: var(--tip-fg);
+  font-size: 12.5px;
+  line-height: 1.4;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 25%);
+  pointer-events: none;
+  visibility: hidden;
+  opacity: 0;
+  transition: opacity 120ms ease-out;
+}
+
+.tooltip.open {
+  visibility: visible;
+  opacity: 1;
+}
+
+/* Text with an explanation gets a dotted underline; chips and controls only the help cursor. */
+.has-tip:not(button, label, .pill, .count, [role='tab']) {
+  cursor: help;
+  text-decoration: underline dotted var(--border-strong);
+  text-underline-offset: 3px;
+}
+
+.pill.has-tip,
+.count.has-tip {
+  cursor: help;
 }

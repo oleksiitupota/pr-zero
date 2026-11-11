@@ -339,6 +339,7 @@ impl FakeRunFiles {
             review: review.map(str::to_owned),
             done: done.then(|| run.as_str().to_owned()),
             previous: self.previous_of(run),
+            progress: None,
         };
         self.output
             .lock()
@@ -348,6 +349,20 @@ impl FakeRunFiles {
 }
 
 impl FakeRunFiles {
+    /// Plays the agent part-way through: only the progress file exists.
+    pub fn agent_progress(&self, run: &RunId, progress: &str) {
+        let output = AgentOutput {
+            review: None,
+            done: None,
+            previous: self.previous_of(run),
+            progress: Some(progress.to_owned()),
+        };
+        self.output
+            .lock()
+            .expect("lock")
+            .insert(run.as_str().to_owned(), output);
+    }
+
     /// The earlier comments that were written into the run folder, if any.
     fn previous_of(&self, run: &RunId) -> Option<String> {
         let written = self.written.lock().expect("lock");
@@ -376,6 +391,7 @@ impl RunFiles for FakeRunFiles {
             review: None,
             done: None,
             previous: self.previous_of(run),
+            progress: None,
         };
         Ok(self
             .output

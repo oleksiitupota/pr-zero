@@ -19,6 +19,8 @@ pub struct StartReviewRequest {
     pub role_ids: Vec<String>,
     /// A local clone path entered in the dialog; omitted when one is already remembered.
     pub clone_path: Option<String>,
+    /// The model for this run; omitted for the agent's own default.
+    pub model: Option<String>,
 }
 
 /// How the background polling is doing; the window shows it next to the lists.

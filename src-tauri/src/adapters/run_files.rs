@@ -5,7 +5,9 @@ use std::path::{Component, Path, PathBuf};
 
 use pr_zero_core::domain::pr::RunId;
 use pr_zero_core::domain::run::DataLayout;
-use pr_zero_core::domain::run_folder::{RunFile, DONE_FILE, PREVIOUS_FILE, REVIEW_FILE};
+use pr_zero_core::domain::run_folder::{
+    RunFile, DONE_FILE, PREVIOUS_FILE, PROGRESS_FILE, REVIEW_FILE,
+};
 use pr_zero_core::ports::run_files::{AgentOutput, RunFiles, RunFilesError};
 
 /// Output larger than this is not a review; reading it would only waste memory.
@@ -42,6 +44,7 @@ impl RunFiles for FsRunFiles {
             review: read_if_present(&run_dir.join(REVIEW_FILE))?,
             done: read_if_present(&run_dir.join(DONE_FILE))?,
             previous: read_if_present(&run_dir.join(PREVIOUS_FILE))?,
+            progress: read_if_present(&run_dir.join(PROGRESS_FILE))?,
         })
     }
 

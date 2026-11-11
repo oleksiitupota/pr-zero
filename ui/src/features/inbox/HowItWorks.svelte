@@ -40,7 +40,7 @@
         </li>
       {/each}
     </ol>
-    <p class="hint">{t('howPromise')}</p>
+    <p class="hint">{t('howPromise')} {t('howTips')}</p>
   </aside>
 {/if}
 

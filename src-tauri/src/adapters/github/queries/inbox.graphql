@@ -18,6 +18,16 @@ query Inbox($requested: String!, $reviewed: String!, $mine: String!, $login: Str
     nodes {
       ...Core
       ... on PullRequest {
+        mergeable
+        commits(last: 1) {
+          nodes {
+            commit {
+              statusCheckRollup {
+                state
+              }
+            }
+          }
+        }
         latestOpinionatedReviews(first: 20) {
           nodes {
             state

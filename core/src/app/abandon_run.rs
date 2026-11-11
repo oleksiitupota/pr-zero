@@ -28,6 +28,7 @@ mod tests {
             mode: Mode::Standard,
             role_ids: vec!["general".into()],
             clone_path: Some("/code/web".into()),
+            model: None,
         };
         let run = block_on(start_review(&h.deps, input)).expect("started");
         assert_eq!(
