@@ -180,6 +180,7 @@
         <ModelPicker id="settings-model" bind:value={model} onchange={(next) => save({ model: next })} />
         <span class="hint">{t('settingsModelHint')}</span>
       </div>
+      <p class="hint">{t('settingsTerminalHint')}</p>
     </div>
 
     <div class="card group">

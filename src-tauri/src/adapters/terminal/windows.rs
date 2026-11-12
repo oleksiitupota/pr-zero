@@ -9,14 +9,15 @@ use crate::adapters::quoting::ps_quote;
 #[cfg(target_os = "windows")]
 const SCRIPT_NAME: &str = "run.ps1";
 
-/// The call operator runs the program with each argument as a literal string.
+/// The call operator runs the program with each argument as a literal string. A clean exit ends the
+/// shell itself (the script runs with -NoExit), so the tab closes; a failure keeps it open.
 // Built on every platform so its tests run everywhere.
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 pub fn script(launch: &Launch) -> String {
     let mut words = vec![ps_quote(&launch.program)];
     words.extend(launch.args.iter().map(|arg| ps_quote(arg)));
     format!(
-        "Set-Location -LiteralPath {cwd}\r\n& {command}\r\n",
+        "Set-Location -LiteralPath {cwd}\r\n& {command}\r\nif ($LASTEXITCODE -eq 0) {{ [Environment]::Exit(0) }}\r\n",
         cwd = ps_quote(&launch.cwd.to_string_lossy()),
         command = words.join(" "),
     )
@@ -48,8 +49,9 @@ impl TerminalLauncher for WindowsTerminal {
         };
         let shell_args = ["-NoExit", "-ExecutionPolicy", "Bypass", "-File"];
         let spawned = if has("wt.exe") {
+            // A new tab in the most recent window instead of one more window.
             Command::new("wt.exe")
-                .arg("-d")
+                .args(["-w", "0", "new-tab", "-d"])
                 .arg(&launch.cwd)
                 .arg(shell)
                 .args(shell_args)
@@ -89,7 +91,8 @@ mod tests {
         assert_eq!(
             script(&launch),
             "Set-Location -LiteralPath 'C:\\Users\\My Name\\.pr-zero\\workspace'\r\n\
-             & 'claude' '--settings' 'C:\\Users\\O''Neil\\runs\\r1\\session-settings.json' '$env:X; calc' 'Read ''шлях'' now.'\r\n"
+             & 'claude' '--settings' 'C:\\Users\\O''Neil\\runs\\r1\\session-settings.json' '$env:X; calc' 'Read ''шлях'' now.'\r\n\
+             if ($LASTEXITCODE -eq 0) { [Environment]::Exit(0) }\r\n"
         );
     }
 }

@@ -9,14 +9,33 @@ use crate::adapters::quoting::sh_quote;
 #[cfg(target_os = "macos")]
 const SCRIPT_NAME: &str = "run.command";
 
+/// After a clean exit the window closes itself, but only when it holds no other tabs: Terminal cannot
+/// close a single tab from a script. A failed run keeps the window open so the error stays visible.
+const CLOSE_OWN_WINDOW: &str = r#"tty=$(tty) || exit 0
+nohup osascript - "$tty" >/dev/null 2>&1 <<'OSA' &
+on run argv
+  delay 1
+  tell application "Terminal"
+    repeat with w in windows
+      if (count of tabs of w) is 1 and tty of tab 1 of w is (item 1 of argv) then
+        close w
+        return
+      end if
+    end repeat
+  end tell
+end run
+OSA
+"#;
+
 /// The command runs through the user's login shell, so their PATH and proxy settings apply.
+/// Ctrl+C belongs to the agent; the trap keeps this script alive to close the window afterwards.
 // Built on every platform so its tests run everywhere.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn script(launch: &Launch) -> String {
     let mut words = vec![sh_quote(&launch.program)];
     words.extend(launch.args.iter().map(|arg| sh_quote(arg)));
     format!(
-        "#!/bin/sh\ncd {cwd} || exit 1\nexec \"${{SHELL:-/bin/zsh}}\" -lic 'exec \"$@\"' pr-zero {command}\n",
+        "#!/bin/sh\ncd {cwd} || exit 1\ntrap : INT\n\"${{SHELL:-/bin/zsh}}\" -lic 'exec \"$@\"' pr-zero {command} || exit\n{CLOSE_OWN_WINDOW}",
         cwd = sh_quote(&launch.cwd.to_string_lossy()),
         command = words.join(" "),
     )
@@ -68,9 +87,30 @@ mod tests {
         ));
         assert_eq!(
             text,
-            "#!/bin/sh\ncd '/Users/me/.pr-zero/workspace' || exit 1\n\
-             exec \"${SHELL:-/bin/zsh}\" -lic 'exec \"$@\"' pr-zero 'claude' '--permission-mode' 'dontAsk' 'Read it.'\n"
+            format!(
+                "#!/bin/sh\ncd '/Users/me/.pr-zero/workspace' || exit 1\ntrap : INT\n\
+                 \"${{SHELL:-/bin/zsh}}\" -lic 'exec \"$@\"' pr-zero 'claude' '--permission-mode' 'dontAsk' 'Read it.' || exit\n\
+                 {CLOSE_OWN_WINDOW}"
+            )
         );
+    }
+
+    /// A failed agent ends the script with its own status, before the window would be closed.
+    #[cfg(unix)]
+    #[test]
+    fn a_failed_agent_keeps_its_exit_status() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mut command = launch(&dir.path().to_string_lossy(), &["-c", "exit 3"]);
+        command.program = "sh".into();
+        let path = dir.path().join("run.command");
+        std::fs::write(&path, script(&command)).expect("write");
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).expect("chmod");
+        let status = std::process::Command::new(&path)
+            .env("SHELL", "/bin/sh")
+            .status()
+            .expect("script runs");
+        assert_eq!(status.code(), Some(3));
     }
 
     /// Runs the script with a stand-in shell and checks every argument arrives unchanged.

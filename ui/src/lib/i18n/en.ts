@@ -325,6 +325,8 @@ export const en = {
   settingsCodeHint: 'Claude reads pull requests from your local clones. Name the folder they live in, or the path is asked the first time you review a repository.',
   settingsLanguageHint: 'For example English or Ukrainian.',
   settingsModelHint: 'A short name always means the newest model of that kind. Custom takes a full model name.',
+  settingsTerminalHint:
+    'The terminal closes by itself when you leave Claude with /exit. On macOS, to get one tab per review instead of a window: System Settings → Desktop & Dock → Prefer tabs when opening documents: Always, and in Terminal → Settings → Profiles → Shell → When the shell exits: Close if the shell exited cleanly.',
   modelDefault: 'Claude default',
   modelCustom: 'Custom…',
   modelCustomPlaceholder: 'claude-opus-5-5',
