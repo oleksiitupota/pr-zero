@@ -1,6 +1,6 @@
 <script lang="ts">
   import { commands } from '../../lib/bindings';
-  import { t } from '../../lib/i18n';
+  import { t, tv } from '../../lib/i18n';
   import { errorKey } from '../../lib/i18n/labels';
   import type { AppError } from '../../lib/types';
 
@@ -14,7 +14,7 @@
     {@const organization = error.organization}
     <p>
       <button type="button" onclick={() => commands.openInBrowser(`https://github.com/orgs/${organization}/sso`)}>
-        {t('ssoAuthorize')} {organization}
+        {tv('ssoAuthorize', organization)}
       </button>
     </p>
   {/if}

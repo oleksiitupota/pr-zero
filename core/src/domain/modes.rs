@@ -24,6 +24,52 @@ pub fn suggest(facts: ModeFacts, config: &Config) -> Mode {
     }
 }
 
+/// The numbers a modes file can set, as the settings screen edits them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct Thresholds {
+    pub quick_max_core_lines: u32,
+    pub deep_min_security_matches: u32,
+    pub standard_extra_roles: u32,
+    pub large_pr_lines: u32,
+    pub large_pr_files: u32,
+}
+
+impl Thresholds {
+    pub fn of(config: &Config) -> Self {
+        Self {
+            quick_max_core_lines: config.quick_max_core_lines,
+            deep_min_security_matches: config.deep_min_security_matches,
+            standard_extra_roles: u32::try_from(config.standard_extra_roles).unwrap_or(u32::MAX),
+            large_pr_lines: config.large_pr_lines,
+            large_pr_files: config.large_pr_files,
+        }
+    }
+
+    fn keyed(&self) -> [(&'static str, u32); 5] {
+        [
+            ("quick_max_core_lines", self.quick_max_core_lines),
+            ("deep_min_security_matches", self.deep_min_security_matches),
+            ("standard_extra_roles", self.standard_extra_roles),
+            ("large_pr_lines", self.large_pr_lines),
+            ("large_pr_files", self.large_pr_files),
+        ]
+    }
+}
+
+/// The modes file that turns `base` into `wanted`. Only what differs is written, so a lower
+/// layer keeps deciding the rest; none when nothing differs.
+pub fn file_for(wanted: &Thresholds, base: &Thresholds) -> Option<String> {
+    let lines: Vec<String> = wanted
+        .keyed()
+        .iter()
+        .zip(base.keyed())
+        .filter(|((_, value), (_, default))| value != default)
+        .map(|((key, value), _)| format!("{key}: {value}\n"))
+        .collect();
+    (!lines.is_empty()).then(|| lines.concat())
+}
+
 /// Applies one modes file on top of the thresholds; returns the lines it could not use.
 pub fn apply_file(config: &mut Config, text: &str) -> Vec<String> {
     let mut unused = Vec::new();
@@ -96,6 +142,22 @@ mod tests {
             ),
             (80, 30, 400)
         );
+    }
+
+    #[test]
+    fn a_written_file_holds_only_the_differences_and_reads_back() {
+        let base = Thresholds::of(&Config::default());
+        assert_eq!(file_for(&base, &base), None);
+        let wanted = Thresholds {
+            quick_max_core_lines: 80,
+            standard_extra_roles: 3,
+            ..base
+        };
+        let file = file_for(&wanted, &base).expect("differs");
+        assert_eq!(file, "quick_max_core_lines: 80\nstandard_extra_roles: 3\n");
+        let mut config = Config::default();
+        assert!(apply_file(&mut config, &file).is_empty());
+        assert_eq!(Thresholds::of(&config), wanted);
     }
 
     #[test]

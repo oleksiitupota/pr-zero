@@ -1,5 +1,6 @@
 // Display formatting only.
-import { t } from './i18n';
+import { t, tn } from './i18n';
+import { locale } from './i18n/locale.svelte';
 
 const MINUTE_MS = 60_000;
 
@@ -7,7 +8,7 @@ export function formatTime(timestamp: number | null): string {
   if (timestamp === null) {
     return '';
   }
-  return new Date(timestamp).toLocaleString(undefined, {
+  return new Date(timestamp).toLocaleString(locale.code, {
     month: 'short',
     day: 'numeric',
     hour: '2-digit',
@@ -17,7 +18,7 @@ export function formatTime(timestamp: number | null): string {
 
 /** Just the time of day, for "updated at". */
 export function formatClock(timestamp: number): string {
-  return new Date(timestamp).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  return new Date(timestamp).toLocaleTimeString(locale.code, { hour: '2-digit', minute: '2-digit' });
 }
 
 export function formatElapsed(since: number | null, now: number): string {
@@ -40,12 +41,12 @@ export function formatAge(iso: string, now: number): string {
     return t('ageNow');
   }
   if (elapsed < HOUR_MS) {
-    return `${Math.floor(elapsed / MINUTE_MS)} ${t('ageMinutes')}`;
+    return tn('ageMinutes', Math.floor(elapsed / MINUTE_MS));
   }
   if (elapsed < DAY_MS) {
-    return `${Math.floor(elapsed / HOUR_MS)} ${t('ageHours')}`;
+    return tn('ageHours', Math.floor(elapsed / HOUR_MS));
   }
-  return `${Math.floor(elapsed / DAY_MS)} ${t('ageDays')}`;
+  return tn('ageDays', Math.floor(elapsed / DAY_MS));
 }
 
 export function shortSha(sha: string): string {

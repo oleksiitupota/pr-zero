@@ -1,7 +1,7 @@
 <script lang="ts">
   import { commands } from '../../lib/bindings';
   import { formatTime } from '../../lib/format';
-  import { t } from '../../lib/i18n';
+  import { t, tn } from '../../lib/i18n';
   import type { MessageKey } from '../../lib/i18n/en';
   import { listKey } from '../../lib/i18n/labels';
   import { inbox } from '../../lib/stores/inbox.svelte';
@@ -121,7 +121,7 @@
   {/if}
 
   {#if inbox.inbox && inbox.inbox.ssoHiddenOrgs > 0}
-    <p class="notice" role="alert">{inbox.inbox.ssoHiddenOrgs} {t('ssoHidden')}</p>
+    <p class="notice" role="alert">{tn('ssoHidden', inbox.inbox.ssoHiddenOrgs)}</p>
   {/if}
 
   <div class="lists">
@@ -171,7 +171,7 @@
     {/if}
 
     {#if inbox.inbox && inbox.inbox.notShown > 0}
-      <p class="hint">{inbox.inbox.notShown} {t('inboxNotShown')}</p>
+      <p class="hint">{tn('inboxNotShown', inbox.inbox.notShown)}</p>
     {/if}
   </div>
 </section>

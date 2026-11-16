@@ -1,9 +1,15 @@
 <script lang="ts">
   import { commands } from '../../lib/bindings';
   import { t } from '../../lib/i18n';
-  import type { AppError, Settings, SettingsPatch } from '../../lib/types';
+  import type { AppError, Effort, Settings, SettingsPatch } from '../../lib/types';
   import ChooseFolder from '../../shared/components/ChooseFolder.svelte';
   import ErrorNotice from '../../shared/components/ErrorNotice.svelte';
+  import ModesCard from '../roles/ModesCard.svelte';
+  import PresetsCard from '../roles/PresetsCard.svelte';
+  import RolesCard from '../roles/RolesCard.svelte';
+  import LanguagePicker from '../../shared/components/LanguagePicker.svelte';
+  import { LOCALES, locale } from '../../lib/i18n/locale.svelte';
+  import EffortPicker from '../../shared/components/EffortPicker.svelte';
   import ModelPicker from '../../shared/components/ModelPicker.svelte';
   import { appearance, type Theme } from '../../lib/stores/appearance.svelte';
   import type { MessageKey } from '../../lib/i18n/en';
@@ -22,6 +28,9 @@
   let ghPath = $state('');
   let agentPath = $state('');
   let model = $state('');
+  let effort = $state<Effort>('auto');
+  let instructions = $state('');
+  let readingLanguage = $state('');
   let finding = $state(false);
 
   type ThemeOption = { value: Theme; label: MessageKey };
@@ -45,6 +54,9 @@
     ghPath = result.data.ghPath ?? '';
     agentPath = result.data.agents[0]?.bin ?? '';
     model = result.data.model ?? '';
+    effort = result.data.effort;
+    instructions = result.data.instructions;
+    readingLanguage = result.data.readingLanguage ?? '';
     error = null;
   }
 
@@ -66,6 +78,10 @@
       ghPath: null,
       agentPath: null,
       model: null,
+      effort: null,
+      instructions: null,
+      presets: null,
+      readingLanguage: null,
     };
     accept(await commands.updateSettings({ ...empty, ...patch }));
     saved = error === null;
@@ -92,6 +108,20 @@
   {#if settings}
     <div class="card group">
       <p class="section-title">{t('settingsGroupLook')}</p>
+      <div class="field">
+        <label for="settings-ui-language">{t('settingsUiLanguage')}</label>
+        <select
+          id="settings-ui-language"
+          class="medium"
+          value={locale.code}
+          onchange={(event) => locale.set(event.currentTarget.value)}
+        >
+          {#each LOCALES as option (option.code)}
+            <option value={option.code}>{option.name}</option>
+          {/each}
+        </select>
+        <span class="hint">{t('settingsUiLanguageHint')}</span>
+      </div>
       <div class="field">
         <span id="theme-label">{t('settingsTheme')}</span>
         <div class="segmented" role="radiogroup" aria-labelledby="theme-label">
@@ -170,18 +200,48 @@
 
     <div class="card group">
       <p class="section-title">{t('settingsGroupReviews')}</p>
-      <label class="field">
-        <span>{t('settingsLanguage')}</span>
-        <input class="medium" type="text" bind:value={language} onchange={() => save({ reviewLanguage: language })} />
+      <div class="field">
+        <label for="settings-language">{t('settingsLanguage')}</label>
+        <LanguagePicker
+          id="settings-language"
+          bind:value={language}
+          onchange={(next) => save({ reviewLanguage: next })}
+        />
         <span class="hint">{t('settingsLanguageHint')}</span>
-      </label>
+      </div>
+      <div class="field">
+        <label for="settings-reading-language">{t('settingsReadingLanguage')}</label>
+        <LanguagePicker
+          id="settings-reading-language"
+          bind:value={readingLanguage}
+          emptyLabel={t('settingsReadingSame')}
+          onchange={(next) => save({ readingLanguage: next })}
+        />
+        <span class="hint">{t('settingsReadingHint')}</span>
+      </div>
       <div class="field">
         <label for="settings-model">{t('settingsModel')}</label>
         <ModelPicker id="settings-model" bind:value={model} onchange={(next) => save({ model: next })} />
         <span class="hint">{t('settingsModelHint')}</span>
       </div>
+      <div class="field">
+        <label for="settings-effort">{t('settingsEffort')}</label>
+        <EffortPicker id="settings-effort" bind:value={effort} onchange={(next) => save({ effort: next })} />
+        <span class="hint">{t('settingsEffortHint')}</span>
+      </div>
+      <label class="field">
+        <span>{t('settingsInstructions')}</span>
+        <textarea rows="4" bind:value={instructions} onchange={() => save({ instructions })}></textarea>
+        <span class="hint">{t('settingsInstructionsHint')}</span>
+      </label>
       <p class="hint">{t('settingsTerminalHint')}</p>
     </div>
+
+    <RolesCard />
+
+    <PresetsCard presets={settings.presets ?? []} onsave={(presets) => save({ presets })} />
+
+    <ModesCard />
 
     <div class="card group">
       <p class="section-title">{t('settingsGroupCode')}</p>

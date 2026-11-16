@@ -1,7 +1,7 @@
 <script lang="ts">
   import { commands } from '../../lib/bindings';
   import { formatElapsed, formatTime, shortSha } from '../../lib/format';
-  import { t } from '../../lib/i18n';
+  import { t, tn } from '../../lib/i18n';
   import type { MessageKey } from '../../lib/i18n/en';
   import { invalidKey, previousKey, rejectKey } from '../../lib/i18n/labels';
   import { runs } from '../../lib/stores/runs.svelte';
@@ -246,9 +246,8 @@
             </div>
             <p class="hint">
               {#if progress}
-                {progress.rolesDone} / {progress.rolesTotal}
-                {t('progressRoles')} · {progress.findings}
-                {t('progressFindings')}
+                {tn('progressRoles', progress.rolesTotal, `${progress.rolesDone} / ${progress.rolesTotal}`)} ·
+                {tn('progressFindings', progress.findings)}
               {:else}
                 {t('progressUnknown')}
               {/if}

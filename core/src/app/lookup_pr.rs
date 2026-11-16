@@ -73,6 +73,8 @@ mod tests {
             role_ids: vec!["general".into()],
             clone_path: Some("/code/web".into()),
             model: None,
+            effort: Default::default(),
+            preset: None,
         };
         let run = block_on(start_review(&h.deps, input)).expect("started");
         let again = block_on(lookup_pr(&h.deps, URL)).expect("lookup");

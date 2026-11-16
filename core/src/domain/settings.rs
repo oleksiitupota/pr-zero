@@ -5,12 +5,12 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use super::config::Config;
-use super::run::{self, AgentSpec};
+use super::run::{self, AgentSpec, Effort};
 
 /// Version 2 added the inbox options, version 3 tool paths, the clone folder and the repository
 /// filter, version 4 the muted repositories, version 5 the approved-updates option, version 6
-/// the model; older documents get the defaults.
-pub const SETTINGS_SCHEMA_VERSION: u32 = 6;
+/// the model, version 7 the effort, the user's own instructions, presets and the reading language; older documents get the defaults.
+pub const SETTINGS_SCHEMA_VERSION: u32 = 7;
 pub const OLDEST_READABLE_SETTINGS_VERSION: u32 = 1;
 const DEFAULT_POLL_INTERVAL_SECS: u64 = 120;
 
@@ -51,7 +51,102 @@ pub struct Settings {
     /// The model new reviews start with; none leaves it to the agent.
     #[serde(default)]
     pub model: Option<String>,
+    /// The effort new reviews start with.
+    #[serde(default)]
+    pub effort: Effort,
+    /// The user's own instructions, added to every review; empty when there are none.
+    #[serde(default)]
+    pub instructions: String,
+    /// Named starting points for a review, offered next to the built-in modes.
+    #[serde(default)]
+    pub presets: Vec<ReviewPreset>,
+    /// The language findings are also translated into for reading; none when they need no translation.
+    #[serde(default)]
+    pub reading_language: Option<String>,
 }
+
+/// A starting point of the user's own: which roles, which model and effort, and what else to tell the agent.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewPreset {
+    pub name: String,
+    pub role_ids: Vec<String>,
+    /// None leaves the model to the agent's own default.
+    pub model: Option<String>,
+    #[serde(default)]
+    pub effort: Effort,
+    /// Added to the user's general instructions for reviews started from this preset.
+    #[serde(default)]
+    pub instructions: String,
+    /// The roles are steps done in this order, each building on the earlier ones.
+    #[serde(default)]
+    pub sequential: bool,
+}
+
+/// Keeps presets the app can work with: named, each name once, within the limits.
+pub fn normalize_presets(presets: Vec<ReviewPreset>, config: &Config) -> Vec<ReviewPreset> {
+    let mut kept: Vec<ReviewPreset> = Vec::new();
+    for preset in presets {
+        let name: String = preset
+            .name
+            .trim()
+            .chars()
+            .take(config.max_preset_name_chars)
+            .collect();
+        if name.is_empty() || kept.iter().any(|known| known.name == name) {
+            continue;
+        }
+        let mut role_ids: Vec<String> = Vec::new();
+        for id in preset.role_ids {
+            if !role_ids.contains(&id) {
+                role_ids.push(id);
+            }
+        }
+        let instructions = preset.instructions.trim().chars();
+        kept.push(ReviewPreset {
+            name,
+            role_ids,
+            model: preset.model.as_deref().and_then(run::model_name),
+            effort: preset.effort,
+            instructions: instructions.take(config.max_instructions_chars).collect(),
+            sequential: preset.sequential,
+        });
+        if kept.len() == config.max_presets {
+            break;
+        }
+    }
+    kept
+}
+
+/// A language findings can be written in: the name the agent is told, and its own name for the list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
+pub struct ReviewLanguage {
+    pub name: &'static str,
+    pub native: &'static str,
+}
+
+const fn language(name: &'static str, native: &'static str) -> ReviewLanguage {
+    ReviewLanguage { name, native }
+}
+
+/// The languages the settings offer; any other can still be typed.
+pub const REVIEW_LANGUAGES: [ReviewLanguage; 15] = [
+    language("English", "English"),
+    language("Ukrainian", "Українська"),
+    language("Spanish", "Español"),
+    language("Portuguese", "Português"),
+    language("French", "Français"),
+    language("German", "Deutsch"),
+    language("Italian", "Italiano"),
+    language("Polish", "Polski"),
+    language("Dutch", "Nederlands"),
+    language("Turkish", "Türkçe"),
+    language("Chinese (Simplified)", "简体中文"),
+    language("Japanese", "日本語"),
+    language("Korean", "한국어"),
+    language("Hindi", "हिन्दी"),
+    language("Arabic", "العربية"),
+];
 
 fn default_poll_interval() -> u64 {
     DEFAULT_POLL_INTERVAL_SECS
@@ -74,6 +169,10 @@ impl Default for Settings {
             muted_repos: Vec::new(),
             show_approved_updates: false,
             model: None,
+            effort: Default::default(),
+            instructions: String::new(),
+            presets: Vec::new(),
+            reading_language: None,
         }
     }
 }
@@ -96,6 +195,12 @@ pub struct SettingsPatch {
     pub agent_path: Option<String>,
     /// An empty text goes back to the agent's own default model.
     pub model: Option<String>,
+    pub effort: Option<Effort>,
+    pub instructions: Option<String>,
+    /// The whole list of presets, replacing the stored one.
+    pub presets: Option<Vec<ReviewPreset>>,
+    /// An empty text means findings need no translation.
+    pub reading_language: Option<String>,
 }
 
 /// A text field where empty means "not set".
@@ -172,6 +277,28 @@ pub fn without_repo(filter: &[String], seen: &[String], repo: &str) -> Vec<Strin
 }
 
 impl Settings {
+    /// The language to translate findings into; none when it is the one they are written in.
+    pub fn translation_language(&self) -> Option<&str> {
+        let reading = self.reading_language.as_deref()?;
+        (!reading.eq_ignore_ascii_case(&self.review_language)).then_some(reading)
+    }
+
+    pub fn preset(&self, name: &str) -> Option<&ReviewPreset> {
+        self.presets.iter().find(|preset| preset.name == name)
+    }
+
+    /// What the user wants every review told, plus what the chosen preset adds; none when both are empty.
+    pub fn review_instructions(&self, preset: Option<&str>) -> Option<String> {
+        let added = preset
+            .and_then(|name| self.preset(name))
+            .map_or("", |preset| preset.instructions.as_str());
+        let parts: Vec<&str> = [self.instructions.as_str(), added]
+            .into_iter()
+            .filter(|part| !part.is_empty())
+            .collect();
+        (!parts.is_empty()).then(|| parts.join("\n\n"))
+    }
+
     /// Shows a repository in the inbox again, or puts it aside.
     pub fn show_repo(&mut self, repo: &str, shown: bool) {
         self.muted_repos.retain(|muted| muted != repo);
@@ -220,6 +347,19 @@ impl Settings {
                 self.model = Some(name);
             }
         }
+        if let Some(effort) = patch.effort {
+            self.effort = effort;
+        }
+        if let Some(language) = patch.reading_language {
+            self.reading_language = optional(language);
+        }
+        if let Some(presets) = patch.presets {
+            self.presets = normalize_presets(presets, config);
+        }
+        if let Some(text) = patch.instructions {
+            let kept = text.trim().chars().take(config.max_instructions_chars);
+            self.instructions = kept.collect();
+        }
         if let (Some(path), Some(agent)) = (patch.agent_path, self.agents.first_mut()) {
             agent.bin = optional(path).unwrap_or_else(|| AgentSpec::claude().bin);
         }
@@ -229,6 +369,79 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn presets_are_cleaned_up_and_add_their_instructions() {
+        let config = Config::default();
+        let preset = |name: &str, model: Option<&str>, note: &str| ReviewPreset {
+            name: name.into(),
+            role_ids: vec!["general".into(), "general".into(), "security".into()],
+            model: model.map(str::to_owned),
+            effort: Effort::Low,
+            instructions: note.into(),
+            sequential: true,
+        };
+        let mut settings = Settings::default();
+        settings.apply(
+            SettingsPatch {
+                presets: Some(vec![
+                    preset("  Ultra fast ", Some("haiku"), " Only blockers. "),
+                    preset("Ultra fast", None, "a duplicate name"),
+                    preset("   ", None, "no name"),
+                    preset("Odd model", Some("haiku; rm"), ""),
+                ]),
+                ..SettingsPatch::default()
+            },
+            &config,
+        );
+        let names: Vec<&str> = settings.presets.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names, vec!["Ultra fast", "Odd model"]);
+        let fast = settings.preset("Ultra fast").expect("kept");
+        assert_eq!(fast.role_ids, vec!["general", "security"]);
+        assert_eq!(
+            (fast.model.as_deref(), fast.effort),
+            (Some("haiku"), Effort::Low)
+        );
+        assert!(fast.sequential);
+        assert_eq!(
+            settings.presets[1].model, None,
+            "an implausible model is dropped"
+        );
+
+        assert_eq!(settings.review_instructions(None), None);
+        assert_eq!(
+            settings.review_instructions(Some("Ultra fast")).as_deref(),
+            Some("Only blockers.")
+        );
+        settings.instructions = "Be brief.".into();
+        assert_eq!(
+            settings.review_instructions(Some("Ultra fast")).as_deref(),
+            Some("Be brief.\n\nOnly blockers.")
+        );
+        assert_eq!(
+            settings.review_instructions(Some("Gone")).as_deref(),
+            Some("Be brief."),
+            "a removed preset adds nothing"
+        );
+
+        let many = (0..20)
+            .map(|n| preset(&format!("p{n}"), None, ""))
+            .collect();
+        assert_eq!(normalize_presets(many, &config).len(), 12);
+    }
+
+    #[test]
+    fn the_offered_languages_start_with_the_default_and_are_distinct() {
+        assert_eq!(
+            REVIEW_LANGUAGES[0].name,
+            Settings::default().review_language
+        );
+        let mut names: Vec<&str> = REVIEW_LANGUAGES.iter().map(|l| l.name).collect();
+        names.sort_unstable();
+        names.dedup();
+        assert_eq!(names.len(), REVIEW_LANGUAGES.len());
+        assert!(REVIEW_LANGUAGES.iter().all(|l| !l.native.is_empty()));
+    }
 
     #[test]
     fn the_repository_list_grows_and_shrinks_without_surprises() {
@@ -301,6 +514,10 @@ mod tests {
                 gh_path: Some(String::new()),
                 agent_path: Some("/opt/claude".into()),
                 model: Some(" opus ".into()),
+                effort: Some(Effort::High),
+                instructions: Some(format!("  Be brief. {}", "x".repeat(5000))),
+                presets: None,
+                reading_language: Some(" Ukrainian ".into()),
             },
             &config,
         );
@@ -319,6 +536,18 @@ mod tests {
         );
         assert_eq!(settings.agents[0].bin, "/opt/claude");
         assert_eq!(settings.model.as_deref(), Some("opus"));
+        assert_eq!(settings.effort, Effort::High);
+        assert_eq!(settings.reading_language.as_deref(), Some("Ukrainian"));
+        assert_eq!(settings.translation_language(), None, "the same language");
+        settings.review_language = "English".into();
+        assert_eq!(settings.translation_language(), Some("Ukrainian"));
+        settings.review_language = "Ukrainian".into();
+        assert!(settings.instructions.starts_with("Be brief. x"));
+        assert_eq!(
+            settings.instructions.chars().count(),
+            4000,
+            "cut to the limit"
+        );
 
         settings.apply(
             SettingsPatch {
@@ -336,6 +565,7 @@ mod tests {
             "an empty language is ignored"
         );
         assert!(settings.show_drafts, "absent fields stay");
+        assert_eq!(settings.effort, Effort::High, "absent fields stay");
         assert_eq!(
             settings.model.as_deref(),
             Some("opus"),

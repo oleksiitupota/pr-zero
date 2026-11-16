@@ -13,6 +13,8 @@ use super::review::{self, Expected, Finding, InvalidReview, RejectedFinding};
 #[serde(rename_all = "camelCase")]
 pub struct ProcessedReview {
     pub summary: String,
+    /// The summary in the reader's language, when the agent was asked for one.
+    pub summary_translation: Option<String>,
     pub findings: Vec<Finding>,
     /// Dropped findings with the reason, shown collapsed.
     pub rejected: Vec<RejectedFinding>,
@@ -32,6 +34,7 @@ pub fn process(
     rejected.extend(grounded.rejected);
     Ok(ProcessedReview {
         summary: valid.summary,
+        summary_translation: valid.summary_translation,
         findings: dedupe::run(grounded.kept),
         rejected,
         previous: valid.previous,

@@ -42,6 +42,26 @@ export const commands = {
 	pickFolder: () => typedError<string | null, AppError_Serialize>(__TAURI_INVOKE("pick_folder")),
 	/**  Model aliases the pickers offer; any full model name can be typed instead. */
 	modelAliases: () => __TAURI_INVOKE<string[]>("model_aliases"),
+	/**  Effort levels the pickers offer, the agent's own default first. */
+	effortLevels: () => __TAURI_INVOKE<Effort[]>("effort_levels"),
+	/**  The languages offered for findings; any other name can be typed instead. */
+	reviewLanguages: () => __TAURI_INVOKE<ReviewLanguage[]>("review_languages"),
+	/**  What Claude would be given for this review; nothing is written or started. */
+	previewPrompt: (request: StartReviewRequest_Deserialize) => typedError<PreviewFile[], AppError_Serialize>(__TAURI_INVOKE("preview_prompt", { request })),
+	/**  The thresholds for suggesting a mode, with the shipped ones to compare against. */
+	modeSettings: () => typedError<ModeSettings, AppError_Serialize>(__TAURI_INVOKE("mode_settings")),
+	saveModeSettings: (wanted: Thresholds) => typedError<ModeSettings, AppError_Serialize>(__TAURI_INVOKE("save_mode_settings", { wanted })),
+	/**  The roles every review can use: the shipped ones and the user's own. */
+	listRoles: () => typedError<RoleList, AppError_Serialize>(__TAURI_INVOKE("list_roles")),
+	/**  A starting text for a new role; nothing is stored until it is saved. */
+	newRole: () => typedError<RoleDraft, AppError_Serialize>(__TAURI_INVOKE("new_role")),
+	/**  The text of a role for the editor: the user's file, or the shipped role to start from. */
+	readRole: (id: string) => typedError<RoleDraft, AppError_Serialize>(__TAURI_INVOKE("read_role", { id })),
+	saveRole: (id: string, text: string) => typedError<RoleList, AppError_Serialize>(__TAURI_INVOKE("save_role", { id, text })),
+	/**  Removes the user's own file of a role; a shipped role with that id is used again. */
+	deleteRole: (id: string) => typedError<RoleList, AppError_Serialize>(__TAURI_INVOKE("delete_role", { id })),
+	/**  Opens the folder of the user's own role files; the path is the app's, never the window's. */
+	openRolesFolder: () => typedError<null, AppError_Serialize>(__TAURI_INVOKE("open_roles_folder")),
 	/**  What the last clicked notification was about; handed over once. */
 	takeFocusTarget: () => __TAURI_INVOKE<FocusTarget | null>("take_focus_target"),
 	getSettings: () => typedError<Settings_Serialize, AppError_Serialize>(__TAURI_INVOKE("get_settings")),
@@ -168,6 +188,11 @@ orMore: boolean } |
 /**  The reviewed commit is gone: nothing can be attached to its lines any more. */
 { kind: "rewritten" };
 
+/**  How hard the agent thinks; the level names are the agent's own. */
+export type Effort = 
+/**  Left to the agent's own default. */
+"auto" | "low" | "medium" | "high" | "xhigh";
+
 /**  What the setup screen shows: tools, the signed-in account, launch at login. */
 export type EnvironmentReport = EnvironmentReport_Serialize | EnvironmentReport_Deserialize;
 
@@ -245,6 +270,8 @@ export type Finding_Deserialize = {
 	suggestedFix?: string | null,
 	/**  Another finding touches the same lines; the human decides whether they overlap. */
 	samePlace: boolean,
+	/**  For reading only; what is published is the text above. */
+	translation?: Translation_Deserialize | null,
 };
 
 /**  A finding that passed validation. */
@@ -260,6 +287,8 @@ export type Finding_Serialize = {
 	suggestedFix: string | null,
 	/**  Another finding touches the same lines; the human decides whether they overlap. */
 	samePlace: boolean,
+	/**  For reading only; what is published is the text above. */
+	translation: Translation_Serialize | null,
 };
 
 /**  A notification was clicked; the window should fetch the target and show it. */
@@ -393,6 +422,15 @@ export type ModePreset = {
 	roleIds: string[],
 };
 
+export type ModeSettings = {
+	/**  What applies now, before a repository adds its own file. */
+	values: Thresholds,
+	/**  What the app ships with. */
+	defaults: Thresholds,
+	/**  Lines of the user's file that were not understood. */
+	unusedLines: string[],
+};
+
 export type MyReviewStatus = MyReviewStatus_Serialize | MyReviewStatus_Deserialize;
 
 export type MyReviewStatus_Deserialize = { kind: "notReviewed" } | 
@@ -441,6 +479,30 @@ export type OutgoingReview_Serialize = {
 	comments: OutgoingComment_Serialize[],
 };
 
+export type OwnPreset = OwnPreset_Serialize | OwnPreset_Deserialize;
+
+export type OwnPreset_Deserialize = {
+	name: string,
+	/**  The mode recorded for the run; the output schema knows the built-in ones only. */
+	mode: Mode,
+	roleIds: string[],
+	model?: string | null,
+	effort: Effort,
+	/**  The roles are steps done in order. */
+	sequential: boolean,
+};
+
+export type OwnPreset_Serialize = {
+	name: string,
+	/**  The mode recorded for the run; the output schema knows the built-in ones only. */
+	mode: Mode,
+	roleIds: string[],
+	model: string | null,
+	effort: Effort,
+	/**  The roles are steps done in order. */
+	sequential: boolean,
+};
+
 export type PrHealth = PrHealth_Serialize | PrHealth_Deserialize;
 
 export type PrHealth_Deserialize = {
@@ -482,6 +544,12 @@ export type PrRef = {
 };
 
 export type PrState = "open" | "closed" | "merged";
+
+/**  A text file of the run folder as the agent would read it; untrusted where the PR is quoted. */
+export type PreviewFile = {
+	path: string,
+	content: string,
+};
 
 export type PreviousStatusKind = "fixed" | "not_fixed" | "obsolete";
 
@@ -590,6 +658,12 @@ export type RepoListChange =
 /**  Back to everything the host returns. */
 { kind: "clear" };
 
+/**  A language findings can be written in: the name the agent is told, and its own name for the list. */
+export type ReviewLanguage = {
+	name: string,
+	native: string,
+};
+
 export type ReviewOptions = ReviewOptions_Serialize | ReviewOptions_Deserialize;
 
 export type ReviewOptions_Deserialize = {
@@ -605,6 +679,9 @@ export type ReviewOptions_Deserialize = {
 	reReview?: ReReviewOffer | null,
 	/**  The model the start dialog preselects; none is the agent's own default. */
 	defaultModel?: string | null,
+	defaultEffort: Effort,
+	/**  The user's own presets, with the roles this pull request can actually use. */
+	ownPresets: OwnPreset_Deserialize[],
 };
 
 export type ReviewOptions_Serialize = {
@@ -620,6 +697,38 @@ export type ReviewOptions_Serialize = {
 	reReview: ReReviewOffer | null,
 	/**  The model the start dialog preselects; none is the agent's own default. */
 	defaultModel: string | null,
+	defaultEffort: Effort,
+	/**  The user's own presets, with the roles this pull request can actually use. */
+	ownPresets: OwnPreset_Serialize[],
+};
+
+/**  A starting point of the user's own: which roles, which model and effort, and what else to tell the agent. */
+export type ReviewPreset = ReviewPreset_Serialize | ReviewPreset_Deserialize;
+
+/**  A starting point of the user's own: which roles, which model and effort, and what else to tell the agent. */
+export type ReviewPreset_Deserialize = {
+	name: string,
+	roleIds: string[],
+	/**  None leaves the model to the agent's own default. */
+	model?: string | null,
+	effort?: Effort,
+	/**  Added to the user's general instructions for reviews started from this preset. */
+	instructions?: string,
+	/**  The roles are steps done in this order, each building on the earlier ones. */
+	sequential?: boolean,
+};
+
+/**  A starting point of the user's own: which roles, which model and effort, and what else to tell the agent. */
+export type ReviewPreset_Serialize = {
+	name: string,
+	roleIds: string[],
+	/**  None leaves the model to the agent's own default. */
+	model: string | null,
+	effort: Effort,
+	/**  Added to the user's general instructions for reviews started from this preset. */
+	instructions: string,
+	/**  The roles are steps done in this order, each building on the earlier ones. */
+	sequential: boolean,
 };
 
 export type ReviewState = "approved" | "changesRequested" | "commented" | "dismissed" | "pending";
@@ -633,6 +742,8 @@ export type ReviewView_Deserialize = {
 	/**  The review can be edited and published. */
 	canPost: boolean,
 	summary: string,
+	/**  The agent's summary in the reading language; shown next to the summary, never published. */
+	summaryTranslation?: string | null,
 	findings: FindingView_Deserialize[],
 	rejected: RejectedFinding_Deserialize[],
 	/**  What the app would pick from the accepted findings; never published without a click. */
@@ -666,6 +777,8 @@ export type ReviewView_Serialize = {
 	/**  The review can be edited and published. */
 	canPost: boolean,
 	summary: string,
+	/**  The agent's summary in the reading language; shown next to the summary, never published. */
+	summaryTranslation: string | null,
 	findings: FindingView_Serialize[],
 	rejected: RejectedFinding_Serialize[],
 	/**  What the app would pick from the accepted findings; never published without a click. */
@@ -692,10 +805,33 @@ export type ReviewView_Serialize = {
 	progress: RunProgress | null,
 };
 
+/**  The whole file of a role, header included, as the editor shows it. */
+export type RoleDraft = {
+	id: string,
+	text: string,
+	/**  The user has a file for this role already; otherwise saving makes one. */
+	own: boolean,
+};
+
+export type RoleInfo = {
+	id: string,
+	title: string,
+	description: string,
+	layer: RoleLayer,
+	/**  The user's own file stands in for a role the app ships. */
+	replacesBuiltIn: boolean,
+};
+
 /**  Where a role comes from; a later layer overrides an earlier one with the same id. */
 export type RoleLayer = "builtIn" | 
 /**  The repository's own roles, read from the base branch. */
 "repo" | "personal";
+
+export type RoleList = {
+	roles: RoleInfo[],
+	/**  Role files that could not be read and are left out of reviews. */
+	skippedFiles: string[],
+};
 
 export type RoleOption = {
 	id: string,
@@ -762,6 +898,9 @@ export type Run_Deserialize = {
 	postedUrl?: string | null,
 	/**  The model the session was started with; none means the agent's own default. */
 	model?: string | null,
+	effort?: Effort,
+	/**  The user's preset the review was started from, by name. */
+	preset?: string | null,
 };
 
 export type Run_Serialize = {
@@ -786,6 +925,9 @@ export type Run_Serialize = {
 	postedUrl: string | null,
 	/**  The model the session was started with; none means the agent's own default. */
 	model: string | null,
+	effort: Effort,
+	/**  The user's preset the review was started from, by name. */
+	preset: string | null,
 };
 
 /**  Runs were timed out or removed by housekeeping; the list should reload. */
@@ -812,6 +954,12 @@ export type SettingsPatch_Deserialize = {
 	agentPath?: string | null,
 	/**  An empty text goes back to the agent's own default model. */
 	model?: string | null,
+	effort?: Effort | null,
+	instructions?: string | null,
+	/**  The whole list of presets, replacing the stored one. */
+	presets?: ReviewPreset_Deserialize[] | null,
+	/**  An empty text means findings need no translation. */
+	readingLanguage?: string | null,
 };
 
 /**  Changes from the settings screen; an absent field stays as it is. */
@@ -830,6 +978,12 @@ export type SettingsPatch_Serialize = {
 	agentPath: string | null,
 	/**  An empty text goes back to the agent's own default model. */
 	model: string | null,
+	effort: Effort | null,
+	instructions: string | null,
+	/**  The whole list of presets, replacing the stored one. */
+	presets: ReviewPreset_Serialize[] | null,
+	/**  An empty text means findings need no translation. */
+	readingLanguage: string | null,
 };
 
 export type Settings_Deserialize = {
@@ -856,6 +1010,14 @@ export type Settings_Deserialize = {
 	showApprovedUpdates?: boolean,
 	/**  The model new reviews start with; none leaves it to the agent. */
 	model?: string | null,
+	/**  The effort new reviews start with. */
+	effort?: Effort,
+	/**  The user's own instructions, added to every review; empty when there are none. */
+	instructions?: string,
+	/**  Named starting points for a review, offered next to the built-in modes. */
+	presets?: ReviewPreset_Deserialize[],
+	/**  The language findings are also translated into for reading; none when they need no translation. */
+	readingLanguage?: string | null,
 };
 
 export type Settings_Serialize = {
@@ -882,6 +1044,14 @@ export type Settings_Serialize = {
 	showApprovedUpdates: boolean,
 	/**  The model new reviews start with; none leaves it to the agent. */
 	model: string | null,
+	/**  The effort new reviews start with. */
+	effort: Effort,
+	/**  The user's own instructions, added to every review; empty when there are none. */
+	instructions: string,
+	/**  Named starting points for a review, offered next to the built-in modes. */
+	presets: ReviewPreset_Serialize[],
+	/**  The language findings are also translated into for reading; none when they need no translation. */
+	readingLanguage: string | null,
 };
 
 /**  Ordered from least to most severe. */
@@ -928,6 +1098,10 @@ export type StartReviewRequest_Deserialize = {
 	clonePath?: string | null,
 	/**  The model for this run; omitted for the agent's own default. */
 	model?: string | null,
+	/**  Omitted for the agent's own default. */
+	effort?: Effort,
+	/**  The user's preset the dialog started from, when one was chosen. */
+	preset?: string | null,
 };
 
 export type StartReviewRequest_Serialize = {
@@ -938,6 +1112,19 @@ export type StartReviewRequest_Serialize = {
 	clonePath: string | null,
 	/**  The model for this run; omitted for the agent's own default. */
 	model: string | null,
+	/**  Omitted for the agent's own default. */
+	effort: Effort,
+	/**  The user's preset the dialog started from, when one was chosen. */
+	preset: string | null,
+};
+
+/**  The numbers a modes file can set, as the settings screen edits them. */
+export type Thresholds = {
+	quickMaxCoreLines: number,
+	deepMinSecurityMatches: number,
+	standardExtraRoles: number,
+	largePrLines: number,
+	largePrFiles: number,
 };
 
 /**  Milliseconds since the Unix epoch. */
@@ -958,6 +1145,23 @@ export type ToolStatus_Serialize = {
 	found: boolean,
 	path: string | null,
 	version: string | null,
+};
+
+/**  A finding's text in the language its reader prefers; shown, never published. */
+export type Translation = Translation_Serialize | Translation_Deserialize;
+
+/**  A finding's text in the language its reader prefers; shown, never published. */
+export type Translation_Deserialize = {
+	title: string,
+	body: string,
+	suggestedFix?: string | null,
+};
+
+/**  A finding's text in the language its reader prefers; shown, never published. */
+export type Translation_Serialize = {
+	title: string,
+	body: string,
+	suggestedFix: string | null,
 };
 
 export type Verdict = "APPROVE" | "COMMENT" | "REQUEST_CHANGES";

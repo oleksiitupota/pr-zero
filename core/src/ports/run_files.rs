@@ -21,5 +21,7 @@ pub trait RunFiles: Send + Sync {
     /// Creates the run folder (and the shared session folder) and writes the files into it.
     fn write(&self, run: &RunId, files: &[RunFile]) -> Result<(), RunFilesError>;
     fn read_output(&self, run: &RunId) -> Result<AgentOutput, RunFilesError>;
+    /// Leaves the marker that makes the launch script end the session; a missing folder is fine.
+    fn ask_to_close(&self, run: &RunId) -> Result<(), RunFilesError>;
     fn remove(&self, run: &RunId) -> Result<(), RunFilesError>;
 }

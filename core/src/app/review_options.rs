@@ -11,6 +11,7 @@ use crate::domain::modes::{suggest, ModeFacts};
 use crate::domain::pr::PrRef;
 use crate::domain::review::Mode;
 use crate::domain::roles::{self, Role, RoleLayer, GENERAL, RULES_COMPLIANCE, SECURITY};
+use crate::domain::run::Effort;
 use crate::domain::smart_diff::{self, FileChange, FileClass, SmartDiffSummary};
 use crate::ports::git_host::GitHostError;
 
@@ -53,6 +54,22 @@ pub struct ReviewOptions {
     pub re_review: Option<ReReviewOffer>,
     /// The model the start dialog preselects; none is the agent's own default.
     pub default_model: Option<String>,
+    pub default_effort: Effort,
+    /// The user's own presets, with the roles this pull request can actually use.
+    pub own_presets: Vec<OwnPreset>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct OwnPreset {
+    pub name: String,
+    /// The mode recorded for the run; the output schema knows the built-in ones only.
+    pub mode: Mode,
+    pub role_ids: Vec<String>,
+    pub model: Option<String>,
+    pub effort: Effort,
+    /// The roles are steps done in order.
+    pub sequential: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
@@ -147,6 +164,10 @@ pub async fn review_options(
     });
 
     let count = |items: usize| u32::try_from(items).unwrap_or(u32::MAX);
+    // A preset may name a role this repository does not have, or the rules role without rules.
+    let usable = |id: &String| {
+        context.roles.iter().any(|role| role.id == *id) && (rules_present || id != RULES_COMPLIANCE)
+    };
     let re_review = gather_re_review(deps, pr, Path::new(clone), &context)
         .await
         .map_err(ReviewOptionsError::Failed)?
@@ -194,6 +215,24 @@ pub async fn review_options(
         smart_diff,
         rules_present,
         default_model: settings.model.clone(),
+        default_effort: settings.effort,
+        own_presets: settings
+            .presets
+            .iter()
+            .map(|preset| OwnPreset {
+                name: preset.name.clone(),
+                mode: Mode::Standard,
+                role_ids: preset
+                    .role_ids
+                    .iter()
+                    .filter(|id| usable(id))
+                    .cloned()
+                    .collect(),
+                model: preset.model.clone(),
+                effort: preset.effort,
+                sequential: preset.sequential,
+            })
+            .collect(),
         skipped_role_files: context
             .role_warnings
             .into_iter()
@@ -267,6 +306,7 @@ mod tests {
         );
         assert!(!options.rules_present);
         assert_eq!(options.default_model, None, "nothing chosen in settings");
+        assert!(options.own_presets.is_empty());
         let unavailable: Vec<_> = options
             .roles
             .iter()

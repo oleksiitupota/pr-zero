@@ -785,6 +785,8 @@ pub(crate) mod tests {
             compose: Default::default(),
             posted_url: None,
             model: None,
+            effort: Default::default(),
+            preset: None,
         };
         let mut posted = run.clone();
         posted.pr.number = 1;

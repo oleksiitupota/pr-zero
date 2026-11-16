@@ -5,19 +5,20 @@
 
 <script lang="ts">
   import { commands } from '../../lib/bindings';
-  import { t } from '../../lib/i18n';
+  import { t, tn } from '../../lib/i18n';
   import type { MessageKey } from '../../lib/i18n/en';
   import { modeKey } from '../../lib/i18n/labels';
-  import type { AppError, Mode, PrLookup, PullRequest, ReviewOptions, RoleLayer, RunId } from '../../lib/types';
+  import type { AppError, Effort, Mode, OwnPreset, PreviewFile, PrRef, StartReviewRequest, PrLookup, PullRequest, ReviewOptions, RoleLayer, RunId } from '../../lib/types';
   import ChooseFolder from '../../shared/components/ChooseFolder.svelte';
   import ErrorNotice from '../../shared/components/ErrorNotice.svelte';
+  import EffortPicker from '../../shared/components/EffortPicker.svelte';
   import ModelPicker from '../../shared/components/ModelPicker.svelte';
   import { tip } from '../../shared/actions/tooltip';
   import InfoTip from '../../shared/components/InfoTip.svelte';
 
   type Props = { onopen: (runId: RunId) => void; onback: () => void; request: ReviewRequest | null };
   const { onopen, onback, request }: Props = $props();
-  type Busy = 'lookup' | 'options' | 'start' | null;
+  type Busy = 'lookup' | 'options' | 'preview' | 'start' | null;
 
   const stateKey: Record<PullRequest['state'], MessageKey> = {
     open: 'prStateOpen',
@@ -41,6 +42,10 @@
   let clonePath = $state('');
   let mode = $state<Mode>('standard');
   let model = $state('');
+  let effort = $state<Effort>('auto');
+  let preview = $state<PreviewFile[] | null>(null);
+  /** The name of the chosen preset of the user's own; none for a built-in mode. */
+  let preset = $state<string | null>(null);
   let selectedRoles = $state<string[]>([]);
   let busy = $state<Busy>(null);
   let error = $state<AppError | null>(null);
@@ -87,20 +92,33 @@
     }
     options = result.data;
     model = result.data.defaultModel ?? '';
+    effort = result.data.defaultEffort;
     chooseMode(result.data.suggestedMode);
   }
 
   function reReviewHint(offer: NonNullable<ReviewOptions['reReview']>): string {
-    const comments = `${offer.previousComments} ${t('reReviewComments')}`;
+    const comments = tn('reReviewComments', offer.previousComments);
     if (!offer.changesKnown) {
       return `${t('reReviewRewritten')} · ${comments}`;
     }
-    return `${t('reReviewKnown')}: ${offer.changedRanges} ${t('reReviewRanges')} · ${comments}`;
+    return `${t('reReviewKnown')}: ${tn('reReviewRanges', offer.changedRanges)} · ${comments}`;
   }
 
   function chooseMode(next: Mode) {
     mode = next;
-    selectedRoles = options?.presets.find((preset) => preset.mode === next)?.roleIds ?? [];
+    preset = null;
+    selectedRoles = options?.presets.find((builtIn) => builtIn.mode === next)?.roleIds ?? [];
+    model = options?.defaultModel ?? '';
+    effort = options?.defaultEffort ?? 'auto';
+  }
+
+  /** A preset only fills the dialog in; everything can still be changed before the start. */
+  function choosePreset(own: OwnPreset) {
+    mode = own.mode;
+    preset = own.name;
+    selectedRoles = [...own.roleIds];
+    model = own.model ?? '';
+    effort = own.effort;
   }
 
   // The other way out of "one active run per pull request".
@@ -113,19 +131,33 @@
     await find();
   }
 
+  function startRequest(pr: PrRef): StartReviewRequest {
+    return { pr, mode, roleIds: selectedRoles, clonePath: null, model: model.trim() || null, effort, preset };
+  }
+
+  async function showPreview() {
+    if (!lookup) {
+      return;
+    }
+    busy = 'preview';
+    error = null;
+    const result = await commands.previewPrompt(startRequest(lookup.pullRequest.pr));
+    busy = null;
+    if (result.status === 'ok') {
+      preview = result.data;
+    } else {
+      error = result.error;
+    }
+  }
+
   async function start() {
     if (!lookup) {
       return;
     }
     busy = 'start';
     error = null;
-    const result = await commands.startReview({
-      pr: lookup.pullRequest.pr,
-      mode,
-      roleIds: selectedRoles,
-      clonePath: null,
-      model: model.trim() || null,
-    });
+    preview = null;
+    const result = await commands.startReview(startRequest(lookup.pullRequest.pr));
     busy = null;
     if (result.status === 'ok') {
       onopen(result.data.id);
@@ -159,7 +191,7 @@
         {pr.author} · {t(stateKey[pr.state])}{pr.isDraft ? ` · ${t('prDraft')}` : ''}
       </p>
       <p class="pills">
-        <span class="pill" use:tip={t('sizeHint')}>+{pr.additions} −{pr.deletions} · {pr.changedFiles} {t('prFiles')}</span>
+        <span class="pill" use:tip={t('sizeHint')}>+{pr.additions} −{pr.deletions} · {tn('prFiles', pr.changedFiles)}</span>
         {#if options}
           {@const diff = options.smartDiff}
           <span class="pill" use:tip={t('diffHint')}>
@@ -188,14 +220,24 @@
       <fieldset>
         <legend>{t('modeLabel')}</legend>
         <div class="modes">
-          {#each options.presets as preset (preset.mode)}
-            <label class="mode card" class:chosen={mode === preset.mode}>
-              <input type="radio" name="mode" checked={mode === preset.mode} onchange={() => chooseMode(preset.mode)} />
+          {#each options.presets as builtIn (builtIn.mode)}
+            <label class="mode card" class:chosen={preset === null && mode === builtIn.mode}>
+              <input type="radio" name="mode" checked={preset === null && mode === builtIn.mode} onchange={() => chooseMode(builtIn.mode)} />
               <span class="mode-name">
-                {t(modeKey[preset.mode])}
-                {#if options.suggestedMode === preset.mode}<span class="pill accent" use:tip={t('modeSuggestedHint')}>{t('modeSuggested')}</span>{/if}
+                {t(modeKey[builtIn.mode])}
+                {#if options.suggestedMode === builtIn.mode}<span class="pill accent" use:tip={t('modeSuggestedHint')}>{t('modeSuggested')}</span>{/if}
               </span>
-              <span class="hint">{t(modeAbout[preset.mode])}</span>
+              <span class="hint">{t(modeAbout[builtIn.mode])}</span>
+            </label>
+          {/each}
+          {#each options.ownPresets as own (own.name)}
+            <label class="mode card" class:chosen={preset === own.name}>
+              <input type="radio" name="mode" checked={preset === own.name} onchange={() => choosePreset(own)} />
+              <span class="mode-name">
+                {own.name}
+                <span class="pill">{t(own.sequential ? 'presetSteps' : 'roleLayerPersonal')}</span>
+              </span>
+              <span class="hint">{tn('passes', own.roleIds.length)}</span>
             </label>
           {/each}
         </div>
@@ -216,7 +258,7 @@
                 <span class="role-name">
                   {role.title}
                   {#if layer}<span class="pill">{t(layer)}</span>{/if}
-                  {#if role.matches > 0}<span class="pill accent" use:tip={t('roleMatchesHint')}>{role.matches} {t('roleMatches')}</span>{/if}
+                  {#if role.matches > 0}<span class="pill accent" use:tip={t('roleMatchesHint')}>{tn('roleMatches', role.matches)}</span>{/if}
                 </span>
                 <span class="hint">{role.available ? role.description : t('roleUnavailable')}</span>
               </span>
@@ -230,18 +272,44 @@
 
       <div class="start card">
         <div>
-          <p><strong>{selectedRoles.length} {t('passes')}</strong> <InfoTip text={t('passesHint')} /></p>
+          <p><strong>{tn('passes', selectedRoles.length)}</strong> <InfoTip text={t('passesHint')} /></p>
           <p class="hint">{t('startHint')}</p>
         </div>
         <div class="model">
           <label for="run-model" class="hint">{t('modelLabel')}</label>
           <InfoTip text={t('modelHint')} />
           <ModelPicker id="run-model" bind:value={model} />
+          <label for="run-effort" class="hint">{t('effortLabel')}</label>
+          <InfoTip text={t('effortHint')} />
+          <EffortPicker id="run-effort" bind:value={effort} />
         </div>
+        <button
+          type="button"
+          class="ghost"
+          title={t('previewPromptHint')}
+          onclick={showPreview}
+          disabled={busy !== null || selectedRoles.length === 0}
+        >
+          {busy === 'preview' ? t('previewPromptLoading') : t('previewPrompt')}
+        </button>
         <button type="button" class="primary" onclick={start} disabled={busy !== null || selectedRoles.length === 0}>
           {busy === 'start' ? t('starting') : t('startReview')}
         </button>
       </div>
+      {#if preview}
+        <div class="card preview">
+          <div class="preview-top">
+            <p class="section-title">{t('previewPromptTitle')}</p>
+            <button type="button" class="ghost" onclick={() => (preview = null)}>{t('previewPromptClose')}</button>
+          </div>
+          {#each preview as file, index (file.path)}
+            <details open={index === 0}>
+              <summary class="mono">{file.path}</summary>
+              <pre class="mono">{file.content}</pre>
+            </details>
+          {/each}
+        </div>
+      {/if}
     {:else if busy === 'options'}
       <p class="hint">{t('cloneChecking')}</p>
     {:else}
@@ -387,6 +455,33 @@
     justify-content: space-between;
     align-items: center;
     gap: 16px;
+  }
+
+  .preview {
+    display: grid;
+    gap: 8px;
+  }
+
+  .preview-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+
+  .preview pre {
+    margin: 8px 0 0;
+    padding: 12px;
+    max-height: 420px;
+    overflow: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font-size: 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+  }
+
+  .preview summary {
+    cursor: pointer;
   }
 
   .model {

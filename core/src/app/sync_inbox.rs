@@ -349,6 +349,8 @@ mod tests {
             role_ids: vec!["general".into()],
             clone_path: Some("/code/web".into()),
             model: None,
+            effort: Default::default(),
+            preset: None,
         };
         block_on(start_review(&h.deps, input)).expect("started");
         let mut reviewed = pr("run-pr", sample_pr().number, FETCHED_HEAD);

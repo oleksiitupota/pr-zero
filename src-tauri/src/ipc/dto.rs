@@ -1,5 +1,7 @@
+use pr_zero_core::app::start_review::StartReviewInput;
 use pr_zero_core::domain::pr::{PrRef, Timestamp};
 use pr_zero_core::domain::review::Mode;
+use pr_zero_core::domain::run::Effort;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
@@ -21,6 +23,26 @@ pub struct StartReviewRequest {
     pub clone_path: Option<String>,
     /// The model for this run; omitted for the agent's own default.
     pub model: Option<String>,
+    /// Omitted for the agent's own default.
+    #[serde(default)]
+    pub effort: Effort,
+    /// The user's preset the dialog started from, when one was chosen.
+    #[serde(default)]
+    pub preset: Option<String>,
+}
+
+impl From<StartReviewRequest> for StartReviewInput {
+    fn from(request: StartReviewRequest) -> Self {
+        Self {
+            pr: request.pr,
+            mode: request.mode,
+            role_ids: request.role_ids,
+            clone_path: request.clone_path,
+            model: request.model,
+            effort: request.effort,
+            preset: request.preset,
+        }
+    }
 }
 
 /// How the background polling is doing; the window shows it next to the lists.

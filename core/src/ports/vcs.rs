@@ -59,6 +59,13 @@ pub trait Vcs: Send + Sync {
         at: &Sha,
         dir: &str,
     ) -> Result<Vec<RepoFile>, VcsError>;
+    /// Names of the folders directly inside a folder at a commit; empty when it is missing.
+    async fn list_dirs_at(
+        &self,
+        clone: &Path,
+        at: &Sha,
+        dir: &str,
+    ) -> Result<Vec<String>, VcsError>;
     /// One small text file at a commit; none when it is missing, a link, or too large.
     async fn read_file_at(
         &self,

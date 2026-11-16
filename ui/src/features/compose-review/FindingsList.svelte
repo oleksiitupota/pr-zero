@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { t } from '../../lib/i18n';
+  import { t, tn } from '../../lib/i18n';
   import type { MessageKey } from '../../lib/i18n/en';
   import type { ComposeChange, Decision, FindingView, Severity } from '../../lib/types';
   import { tip } from '../../shared/actions/tooltip';
@@ -105,9 +105,8 @@
     <p class="section-title">{t('findingsTitle')} · {findings.length} <InfoTip text={t('findingsHint')} /></p>
     {#if editable && findings.length > 0}
       <p class="hint">
-        {acceptedCount}
-        {t('acceptedCount')} · {dismissed}
-        {t('dismissedCount')} · <strong>{pending} {t('pendingCount')}</strong>
+        {tn('acceptedCount', acceptedCount)} · {tn('dismissedCount', dismissed)} ·
+        <strong>{tn('pendingCount', pending)}</strong>
       </p>
     {/if}
   </div>

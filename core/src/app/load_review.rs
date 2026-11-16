@@ -37,6 +37,8 @@ pub struct ReviewView {
     /// The review can be edited and published.
     pub can_post: bool,
     pub summary: String,
+    /// The agent's summary in the reading language; shown next to the summary, never published.
+    pub summary_translation: Option<String>,
     pub findings: Vec<FindingView>,
     pub rejected: Vec<RejectedFinding>,
     /// What the app would pick from the accepted findings; never published without a click.
@@ -143,6 +145,7 @@ pub async fn load_review(deps: &Deps, run_id: &RunId) -> Result<ReviewView, Load
         active: run.status.is_active(),
         can_post: run.status == RunStatus::Ready,
         summary: String::new(),
+        summary_translation: None,
         findings: Vec::new(),
         rejected: Vec::new(),
         suggested_verdict: Verdict::Comment,
@@ -187,6 +190,7 @@ pub async fn load_review(deps: &Deps, run_id: &RunId) -> Result<ReviewView, Load
             view.previous = previous;
             view.finished = true;
             view.summary = state.summary(&review).to_owned();
+            view.summary_translation = review.summary_translation.clone();
             view.suggested_verdict = compose::suggested_verdict(&review, state, limits);
             view.verdict = compose::effective_verdict(&review, state, limits);
             view.accepted_count = compose::accepted_count(&review, state);
@@ -235,6 +239,8 @@ mod tests {
             role_ids: vec!["general".into()],
             clone_path: Some("/code/web".into()),
             model: None,
+            effort: Default::default(),
+            preset: None,
         };
         block_on(start_review(&h.deps, input)).expect("started").id
     }

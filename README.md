@@ -71,6 +71,20 @@ The builds are not signed with a paid certificate, so both systems warn on first
   Both are read from the **base branch**, so a pull request cannot weaken its own review.
 - Mode thresholds: `assets/modes.yaml` documents the keys. Override them per repository in
   `.review/modes.yaml` (base branch again) or for yourself in `<app config folder>/modes.yaml`.
+- All of your own files can be edited in Settings: **Your own reviews** (change a built-in role, add one,
+  go back to the original), **When to suggest which review** (the thresholds) and **My instructions**
+  (text added to every review). **Preview** in the start dialog shows what Claude will be given.
+- **Your own review presets** (Settings): a named set of roles, model, effort and extra instructions,
+  offered in the start dialog next to Quick / Standard / Deep.
+- A role can be a folder: `roles/<name>/ROLE.md` plus `references/*.md` (yours, or `.review/roles/` of the
+  repository). A preset can run its roles as steps, one after another; each step leaves notes in `steps/`
+  of the run folder for the next ones.
+- The app speaks 13 languages (Settings → Language of the app); findings have their own language setting.
+  **Language I read findings in** adds a translation shown only in the app; the pull request gets the
+  findings in the language they are written in.
+- **Effort** (Claude default / low / medium / high / extra high) is chosen next to the model, per review
+  or as a default in Settings.
+- The terminal of a review closes by itself once the review is ready, given up or timed out.
 
 ## Settings worth knowing
 

@@ -39,7 +39,7 @@ Write `summary` and the title and body of every finding in English.
 
 # Output
 Write `review.json` in the run folder. It must follow `review.schema.json` from the same folder, with:
-- `schemaVersion`: 1, `runId`: "ab12cd34", `mode`: "standard", `roles`: ["general", "security"]
+- `schemaVersion`: 2, `runId`: "ab12cd34", `mode`: "standard", `roles`: ["general", "security"]
 - `pr`: {"repo": "acme/web", "number": 42, "headSha": "a7a304b0c1"}
 
 `file` is the path from the repository root. `startLine`..`endLine` are line numbers of the NEW version of the file and must be lines that appear in `diff/*.patch`; a finding that points anywhere else is discarded. `summary` says what you checked and the overall picture in a few sentences. Zero findings is a valid result.

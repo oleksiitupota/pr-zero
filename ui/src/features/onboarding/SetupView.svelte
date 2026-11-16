@@ -1,6 +1,6 @@
 <script lang="ts">
   import { commands } from '../../lib/bindings';
-  import { t } from '../../lib/i18n';
+  import { t, tn } from '../../lib/i18n';
   import type { MessageKey } from '../../lib/i18n/en';
   import { errorKey } from '../../lib/i18n/labels';
   import type { AppError, EnvironmentReport, ToolStatus } from '../../lib/types';
@@ -126,7 +126,7 @@
           {finding ? t('settingsFinding') : t('settingsFindClones')}
         </button>
       </div>
-      {#if knownClones !== null}<p class="hint">{knownClones} {t('setupClonesFound')}</p>{/if}
+      {#if knownClones !== null}<p class="hint">{tn('setupClonesFound', knownClones)}</p>{/if}
     </div>
 
     <label class="check">

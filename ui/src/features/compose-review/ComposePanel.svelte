@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { t } from '../../lib/i18n';
+  import { t, tn } from '../../lib/i18n';
   import type { ComposeChange, ReviewView } from '../../lib/types';
   import { tip } from '../../shared/actions/tooltip';
 
@@ -42,8 +42,7 @@
     {#if view.drift.kind === 'commitsAdded'}
       <p>
         <strong>
-          {view.drift.count}{view.drift.orMore ? ` ${t('driftAddedOrMore')}` : ''}
-          {t('driftAddedTitle')}
+          {tn('driftAddedTitle', view.drift.count, `${view.drift.count}${view.drift.orMore ? '+' : ''}`)}
         </strong>
       </p>
       <p class="hint">{t('driftAddedHint')}</p>
@@ -63,6 +62,9 @@
 <div class="card summary">
   <label for="review-summary" class="section-title">{t('summaryTitle')}</label>
   <p class="hint">{t('summaryHint')}</p>
+  {#if view.summaryTranslation}
+    <p class="hint"><strong>{t('findingTranslation')}:</strong> {view.summaryTranslation}</p>
+  {/if}
   <textarea id="review-summary" bind:value={summary} rows="3" onblur={saveSummary}></textarea>
 </div>
 

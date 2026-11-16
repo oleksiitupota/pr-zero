@@ -8,6 +8,9 @@ use super::smart_diff::FileClass;
 pub const GENERAL: &str = "general";
 pub const SECURITY: &str = "security";
 pub const RULES_COMPLIANCE: &str = "rules-compliance";
+/// A role kept as a folder: its prompt file, and the folder of files it refers to.
+pub const ROLE_FILE: &str = "ROLE.md";
+pub const ROLE_REFERENCES_DIR: &str = "references";
 
 /// Where a role comes from; a later layer overrides an earlier one with the same id.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, specta::Type)]
@@ -29,6 +32,20 @@ pub struct Role {
     pub paths: Vec<String>,
     /// The prompt text, without the header.
     pub body: String,
+    /// Files the role refers to; they travel with it into the run folder.
+    pub references: Vec<RoleReference>,
+}
+
+/// A file that belongs to a role kept as a folder: a template, rules, an example.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RoleReference {
+    pub name: String,
+    pub text: String,
+}
+
+/// A reference becomes a file in the run folder, so its name must be a plain file name.
+fn is_plain_file_name(name: &str) -> bool {
+    !name.is_empty() && !name.starts_with('.') && !name.contains(['/', '\\', '\0'])
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -57,6 +74,7 @@ pub fn parse(layer: RoleLayer, text: &str) -> Result<Role, RoleParseError> {
             .map_or("", |(_, after)| after)
             .trim_start()
             .to_owned(),
+        references: Vec::new(),
     };
     for line in header.lines() {
         if let Some(item) = line.trim_start().strip_prefix("- ") {
@@ -85,6 +103,8 @@ pub struct RoleSource {
     pub layer: RoleLayer,
     pub name: String,
     pub text: String,
+    /// The other files of a role kept as a folder.
+    pub references: Vec<RoleReference>,
 }
 
 /// A role file that could not be used; the review goes on without it.
@@ -102,7 +122,12 @@ pub fn resolve(sources: &[RoleSource]) -> (Vec<Role>, Vec<RoleWarning>) {
     let mut warnings = Vec::new();
     for source in ordered {
         match parse(source.layer, &source.text) {
-            Ok(role) => {
+            Ok(mut role) => {
+                let named = source.references.iter();
+                role.references = named
+                    .filter(|reference| is_plain_file_name(&reference.name))
+                    .cloned()
+                    .collect();
                 roles.insert(role.id.clone(), role);
             }
             Err(error) => warnings.push(RoleWarning {
@@ -112,6 +137,66 @@ pub fn resolve(sources: &[RoleSource]) -> (Vec<Role>, Vec<RoleWarning>) {
         }
     }
     (roles.into_values().collect(), warnings)
+}
+
+/// The file a role with this id comes from in one layer.
+pub fn source_of<'a>(
+    sources: &'a [RoleSource],
+    layer: RoleLayer,
+    id: &str,
+) -> Option<&'a RoleSource> {
+    sources
+        .iter()
+        .filter(|source| source.layer == layer)
+        .find(|source| parse(layer, &source.text).is_ok_and(|role| role.id == id))
+}
+
+const NEW_ROLE_ID: &str = "my-focus";
+
+/// The id for a new role of one's own: the first one no role has yet.
+pub fn free_id(taken: &[Role]) -> String {
+    let used = |id: &str| taken.iter().any(|role| role.id == id);
+    let mut number = 1_u32;
+    loop {
+        let id = match number {
+            1 => NEW_ROLE_ID.to_owned(),
+            _ => format!("{NEW_ROLE_ID}-{number}"),
+        };
+        if !used(&id) {
+            return id;
+        }
+        number += 1;
+    }
+}
+
+/// A starting point for a role of one's own; it keeps the conventions the shipped roles follow.
+pub fn starter(id: &str) -> String {
+    format!(
+        "---
+id: {id}
+title: My focus area
+description: What this pass looks for, in a few words
+paths:
+  - \"**/*example*/**\"
+---
+# Role
+You are a senior engineer reviewing a pull request. Say here what this pass looks for and what it
+leaves to the other passes. The `paths` above are globs over changed files: when one matches, this
+focus area is ticked for you. Rename the file and the `id` together if you like.
+
+# What to look for
+- Replace this list with your own checks.
+
+# Quality bar
+- Only flag issues introduced or worsened by this diff, each with a concrete mechanism.
+- If you find nothing significant, return an empty findings list.
+
+# Severity — use exactly these three levels
+- **CRITICAL** — blocks merge: a breach, data loss, wrong results, a crash or a broken contract.
+- **WARNING** — a real problem worth fixing that does not block.
+- **SUGGESTION** — a minor improvement.
+"
+    )
 }
 
 /// A changed file as role preselection sees it.
@@ -240,8 +325,71 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_new_role_starts_from_a_valid_file_with_a_free_id() {
+        let role = |id: &str| parse(RoleLayer::Personal, &starter(id)).expect("starter parses");
+        assert_eq!(free_id(&[]), "my-focus");
+        assert_eq!(
+            free_id(&[role("my-focus"), role("my-focus-2")]),
+            "my-focus-3"
+        );
+        let parsed = role("my-focus-3");
+        assert_eq!(parsed.paths, vec!["**/*example*/**"]);
+        assert!(parsed.body.starts_with("# Role") && parsed.body.contains("CRITICAL"));
+    }
+
+    #[test]
+    fn finds_the_file_of_a_role_in_one_layer() {
+        let sources = [
+            source(RoleLayer::BuiltIn, "built-in/broken.md", "no header"),
+            source(
+                RoleLayer::BuiltIn,
+                "built-in/a.md",
+                "---\nid: a\n---\nshipped",
+            ),
+            source(
+                RoleLayer::Personal,
+                "personal/mine.md",
+                "---\nid: a\n---\nmine",
+            ),
+        ];
+        let name = |layer, id| source_of(&sources, layer, id).map(|found| found.name.as_str());
+        assert_eq!(name(RoleLayer::BuiltIn, "a"), Some("built-in/a.md"));
+        assert_eq!(name(RoleLayer::Personal, "a"), Some("personal/mine.md"));
+        assert_eq!(name(RoleLayer::Repo, "a"), None);
+        assert_eq!(name(RoleLayer::BuiltIn, "b"), None);
+    }
+
+    #[test]
+    fn a_role_folder_brings_its_plainly_named_references() {
+        let reference = |name: &str| RoleReference {
+            name: name.into(),
+            text: "text".into(),
+        };
+        let mut folder = source(
+            RoleLayer::Personal,
+            "personal/qa/ROLE.md",
+            "---\nid: qa\n---\nx",
+        );
+        folder.references = vec![
+            reference("rules.md"),
+            reference("../escape.md"),
+            reference(".hidden.md"),
+            reference("a\\b.md"),
+        ];
+        let (roles, warnings) = resolve(&[folder]);
+        assert!(warnings.is_empty());
+        let names: Vec<&str> = roles[0]
+            .references
+            .iter()
+            .map(|r| r.name.as_str())
+            .collect();
+        assert_eq!(names, vec!["rules.md"]);
+    }
+
     fn source(layer: RoleLayer, name: &str, text: &str) -> RoleSource {
         RoleSource {
+            references: Vec::new(),
             layer,
             name: name.into(),
             text: text.into(),

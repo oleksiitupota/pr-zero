@@ -13,8 +13,8 @@ use crate::ports::store::StoreError;
 
 const KEY: &str = "runs";
 /// Version 2 added the human's decisions, the own-PR mark and the published review link;
-/// version 3 the output fingerprint, version 4 the model.
-const SCHEMA_VERSION: u32 = 4;
+/// version 3 the output fingerprint, version 4 the model, version 5 the effort and the preset.
+const SCHEMA_VERSION: u32 = 5;
 /// Older documents only lack fields that have defaults, so reading them is the migration.
 const OLDEST_READABLE_VERSION: u32 = 1;
 
@@ -117,12 +117,12 @@ mod tests {
 
         apply_event(&h.deps, &run.id, RunEvent::MarkedFailed, |_| {}).expect("saved");
         let saved = h.deps.store.load(KEY).expect("load").expect("document");
-        assert!(saved.contains(r#""schemaVersion":4"#), "{saved}");
+        assert!(saved.contains(r#""schemaVersion":5"#), "{saved}");
     }
 
     #[test]
     fn refuses_unknown_versions_and_broken_documents() {
-        for document in [r#"{"schemaVersion":5,"items":{}}"#, "{ broken"] {
+        for document in [r#"{"schemaVersion":6,"items":{}}"#, "{ broken"] {
             let h = harness();
             h.deps.store.save(KEY, document).expect("seed");
             assert_eq!(all(&h.deps), Err(StateError::Corrupt(KEY)), "{document}");

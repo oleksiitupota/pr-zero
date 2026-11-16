@@ -1,7 +1,7 @@
 //! In-memory stand-ins for the ports, for use case tests.
 
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicI64, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -304,6 +304,26 @@ impl Vcs for FakeVcs {
             .unwrap_or_default())
     }
 
+    async fn list_dirs_at(
+        &self,
+        _clone: &Path,
+        _at: &Sha,
+        dir: &str,
+    ) -> Result<Vec<String>, VcsError> {
+        // A folder is known by the files recorded somewhere below it.
+        let prefix = format!("{dir}/");
+        let mut names: Vec<String> = Vec::new();
+        for known in self.dirs.lock().expect("lock").keys() {
+            let below = known
+                .strip_prefix(&prefix)
+                .and_then(|rest| rest.split('/').next());
+            if let Some(name) = below.filter(|name| !names.iter().any(|n| n == name)) {
+                names.push(name.to_owned());
+            }
+        }
+        Ok(names)
+    }
+
     async fn remove_worktree(&self, _clone: &Path, path: &Path) -> Result<(), VcsError> {
         self.record("remove-worktree", path.display().to_string())
     }
@@ -329,6 +349,8 @@ impl TerminalLauncher for FakeTerminal {
 pub struct FakeRunFiles {
     pub written: Mutex<BTreeMap<String, Vec<RunFile>>>,
     pub output: Mutex<BTreeMap<String, AgentOutput>>,
+    /// Runs whose session was asked to end.
+    pub closed: Mutex<Vec<String>>,
     pub fail_at: FailAt,
 }
 
@@ -402,13 +424,27 @@ impl RunFiles for FakeRunFiles {
             .unwrap_or(empty))
     }
 
+    fn ask_to_close(&self, run: &RunId) -> Result<(), RunFilesError> {
+        self.closed
+            .lock()
+            .expect("lock")
+            .push(run.as_str().to_owned());
+        Ok(())
+    }
+
     fn remove(&self, run: &RunId) -> Result<(), RunFilesError> {
         self.written.lock().expect("lock").remove(run.as_str());
         Ok(())
     }
 }
 
-pub struct FakeCatalog;
+#[derive(Default)]
+pub struct FakeCatalog {
+    /// Role files of the user's own: file name and text.
+    pub files: Mutex<Vec<(String, String)>>,
+    /// The user's own modes file.
+    pub modes: Mutex<Option<String>>,
+}
 
 impl RoleCatalog for FakeCatalog {
     fn role_sources(&self) -> Result<Vec<RoleSource>, RoleCatalogError> {
@@ -431,14 +467,40 @@ impl RoleCatalog for FakeCatalog {
                 include_str!("../../../assets/roles/rules-compliance.md"),
             ),
         ];
-        Ok(built_in
+        let mut sources: Vec<RoleSource> = built_in
             .iter()
             .map(|(name, text)| RoleSource {
                 layer: RoleLayer::BuiltIn,
                 name: format!("built-in/{name}.md"),
                 text: (*text).to_owned(),
+                references: Vec::new(),
             })
-            .collect())
+            .collect();
+        let files = self.files.lock().expect("lock");
+        sources.extend(files.iter().map(|(name, text)| RoleSource {
+            layer: RoleLayer::Personal,
+            name: format!("personal/{name}"),
+            text: text.clone(),
+            references: Vec::new(),
+        }));
+        Ok(sources)
+    }
+
+    fn save_personal_role(&self, file_name: &str, text: &str) -> Result<(), RoleCatalogError> {
+        let mut files = self.files.lock().expect("lock");
+        files.retain(|(name, _)| name != file_name);
+        files.push((file_name.to_owned(), text.to_owned()));
+        Ok(())
+    }
+
+    fn remove_personal_role(&self, file_name: &str) -> Result<(), RoleCatalogError> {
+        let mut files = self.files.lock().expect("lock");
+        files.retain(|(name, _)| name != file_name);
+        Ok(())
+    }
+
+    fn personal_roles_dir(&self) -> Result<PathBuf, RoleCatalogError> {
+        Ok(PathBuf::from("/config/roles"))
     }
 
     fn built_in_modes(&self) -> String {
@@ -446,7 +508,12 @@ impl RoleCatalog for FakeCatalog {
     }
 
     fn personal_modes(&self) -> Result<Option<String>, RoleCatalogError> {
-        Ok(None)
+        Ok(self.modes.lock().expect("lock").clone())
+    }
+
+    fn save_personal_modes(&self, text: Option<&str>) -> Result<(), RoleCatalogError> {
+        *self.modes.lock().expect("lock") = text.map(str::to_owned);
+        Ok(())
     }
 
     fn session_settings_template(&self) -> Result<String, RoleCatalogError> {
@@ -501,6 +568,7 @@ pub struct Harness {
     pub terminal: Arc<FakeTerminal>,
     pub run_files: Arc<FakeRunFiles>,
     pub notifier: Arc<FakeNotifier>,
+    pub roles: Arc<FakeCatalog>,
     /// The current time of the fake clock, in milliseconds.
     pub now: Arc<AtomicI64>,
 }
@@ -527,12 +595,13 @@ pub fn harness_at(start: i64) -> Harness {
     let terminal = Arc::new(FakeTerminal::default());
     let run_files = Arc::new(FakeRunFiles::default());
     let store = Arc::new(FakeStore::default());
+    let roles = Arc::new(FakeCatalog::default());
     let deps = Deps {
         git_host: git_host.clone(),
         vcs: vcs.clone(),
         terminal: terminal.clone(),
         run_files: run_files.clone(),
-        roles: Arc::new(FakeCatalog),
+        roles: roles.clone(),
         store,
         clock: Arc::new(ManualClock(now.clone())),
         run_ids: Arc::new(SeqRunIds::default()),
@@ -545,6 +614,7 @@ pub fn harness_at(start: i64) -> Harness {
         drift_cache: Mutex::default(),
     };
     Harness {
+        roles,
         deps,
         git_host,
         vcs,

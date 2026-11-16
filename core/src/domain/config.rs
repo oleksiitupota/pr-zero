@@ -45,6 +45,11 @@ pub struct Config {
     pub refresh_after_post_secs: Vec<u64>,
     /// The largest finding count the progress display believes; the file is untrusted.
     pub max_progress_findings: u32,
+    /// The longest text of the user's own instructions that is kept.
+    pub max_instructions_chars: usize,
+    /// Review presets of the user's own: how many, and how long a name may be.
+    pub max_presets: usize,
+    pub max_preset_name_chars: usize,
 }
 
 impl Default for Config {
@@ -73,6 +78,9 @@ impl Default for Config {
             tray_label_chars: 60,
             refresh_after_post_secs: vec![0, 5, 20],
             max_progress_findings: 500,
+            max_instructions_chars: 4000,
+            max_presets: 12,
+            max_preset_name_chars: 40,
         }
     }
 }

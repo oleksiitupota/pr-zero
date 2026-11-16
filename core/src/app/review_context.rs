@@ -10,7 +10,10 @@ use crate::domain::modes;
 use crate::domain::pr::PrRef;
 use crate::domain::pr::Sha;
 use crate::domain::rereview::{self, ChangedRange, PreviousThread};
-use crate::domain::roles::{self, ChangedPath, Role, RoleLayer, RoleSource, RoleWarning};
+use crate::domain::roles::{
+    self, ChangedPath, Role, RoleLayer, RoleReference, RoleSource, RoleWarning, ROLE_FILE,
+    ROLE_REFERENCES_DIR,
+};
 use crate::domain::run_folder::RuleFile;
 use crate::domain::smart_diff::classify;
 use crate::ports::vcs::FetchedPr;
@@ -82,7 +85,43 @@ pub(crate) async fn gather(
         layer: RoleLayer::Repo,
         name: format!("{REPO_ROLES_DIR}/{}", file.name),
         text: file.text,
+        references: Vec::new(),
     }));
+    let role_folders = deps
+        .vcs
+        .list_dirs_at(clone, &fetched.base, REPO_ROLES_DIR)
+        .await
+        .map_err(|e| text(&e))?;
+    for folder in role_folders {
+        let role_file = format!("{REPO_ROLES_DIR}/{folder}/{ROLE_FILE}");
+        let role_text = deps
+            .vcs
+            .read_file_at(clone, &fetched.base, &role_file)
+            .await
+            .map_err(|e| text(&e))?;
+        // A folder without the role file is something else.
+        let Some(role_text) = role_text else {
+            continue;
+        };
+        let references_dir = format!("{REPO_ROLES_DIR}/{folder}/{ROLE_REFERENCES_DIR}");
+        let references = deps
+            .vcs
+            .read_dir_at(clone, &fetched.base, &references_dir)
+            .await
+            .map_err(|e| text(&e))?;
+        sources.push(RoleSource {
+            layer: RoleLayer::Repo,
+            name: role_file,
+            text: role_text,
+            references: references
+                .into_iter()
+                .map(|file| RoleReference {
+                    name: file.name,
+                    text: file.text,
+                })
+                .collect(),
+        });
+    }
     let (roles, role_warnings) = roles::resolve(&sources);
 
     let mut rules = Vec::new();

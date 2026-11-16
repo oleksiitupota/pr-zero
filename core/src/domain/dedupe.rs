@@ -73,6 +73,7 @@ mod tests {
             body: format!("from {role}"),
             suggested_fix: None,
             same_place: false,
+            translation: None,
         }
     }
 

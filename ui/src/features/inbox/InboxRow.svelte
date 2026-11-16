@@ -1,6 +1,6 @@
 <script lang="ts">
   import { formatAge } from '../../lib/format';
-  import { t } from '../../lib/i18n';
+  import { t, tn } from '../../lib/i18n';
   import { reviewStateKey } from '../../lib/i18n/labels';
   import type { InboxItem, RunId } from '../../lib/types';
   import Icon from '../../shared/components/Icon.svelte';
@@ -32,7 +32,7 @@
     if (status.kind === 'notReviewed') {
       return t('reviewNone');
     }
-    return `${t('reviewDone')} ${t(reviewStateKey[status.state])}`;
+    return t(reviewStateKey[status.state]);
   });
   const commitsText = $derived.by(() => {
     const after = item.commitsAfter;
@@ -42,7 +42,7 @@
     if (after.kind === 'rewritten') {
       return t('commitsRewritten');
     }
-    return `${after.count}${after.kind === 'atLeast' ? '+' : ''} ${t('commitsAfter')}`;
+    return tn('commitsAfter', after.count, `${after.count}${after.kind === 'atLeast' ? '+' : ''}`);
   });
 </script>
 
@@ -60,7 +60,7 @@
         <span class="added">+{item.additions}</span>
         <span class="removed">−{item.deletions}</span>
       </span>
-      <span>{item.changedFiles} {t('rowFiles')}</span>
+      <span>{tn('rowFiles', item.changedFiles)}</span>
       {#if item.smartDiff}
         {@const diff = item.smartDiff}
         <span>·</span>

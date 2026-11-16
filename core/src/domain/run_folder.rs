@@ -6,6 +6,7 @@ use super::prompt::{self, PromptInput};
 use super::rereview::{self, ChangedRange, PreviousThread};
 use super::review;
 use super::roles::Role;
+use super::run::Effort;
 use super::session_settings::{self, TemplateError};
 use super::smart_diff::{classify, FileClass};
 
@@ -14,9 +15,12 @@ pub const SETTINGS_FILE: &str = "session-settings.json";
 pub const SCHEMA_FILE: &str = "review.schema.json";
 pub const REVIEW_FILE: &str = "review.json";
 pub const DONE_FILE: &str = "DONE";
+/// Written by the app once the session is no longer needed; the launch script ends the agent then.
+pub const CLOSE_FILE: &str = "CLOSE";
 /// Rewritten by the agent after each role; only counts are ever read from it.
 pub const PROGRESS_FILE: &str = "progress.json";
 pub const PROJECT_NOTES_FILE: &str = "context/CLAUDE.md";
+pub const INSTRUCTIONS_FILE: &str = "context/instructions.md";
 pub const PREVIOUS_FILE: &str = "previous.json";
 
 /// What a re-review adds to the run folder.
@@ -51,8 +55,11 @@ pub struct RunFolderInput<'a> {
     pub settings_template: &'a str,
     /// None leaves the model to the agent's own default.
     pub model: Option<&'a str>,
+    pub effort: Effort,
     /// The base branch's `CLAUDE.md`, when it has one.
     pub project_notes: Option<&'a str>,
+    /// The user's own instructions, when they have any.
+    pub instructions: Option<&'a str>,
 }
 
 pub fn plan(input: &RunFolderInput<'_>, config: &Config) -> Result<Vec<RunFile>, TemplateError> {
@@ -69,15 +76,24 @@ pub fn plan(input: &RunFolderInput<'_>, config: &Config) -> Result<Vec<RunFile>,
                 input.prompt.run_dir,
                 input.prompt.worktree,
                 input.model,
+                input.effort,
+                input.prompt.sequential,
             )?,
         ),
         file(SCHEMA_FILE, review::schema_json()),
     ];
     for role in input.roles {
         files.push(file(&format!("roles/{}.md", role.id), role.body.clone()));
+        for reference in &role.references {
+            let path = format!("roles/{}/references/{}", role.id, reference.name);
+            files.push(file(&path, reference.text.clone()));
+        }
     }
     if let Some(notes) = input.project_notes {
         files.push(file(PROJECT_NOTES_FILE, notes.to_owned()));
+    }
+    if let Some(instructions) = input.instructions {
+        files.push(file(INSTRUCTIONS_FILE, instructions.to_owned()));
     }
     for rule in input.rules {
         files.push(file(&format!("rules/{}", rule.path), rule.text.clone()));
@@ -214,7 +230,9 @@ mod tests {
             diff: &diff,
             settings_template: TEMPLATE,
             model: None,
+            effort: Default::default(),
             project_notes: None,
+            instructions: None,
         };
         plan(&input, &Config::default()).expect("plan")
     }
@@ -299,7 +317,9 @@ mod tests {
             diff: &diff,
             settings_template: TEMPLATE,
             model: None,
+            effort: Default::default(),
             project_notes: None,
+            instructions: None,
         };
         let files = plan(&input, &Config::default()).expect("plan");
         assert_eq!(

@@ -61,6 +61,8 @@ mod tests {
             role_ids: vec!["general".into()],
             clone_path: Some("/code/web".into()),
             model: None,
+            effort: Default::default(),
+            preset: None,
         };
         let run = block_on(start_review(&h.deps, input)).expect("started").id;
         let finding = finding_id("src/users/service.ts", 13, 13, "SQL injection in findUser");
@@ -99,6 +101,8 @@ mod tests {
             role_ids: vec!["general".into()],
             clone_path: Some("/code/web".into()),
             model: None,
+            effort: Default::default(),
+            preset: None,
         };
         let run = block_on(start_review(&h.deps, input)).expect("started").id;
         let original = REVIEW.replace("ab12cd34", run.as_str());

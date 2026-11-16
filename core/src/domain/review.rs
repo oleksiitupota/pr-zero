@@ -8,7 +8,8 @@ use super::config::Config;
 use super::pr::{RunId, Sha};
 use super::rereview::{PreviousStatus, PreviousStatusKind};
 
-pub const SCHEMA_VERSION: u32 = 1;
+/// Version 2 added the optional translation for reading; version 1 files read the same way.
+pub const SCHEMA_VERSION: u32 = 2;
 const DEFAULT_ROLE: &str = "general";
 
 /// Shape the agent is asked to write. Only used to generate the JSON Schema; reading is lenient.
@@ -22,6 +23,8 @@ pub struct AgentReview {
     pub roles: Vec<String>,
     pub summary: String,
     pub findings: Vec<AgentFinding>,
+    /// The summary in the reviewer's reading language, when the prompt asks for one.
+    pub summary_translation: Option<String>,
     /// Re-review only: what became of each earlier comment from `previous.json`.
     pub previous: Option<Vec<AgentPreviousStatus>>,
 }
@@ -56,6 +59,25 @@ pub struct AgentFinding {
     pub end_line: u32,
     pub title: String,
     /// Markdown: the mechanism of the problem.
+    pub body: String,
+    pub suggested_fix: Option<String>,
+    /// The same finding in the reviewer's reading language, when the prompt asks for one.
+    pub translation: Option<AgentTranslation>,
+}
+
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentTranslation {
+    pub title: String,
+    pub body: String,
+    pub suggested_fix: Option<String>,
+}
+
+/// A finding's text in the language its reader prefers; shown, never published.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct Translation {
+    pub title: String,
     pub body: String,
     pub suggested_fix: Option<String>,
 }
@@ -129,6 +151,8 @@ pub struct Finding {
     pub suggested_fix: Option<String>,
     /// Another finding touches the same lines; the human decides whether they overlap.
     pub same_place: bool,
+    /// For reading only; what is published is the text above.
+    pub translation: Option<Translation>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
@@ -153,6 +177,7 @@ pub struct RejectedFinding {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ValidReview {
     pub summary: String,
+    pub summary_translation: Option<String>,
     pub findings: Vec<Finding>,
     pub rejected: Vec<RejectedFinding>,
     /// Judgements on earlier comments; empty outside a re-review.
@@ -250,6 +275,7 @@ pub fn validate(
     }
     Ok(ValidReview {
         summary: text(&value, "summary").unwrap_or_default(),
+        summary_translation: text(&value, "summaryTranslation"),
         findings,
         rejected,
         previous: read_previous(&value),
@@ -368,6 +394,16 @@ fn read_finding(item: &Value, config: &Config) -> Result<Finding, &'static str> 
         body,
         suggested_fix: text(item, "suggestedFix"),
         same_place: false,
+        translation: item.get("translation").and_then(read_translation),
+    })
+}
+
+/// A translation that lacks its title or body is left out; the finding itself stays.
+fn read_translation(item: &Value) -> Option<Translation> {
+    Some(Translation {
+        title: text(item, "title")?,
+        body: text(item, "body")?,
+        suggested_fix: text(item, "suggestedFix"),
     })
 }
 
@@ -442,6 +478,44 @@ mod tests {
         assert_eq!(finding.severity, Severity::Critical);
         assert_eq!((finding.start_line, finding.end_line), (4, 6));
         assert_eq!(finding.suggested_fix.as_deref(), Some("Use params."));
+    }
+
+    #[test]
+    fn keeps_a_translation_for_reading_and_drops_a_broken_one() {
+        let finding = |extra: &str| {
+            format!(
+                r#"{{"severity":"WARNING","file":"a.ts","startLine":1,"title":"T","body":"B"{extra}}}"#
+            )
+        };
+        let raw = format!(
+            "{{{HEADER},\"summaryTranslation\":\"Все гаразд\",\"findings\":[{},{},{}]}}",
+            finding(
+                r#","translation":{"title":"Заголовок","body":"Текст","suggestedFix":"Виправ"}"#
+            ),
+            finding(r#","startLine":2,"translation":{"title":"Лише заголовок"}"#),
+            finding(r#","startLine":3"#),
+        );
+        let valid = check(&raw).expect("valid");
+        assert_eq!(valid.summary_translation.as_deref(), Some("Все гаразд"));
+        assert_eq!(
+            valid.findings.len(),
+            3,
+            "a broken translation never costs a finding"
+        );
+        let first = valid.findings[0].translation.as_ref().expect("translated");
+        assert_eq!(
+            (
+                first.title.as_str(),
+                first.body.as_str(),
+                first.suggested_fix.as_deref()
+            ),
+            ("Заголовок", "Текст", Some("Виправ"))
+        );
+        assert_eq!(
+            valid.findings[0].title, "T",
+            "what is published stays as written"
+        );
+        assert!(valid.findings[1].translation.is_none() && valid.findings[2].translation.is_none());
     }
 
     #[test]

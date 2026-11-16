@@ -38,6 +38,11 @@ pub struct Run {
     /// The model the session was started with; none means the agent's own default.
     #[serde(default)]
     pub model: Option<String>,
+    #[serde(default)]
+    pub effort: Effort,
+    /// The user's preset the review was started from, by name.
+    #[serde(default)]
+    pub preset: Option<String>,
 }
 
 /// Folder paths are derived from the run id and never stored.
@@ -113,6 +118,40 @@ pub fn model_name(text: &str) -> Option<String> {
     plausible.then(|| name.to_owned())
 }
 
+/// How hard the agent thinks; the level names are the agent's own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "lowercase")]
+pub enum Effort {
+    /// Left to the agent's own default.
+    #[default]
+    Auto,
+    Low,
+    Medium,
+    High,
+    Xhigh,
+}
+
+impl Effort {
+    pub const ALL: [Effort; 5] = [
+        Effort::Auto,
+        Effort::Low,
+        Effort::Medium,
+        Effort::High,
+        Effort::Xhigh,
+    ];
+
+    /// The value for the agent's settings; none when the agent decides.
+    pub fn level(self) -> Option<&'static str> {
+        match self {
+            Effort::Auto => None,
+            Effort::Low => Some("low"),
+            Effort::Medium => Some("medium"),
+            Effort::High => Some("high"),
+            Effort::Xhigh => Some("xhigh"),
+        }
+    }
+}
+
 /// A structured command: quoting happens only where the launch script is written.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Launch {
@@ -180,6 +219,24 @@ pub fn trial_launch(spec: &AgentSpec, layout: &DataLayout) -> Launch {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn effort_levels_use_the_agents_names() {
+        let levels: Vec<Option<&str>> = Effort::ALL.iter().map(|effort| effort.level()).collect();
+        assert_eq!(
+            levels,
+            vec![
+                None,
+                Some("low"),
+                Some("medium"),
+                Some("high"),
+                Some("xhigh")
+            ]
+        );
+        assert_eq!(Effort::default(), Effort::Auto);
+        let stored = serde_json::to_string(&Effort::Xhigh).expect("serializes");
+        assert_eq!(stored, "\"xhigh\"");
+    }
 
     #[test]
     fn accepts_aliases_and_full_model_names_only() {

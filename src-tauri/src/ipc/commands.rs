@@ -7,12 +7,15 @@ use pr_zero_core::app::ingest_review::ingest_review;
 use pr_zero_core::app::list_runs::{list_runs as list_runs_use_case, RunSummary};
 use pr_zero_core::app::load_review::{load_review as load_review_use_case, ReviewView};
 use pr_zero_core::app::lookup_pr::{lookup_pr as lookup_pr_use_case, PrLookup};
+use pr_zero_core::app::personal_modes::{self, ModeSettings};
+use pr_zero_core::app::personal_roles::{self, RoleDraft, RoleList};
 use pr_zero_core::app::post_review::post_review as post_review_use_case;
+use pr_zero_core::app::preview_prompt::{preview_prompt as preview_prompt_use_case, PreviewFile};
 use pr_zero_core::app::preview_review::preview_review as preview_review_use_case;
 use pr_zero_core::app::restart_run::restart_run as restart_run_use_case;
 use pr_zero_core::app::review_options::{review_options as review_options_use_case, ReviewOptions};
 use pr_zero_core::app::settings;
-use pr_zero_core::app::start_review::{start_review as start_review_use_case, StartReviewInput};
+use pr_zero_core::app::start_review::start_review as start_review_use_case;
 use pr_zero_core::app::sync_inbox::{
     change_repo_list as change_repo_list_use_case, current_inbox, set_hidden,
     set_repo_shown as set_repo_shown_use_case, RepoListChange,
@@ -21,9 +24,10 @@ use pr_zero_core::app::trial_launch::{trial_launch, TrialLaunchError};
 use pr_zero_core::app::update_compose::update_compose as update_compose_use_case;
 use pr_zero_core::domain::compose::{ComposeChange, Drift, OutgoingReview};
 use pr_zero_core::domain::inbox::Inbox;
+use pr_zero_core::domain::modes::Thresholds;
 use pr_zero_core::domain::pr::{PrRef, RunId};
-use pr_zero_core::domain::run::{Run, MODEL_ALIASES};
-use pr_zero_core::domain::settings::{Settings, SettingsPatch};
+use pr_zero_core::domain::run::{Effort, Run, MODEL_ALIASES};
+use pr_zero_core::domain::settings::{ReviewLanguage, Settings, SettingsPatch, REVIEW_LANGUAGES};
 use tauri::State;
 
 use super::dto::{AppInfo, EnvironmentReport, InboxStatus, StartReviewRequest, ToolStatus};
@@ -67,14 +71,37 @@ pub async fn start_review(
     request: StartReviewRequest,
 ) -> Result<Run, AppError> {
     let deps = state.deps().await?;
-    let input = StartReviewInput {
-        pr: request.pr,
-        mode: request.mode,
-        role_ids: request.role_ids,
-        clone_path: request.clone_path,
-        model: request.model,
-    };
-    Ok(start_review_use_case(&deps, input).await?)
+    Ok(start_review_use_case(&deps, request.into()).await?)
+}
+
+/// What Claude would be given for this review; nothing is written or started.
+#[tauri::command]
+#[specta::specta]
+pub async fn preview_prompt(
+    state: State<'_, AppState>,
+    request: StartReviewRequest,
+) -> Result<Vec<PreviewFile>, AppError> {
+    let deps = state.deps().await?;
+    Ok(preview_prompt_use_case(&deps, request.into()).await?)
+}
+
+/// The thresholds for suggesting a mode, with the shipped ones to compare against.
+#[tauri::command]
+#[specta::specta]
+pub async fn mode_settings(state: State<'_, AppState>) -> Result<ModeSettings, AppError> {
+    Ok(personal_modes::mode_settings(&*state.deps().await?)?)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn save_mode_settings(
+    state: State<'_, AppState>,
+    wanted: Thresholds,
+) -> Result<ModeSettings, AppError> {
+    Ok(personal_modes::save_mode_settings(
+        &*state.deps().await?,
+        wanted,
+    )?)
 }
 
 /// Gives the run up and starts the same review again; returns the new run.
@@ -252,6 +279,77 @@ const ALLOWED_URL_PREFIX: &str = "https://github.com/";
 #[specta::specta]
 pub fn model_aliases() -> Vec<String> {
     MODEL_ALIASES.map(str::to_owned).to_vec()
+}
+
+/// The roles every review can use: the shipped ones and the user's own.
+#[tauri::command]
+#[specta::specta]
+pub async fn list_roles(state: State<'_, AppState>) -> Result<RoleList, AppError> {
+    Ok(personal_roles::list_roles(&*state.deps().await?)?)
+}
+
+/// A starting text for a new role; nothing is stored until it is saved.
+#[tauri::command]
+#[specta::specta]
+pub async fn new_role(state: State<'_, AppState>) -> Result<RoleDraft, AppError> {
+    Ok(personal_roles::new_role(&*state.deps().await?)?)
+}
+
+/// The text of a role for the editor: the user's file, or the shipped role to start from.
+#[tauri::command]
+#[specta::specta]
+pub async fn read_role(state: State<'_, AppState>, id: String) -> Result<RoleDraft, AppError> {
+    Ok(personal_roles::read_role(&*state.deps().await?, &id)?)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn save_role(
+    state: State<'_, AppState>,
+    id: String,
+    text: String,
+) -> Result<RoleList, AppError> {
+    Ok(personal_roles::save_role(
+        &*state.deps().await?,
+        &id,
+        &text,
+    )?)
+}
+
+/// Removes the user's own file of a role; a shipped role with that id is used again.
+#[tauri::command]
+#[specta::specta]
+pub async fn delete_role(state: State<'_, AppState>, id: String) -> Result<RoleList, AppError> {
+    Ok(personal_roles::delete_role(&*state.deps().await?, &id)?)
+}
+
+/// Opens the folder of the user's own role files; the path is the app's, never the window's.
+#[tauri::command]
+#[specta::specta]
+pub async fn open_roles_folder(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<(), AppError> {
+    use tauri_plugin_opener::OpenerExt;
+    let folder = state.deps().await?.roles.personal_roles_dir();
+    let folder = folder.map_err(AppError::internal)?;
+    app.opener()
+        .open_path(folder.to_string_lossy(), None::<&str>)
+        .map_err(AppError::internal)
+}
+
+/// The languages offered for findings; any other name can be typed instead.
+#[tauri::command]
+#[specta::specta]
+pub fn review_languages() -> Vec<ReviewLanguage> {
+    REVIEW_LANGUAGES.to_vec()
+}
+
+/// Effort levels the pickers offer, the agent's own default first.
+#[tauri::command]
+#[specta::specta]
+pub fn effort_levels() -> Vec<Effort> {
+    Effort::ALL.to_vec()
 }
 
 /// Lets the user point at a folder in the system file browser; `None` when they cancel.

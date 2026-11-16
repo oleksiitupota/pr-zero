@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { t } from '../../lib/i18n';
+  import { t, tn } from '../../lib/i18n';
   import type { MessageKey } from '../../lib/i18n/en';
   import { verdictKey } from '../../lib/i18n/labels';
   import { commands } from '../../lib/bindings';
@@ -89,7 +89,7 @@
   </fieldset>
   <div class="post">
     <span class="hint">
-      {#if view.approveUnchecked}{t('approveReminder')}{:else}{view.acceptedCount} {t('acceptedCount')} · {t('postHint')}{/if}
+      {#if view.approveUnchecked}{t('approveReminder')}{:else}{tn('acceptedCount', view.acceptedCount)} · {t('postHint')}{/if}
     </span>
     <button
       type="button"

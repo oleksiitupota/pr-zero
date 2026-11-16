@@ -32,6 +32,8 @@ pub async fn housekeeping(deps: &Deps) -> Result<Housekeeping, StateError> {
         match run.status {
             RunStatus::Running if age > timeout => {
                 runs::apply_event(deps, &run.id, RunEvent::TimedOut, |_| {})?;
+                // Given up on: the session may still sit in a terminal nobody looks at.
+                let _ = deps.run_files.ask_to_close(&run.id);
                 report.timed_out += 1;
             }
             RunStatus::Ready | RunStatus::Invalid if age > retention => {
@@ -94,6 +96,8 @@ mod tests {
             role_ids: vec!["general".into()],
             clone_path: Some("/code/web".into()),
             model: None,
+            effort: Default::default(),
+            preset: None,
         };
         block_on(start_review(&h.deps, input)).expect("started").id
     }
@@ -130,6 +134,11 @@ mod tests {
             (1, 0, 0)
         );
         assert_eq!(status(&h, &stuck), Some(RunStatus::Abandoned));
+        let closed = h.run_files.closed.lock().expect("lock").clone();
+        assert!(
+            closed.contains(&stuck.as_str().to_owned()),
+            "its session is ended"
+        );
         assert_eq!(
             status(&h, &ready),
             Some(RunStatus::Ready),

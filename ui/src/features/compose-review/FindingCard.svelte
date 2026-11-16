@@ -25,6 +25,9 @@
   );
 
   let editing = $state(false);
+  /** With a translation, reading starts in it; the published text is one click away. */
+  let showOriginal = $state(false);
+  const translation = $derived(showOriginal || editing ? null : finding.translation);
   let draft = $state('');
 
   function decide(decision: Decision) {
@@ -38,6 +41,8 @@
     }
     draft = item.body;
     editing = !editing;
+    // Edits change what is published, so they are made on that text.
+    showOriginal = showOriginal || editing;
   }
 </script>
 
@@ -48,19 +53,29 @@
     <span class="roles" use:tip={t('foundByHint')}>{finding.roles.join(', ')}</span>
     {#if finding.samePlace}<span class="pill" use:tip={t('samePlaceHint')}>{t('samePlace')}</span>{/if}
   </header>
-  <h4>{finding.title}</h4>
+  {#if finding.translation}
+    <div class="segmented reading">
+      <button type="button" aria-pressed={!showOriginal} onclick={() => (showOriginal = false)} disabled={editing}>
+        {t('findingTranslation')}
+      </button>
+      <button type="button" aria-pressed={showOriginal} onclick={() => (showOriginal = true)}>
+        {t('findingOriginal')}
+      </button>
+    </div>
+  {/if}
+  <h4>{translation?.title ?? finding.title}</h4>
   {#if item.snippet.length > 0}
     <DiffSnippet lines={item.snippet} />
   {/if}
   {#if editing}
     <textarea bind:value={draft} rows="6" aria-label={t('findingText')}></textarea>
   {:else}
-    <SafeMarkdown source={item.body} />
+    <SafeMarkdown source={translation?.body ?? item.body} />
   {/if}
   {#if finding.suggestedFix}
     <div class="fix">
       <p class="label">{t('suggestedFix')}</p>
-      <SafeMarkdown source={finding.suggestedFix} />
+      <SafeMarkdown source={translation?.suggestedFix ?? finding.suggestedFix} />
     </div>
   {/if}
   {#if editable}
@@ -190,6 +205,17 @@
   .segmented button:last-child {
     border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
     margin-left: -1px;
+  }
+
+  .reading {
+    justify-self: start;
+  }
+
+  .reading button[aria-pressed='true'] {
+    position: relative;
+    border-color: var(--muted);
+    background: var(--surface-2);
+    font-weight: 600;
   }
 
   .accept[aria-pressed='true'] {

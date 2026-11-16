@@ -106,6 +106,7 @@ deleted file mode 100644
             body: "b".into(),
             suggested_fix: None,
             same_place: false,
+            translation: None,
         }
     }
 

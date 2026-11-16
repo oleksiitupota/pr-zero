@@ -6,7 +6,7 @@ use std::path::{Component, Path, PathBuf};
 use pr_zero_core::domain::pr::RunId;
 use pr_zero_core::domain::run::DataLayout;
 use pr_zero_core::domain::run_folder::{
-    RunFile, DONE_FILE, PREVIOUS_FILE, PROGRESS_FILE, REVIEW_FILE,
+    RunFile, CLOSE_FILE, DONE_FILE, PREVIOUS_FILE, PROGRESS_FILE, REVIEW_FILE,
 };
 use pr_zero_core::ports::run_files::{AgentOutput, RunFiles, RunFilesError};
 
@@ -46,6 +46,15 @@ impl RunFiles for FsRunFiles {
             previous: read_if_present(&run_dir.join(PREVIOUS_FILE))?,
             progress: read_if_present(&run_dir.join(PROGRESS_FILE))?,
         })
+    }
+
+    fn ask_to_close(&self, run: &RunId) -> Result<(), RunFilesError> {
+        let run_dir = self.layout.run_dir(run);
+        // A run given up before launch has no folder, and no session to end.
+        if !run_dir.is_dir() {
+            return Ok(());
+        }
+        fs::write(run_dir.join(CLOSE_FILE), "").map_err(io_error)
     }
 
     fn remove(&self, run: &RunId) -> Result<(), RunFilesError> {
@@ -95,6 +104,23 @@ mod tests {
             path: path.into(),
             content: content.into(),
         }
+    }
+
+    #[test]
+    fn leaves_the_close_marker_only_in_an_existing_run_folder() {
+        let root = tempfile::tempdir().expect("tempdir");
+        let layout = DataLayout::new(root.path());
+        let run_files = FsRunFiles::new(layout.clone());
+        let run = RunId::new("ab12cd34");
+
+        run_files.ask_to_close(&run).expect("nothing to close");
+        assert!(!layout.run_dir(&run).exists(), "no folder is made for it");
+
+        run_files
+            .write(&run, &[file("prompt.md", "hello")])
+            .expect("write");
+        run_files.ask_to_close(&run).expect("marker");
+        assert!(layout.run_dir(&run).join(CLOSE_FILE).is_file());
     }
 
     #[test]

@@ -48,6 +48,8 @@ pub fn ingest_review(deps: &Deps, run_id: &RunId) -> Result<IngestOutcome, Inges
     match checked {
         Ok(()) => {
             runs::apply_event(deps, run_id, RunEvent::OutputValid, |_| {})?;
+            // The review is in; a terminal that stays open is only an inconvenience.
+            let _ = deps.run_files.ask_to_close(run_id);
             Ok(IngestOutcome::Ready)
         }
         Err(invalid) => {
@@ -73,6 +75,8 @@ mod tests {
             role_ids: vec!["general".into()],
             clone_path: Some("/code/web".into()),
             model: None,
+            effort: Default::default(),
+            preset: None,
         };
         block_on(start_review(&h.deps, input)).expect("started").id
     }
@@ -80,6 +84,10 @@ mod tests {
     /// The fixture names another run; this rewrites it for the run under test.
     fn review_for(run: &RunId) -> String {
         REVIEW.replace("ab12cd34", run.as_str())
+    }
+
+    fn closed(h: &Harness) -> Vec<String> {
+        h.run_files.closed.lock().expect("lock").clone()
     }
 
     fn status(h: &Harness, run: &RunId) -> RunStatus {
@@ -105,6 +113,7 @@ mod tests {
             .agent_writes(&run, Some(&review_for(&run)), true);
         assert_eq!(ingest_review(&h.deps, &run), Ok(IngestOutcome::Ready));
         assert_eq!(status(&h, &run), RunStatus::Ready);
+        assert_eq!(closed(&h), vec![run.as_str()], "the session may end");
     }
 
     #[test]
@@ -118,6 +127,7 @@ mod tests {
             Ok(IngestOutcome::Invalid(vec![InvalidReason::NotJson]))
         );
         assert_eq!(status(&h, &run), RunStatus::Invalid);
+        assert!(closed(&h).is_empty(), "the terminal is needed for the fix");
 
         h.run_files.agent_writes(&run, Some(REVIEW), true);
         assert_eq!(

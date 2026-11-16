@@ -2,15 +2,15 @@
 
 use std::path::Path;
 
-use super::review_context::{gather, gather_re_review};
+use super::review_context::{gather, gather_re_review, ReviewContext};
 use super::runs::{self, StateError};
 use super::{settings, Deps};
-use crate::domain::pr::{PrRef, PullRequest, RunId, Sha};
+use crate::domain::pr::{PrRef, PullRequest, RunId, Sha, Timestamp};
 use crate::domain::prompt::{Conventions, PromptInput, ReReviewPrompt};
 use crate::domain::review::Mode;
 use crate::domain::roles::{Role, RULES_COMPLIANCE};
-use crate::domain::run::{self, Run};
-use crate::domain::run_folder::{self, ReReviewFiles, RunFolderInput};
+use crate::domain::run::{self, Effort, Run};
+use crate::domain::run_folder::{self, ReReviewFiles, RunFile, RunFolderInput};
 use crate::domain::run_state::{RunEvent, RunStatus};
 use crate::domain::settings::Settings;
 use crate::ports::git_host::GitHostError;
@@ -24,6 +24,9 @@ pub struct StartReviewInput {
     pub clone_path: Option<String>,
     /// None leaves the model to the agent's own default.
     pub model: Option<String>,
+    pub effort: Effort,
+    /// The user's preset this review starts from, by name.
+    pub preset: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -40,6 +43,8 @@ pub enum StartReviewError {
     BadModel(String),
     #[error(transparent)]
     GitHost(#[from] GitHostError),
+    #[error("the preview could not be made: {0}")]
+    PreviewFailed(String),
     #[error("preparing the review failed: {message}")]
     PrepareFailed { run: RunId, message: String },
     #[error(transparent)]
@@ -56,23 +61,7 @@ pub async fn start_review(deps: &Deps, input: StartReviewInput) -> Result<Run, S
         settings::set_clone(deps, &input.pr, path)?;
     }
     let settings = settings::load(deps)?;
-    let clone = settings
-        .clones
-        .get(&input.pr.slug())
-        .cloned()
-        .ok_or(StartReviewError::NoClone)?;
-    if input.role_ids.is_empty() {
-        return Err(StartReviewError::NoRoles);
-    }
-    if settings.agents.is_empty() {
-        return Err(StartReviewError::NoAgent);
-    }
-    let model = match input.model.as_deref() {
-        Some(text) => {
-            Some(run::model_name(text).ok_or_else(|| StartReviewError::BadModel(text.to_owned()))?)
-        }
-        None => None,
-    };
+    let (clone, model) = check(&input, &settings)?;
 
     let pull_request = deps.git_host.pr(&input.pr).await?;
     let run = register(deps, &input, model, &pull_request)?;
@@ -99,15 +88,16 @@ pub async fn start_review(deps: &Deps, input: StartReviewInput) -> Result<Run, S
     }
 }
 
-/// Checks "one active run per pull request" and stores the new run in the same write.
-fn register(
-    deps: &Deps,
+/// A run as it starts out, before anything is prepared.
+pub(crate) fn new_run(
+    id: RunId,
+    started_at: Timestamp,
     input: &StartReviewInput,
     model: Option<String>,
     pull_request: &PullRequest,
-) -> Result<Run, StartReviewError> {
-    let run = Run {
-        id: deps.run_ids.next(),
+) -> Run {
+    Run {
+        id,
         pr: input.pr.clone(),
         title: pull_request.title.clone(),
         head_sha: pull_request.head_sha.clone(),
@@ -115,13 +105,56 @@ fn register(
         mode: input.mode,
         role_ids: input.role_ids.clone(),
         status: RunStatus::Preparing,
-        started_at: deps.clock.now(),
+        started_at,
         error: None,
         own_pr: pull_request.viewer_is_author,
         compose: Default::default(),
         posted_url: None,
         model,
+        effort: input.effort,
+        preset: input.preset.clone(),
+    }
+}
+
+/// What must hold before a review can be prepared; returns the clone and the checked model.
+pub(crate) fn check(
+    input: &StartReviewInput,
+    settings: &Settings,
+) -> Result<(String, Option<String>), StartReviewError> {
+    let clone = settings
+        .clones
+        .get(&input.pr.slug())
+        .cloned()
+        .ok_or(StartReviewError::NoClone)?;
+    if input.role_ids.is_empty() {
+        return Err(StartReviewError::NoRoles);
+    }
+    if settings.agents.is_empty() {
+        return Err(StartReviewError::NoAgent);
+    }
+    let model = match input.model.as_deref() {
+        Some(text) => {
+            Some(run::model_name(text).ok_or_else(|| StartReviewError::BadModel(text.to_owned()))?)
+        }
+        None => None,
     };
+    Ok((clone, model))
+}
+
+/// Checks "one active run per pull request" and stores the new run in the same write.
+fn register(
+    deps: &Deps,
+    input: &StartReviewInput,
+    model: Option<String>,
+    pull_request: &PullRequest,
+) -> Result<Run, StartReviewError> {
+    let run = new_run(
+        deps.run_ids.next(),
+        deps.clock.now(),
+        input,
+        model,
+        pull_request,
+    );
     runs::update(deps, |stored| {
         if let Some(active) = stored
             .values()
@@ -139,15 +172,20 @@ struct Prepared {
     merge_base: Sha,
 }
 
-/// Everything between a registered run and an open terminal; any failure abandons the run.
-async fn prepare(
+/// The files of a run folder, and what was learned about the pull request on the way.
+pub(crate) struct Planned {
+    pub files: Vec<RunFile>,
+    context: ReviewContext,
+}
+
+/// Decides what the agent will be given; fetches, but writes nothing and starts nothing.
+pub(crate) async fn plan(
     deps: &Deps,
     run: &Run,
     pull_request: &PullRequest,
     settings: &Settings,
     clone: &Path,
-) -> Result<Prepared, String> {
-    let agent = settings.agents.first().ok_or("no agent is configured")?;
+) -> Result<Planned, String> {
     let context = gather(deps, &run.pr, &pull_request.base_ref, clone).await?;
     let roles = select_roles(&context.roles, &run.role_ids)?;
     // The rules role has nothing to check without rule files.
@@ -165,18 +203,16 @@ async fn prepare(
         ),
         _ => None,
     };
-
-    let worktree = deps.layout.worktree(&run.id);
-    deps.vcs
-        .add_worktree(clone, &context.fetched.head, &worktree)
-        .await
-        .map_err(|error| error.to_string())?;
     let template = deps
         .roles
         .session_settings_template()
         .map_err(|error| error.to_string())?;
 
-    let run_dir = deps.layout.run_dir(&run.id);
+    let preset = run.preset.as_deref().and_then(|name| settings.preset(name));
+    let sequential = preset.is_some_and(|preset| preset.sequential);
+    let instructions = settings.review_instructions(run.preset.as_deref());
+    let instructions = instructions.as_deref();
+    let (run_dir, worktree) = (deps.layout.run_dir(&run.id), deps.layout.worktree(&run.id));
     let (run_dir_text, worktree_text) = (run_dir.to_string_lossy(), worktree.to_string_lossy());
     let files = run_folder::plan(
         &RunFolderInput {
@@ -193,6 +229,7 @@ async fn prepare(
                 run_dir: &run_dir_text,
                 worktree: &worktree_text,
                 review_language: &settings.review_language,
+                reading_language: settings.translation_language(),
                 conventions: Conventions {
                     notes: context.project_notes.is_some(),
                     rules: !context.rules.is_empty(),
@@ -200,6 +237,9 @@ async fn prepare(
                 re_review: re_review.as_ref().map(|data| ReReviewPrompt {
                     changes_known: data.changed.is_some(),
                 }),
+                own_instructions: instructions.is_some(),
+                role_references: roles.iter().any(|role| !role.references.is_empty()),
+                sequential,
             },
             roles: &roles,
             // Every role gets the project's conventions; the rules role is the one that checks them.
@@ -211,11 +251,30 @@ async fn prepare(
             diff: &context.diff,
             settings_template: &template,
             model: run.model.as_deref(),
+            effort: run.effort,
             project_notes: context.project_notes.as_deref(),
+            instructions,
         },
         &deps.config,
     )
     .map_err(|error| error.to_string())?;
+    Ok(Planned { files, context })
+}
+
+/// Everything between a registered run and an open terminal; any failure abandons the run.
+async fn prepare(
+    deps: &Deps,
+    run: &Run,
+    pull_request: &PullRequest,
+    settings: &Settings,
+    clone: &Path,
+) -> Result<Prepared, String> {
+    let agent = settings.agents.first().ok_or("no agent is configured")?;
+    let Planned { files, context } = plan(deps, run, pull_request, settings, clone).await?;
+    deps.vcs
+        .add_worktree(clone, &context.fetched.head, &deps.layout.worktree(&run.id))
+        .await
+        .map_err(|error| error.to_string())?;
     deps.run_files
         .write(&run.id, &files)
         .map_err(|error| error.to_string())?;
@@ -255,6 +314,8 @@ mod tests {
             role_ids: vec!["general".into()],
             clone_path: clone_path.map(str::to_owned),
             model: None,
+            effort: Default::default(),
+            preset: None,
         }
     }
 
@@ -317,12 +378,114 @@ mod tests {
     }
 
     #[test]
+    fn my_own_instructions_reach_the_run_folder_and_the_prompt() {
+        let h = harness();
+        settings::update(&h.deps, |settings| {
+            settings.instructions = "Be brief.".into();
+        })
+        .expect("saved");
+        block_on(start_review(&h.deps, input(Some("/code/web")))).expect("started");
+        let written = h.run_files.written.lock().expect("lock");
+        let content = |path: &str| {
+            let file = written["run00001"].iter().find(|f| f.path == path);
+            file.map(|f| f.content.clone())
+        };
+        assert_eq!(
+            content("context/instructions.md").as_deref(),
+            Some("Be brief.")
+        );
+        let prompt = content("prompt.md").expect("prompt");
+        assert!(prompt.contains("# Reviewer's instructions"), "{prompt}");
+    }
+
+    #[test]
+    fn a_role_folder_of_the_repository_brings_its_references() {
+        use crate::ports::vcs::RepoFile;
+        let h = harness();
+        h.vcs.files.lock().expect("lock").insert(
+            ".review/roles/verify/ROLE.md".into(),
+            "---\nid: verify\n---\nCheck each case.".into(),
+        );
+        h.vcs.put_dir(
+            ".review/roles/verify/references",
+            vec![RepoFile {
+                name: "rules.md".into(),
+                text: "RULES".into(),
+            }],
+        );
+        let run = block_on(start_review(
+            &h.deps,
+            StartReviewInput {
+                role_ids: vec!["general".into(), "verify".into()],
+                ..input(Some("/code/web"))
+            },
+        ))
+        .expect("started");
+        let written = h.run_files.written.lock().expect("lock");
+        let content = |path: &str| {
+            let file = written[run.id.as_str()].iter().find(|f| f.path == path);
+            file.map(|f| f.content.clone())
+        };
+        assert_eq!(
+            content("roles/verify.md").as_deref(),
+            Some("Check each case.")
+        );
+        assert_eq!(
+            content("roles/verify/references/rules.md").as_deref(),
+            Some("RULES")
+        );
+        let prompt = content("prompt.md").expect("prompt");
+        assert!(prompt.contains("`roles/<id>/references/`"), "{prompt}");
+        assert!(!prompt.contains("strictly in that order"), "not a pipeline");
+    }
+
+    #[test]
+    fn a_preset_adds_its_instructions_and_is_remembered() {
+        use crate::domain::settings::ReviewPreset;
+        let h = harness();
+        settings::update(&h.deps, |settings| {
+            settings.presets = vec![ReviewPreset {
+                name: "Ultra fast".into(),
+                role_ids: vec!["general".into()],
+                model: None,
+                effort: Effort::Low,
+                instructions: "Only blockers.".into(),
+                sequential: true,
+            }];
+        })
+        .expect("saved");
+        let run = block_on(start_review(
+            &h.deps,
+            StartReviewInput {
+                preset: Some("Ultra fast".into()),
+                ..input(Some("/code/web"))
+            },
+        ))
+        .expect("started");
+        assert_eq!(run.preset.as_deref(), Some("Ultra fast"));
+        let written = h.run_files.written.lock().expect("lock");
+        let note = written["run00001"]
+            .iter()
+            .find(|f| f.path == "context/instructions.md")
+            .expect("instructions");
+        assert_eq!(note.content, "Only blockers.");
+        let content = |path: &str| {
+            let file = written["run00001"].iter().find(|f| f.path == path);
+            file.map(|f| f.content.clone()).expect("written")
+        };
+        assert!(content("prompt.md").contains("strictly in that order"));
+        assert!(content("session-settings.json").contains("Edit(/steps/**)"));
+    }
+
+    #[test]
     fn the_chosen_model_reaches_the_session_settings() {
         let h = harness();
         let run = block_on(start_review(
             &h.deps,
             StartReviewInput {
                 model: Some(" sonnet ".into()),
+                effort: Effort::Xhigh,
+                preset: None,
                 ..input(Some("/code/web"))
             },
         ))
@@ -335,6 +498,11 @@ mod tests {
             .expect("session settings")
             .content;
         assert!(settings.contains("\"model\": \"sonnet\""), "{settings}");
+        assert_eq!(run.effort, Effort::Xhigh);
+        assert!(
+            settings.contains("\"effortLevel\": \"xhigh\""),
+            "{settings}"
+        );
         drop(written);
 
         let bad = block_on(start_review(

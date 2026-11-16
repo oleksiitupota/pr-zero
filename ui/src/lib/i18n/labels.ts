@@ -1,5 +1,6 @@
 // Maps backend enum values to message keys, so screens stay free of string switches.
 import type {
+  Effort,
   ErrorKind,
   InboxList,
   InvalidReason,
@@ -18,6 +19,14 @@ export const listKey: Record<InboxList, MessageKey> = {
   updatedAfterMyReview: 'listUpdatedAfterMyReview',
   changesRequested: 'listChangesRequested',
   readyToMerge: 'listReadyToMerge',
+};
+
+export const effortKey: Record<Effort, MessageKey> = {
+  auto: 'effortAuto',
+  low: 'effortLow',
+  medium: 'effortMedium',
+  high: 'effortHigh',
+  xhigh: 'effortXhigh',
 };
 
 export const reviewStateKey: Record<ReviewState, MessageKey> = {

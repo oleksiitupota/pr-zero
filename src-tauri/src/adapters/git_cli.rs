@@ -349,6 +349,33 @@ impl Vcs for GitCli {
         Ok(files)
     }
 
+    async fn list_dirs_at(
+        &self,
+        clone: &Path,
+        at: &Sha,
+        dir: &str,
+    ) -> Result<Vec<String>, VcsError> {
+        let folder = format!("{}/", dir.trim_end_matches('/'));
+        let listing = self
+            .run(clone, &args(["ls-tree", "-z", at.as_str(), "--", &folder]))
+            .await?;
+        let mut names = Vec::new();
+        for entry in listing.split('\0').filter(|entry| !entry.is_empty()) {
+            let Some((meta, path)) = entry.split_once('\t') else {
+                continue;
+            };
+            if meta.split(' ').nth(1) != Some("tree") {
+                continue;
+            }
+            names.push(path.rsplit('/').next().unwrap_or(path).to_owned());
+            if names.len() >= self.max_repo_files {
+                break;
+            }
+        }
+        names.sort();
+        Ok(names)
+    }
+
     async fn remove_worktree(&self, clone: &Path, path: &Path) -> Result<(), VcsError> {
         let mut command = args(["worktree", "remove", "--force"]);
         command.push(path.into());
@@ -627,6 +654,13 @@ mod tests {
             .await
             .expect("read");
         assert!(missing.is_empty());
+
+        let folders = |dir: &'static str| f.git.list_dirs_at(&f.clone, &fetched.base, dir);
+        assert_eq!(
+            folders(".review/roles").await,
+            Ok(vec!["nested".to_owned()])
+        );
+        assert_eq!(folders(".review/absent").await, Ok(Vec::new()));
 
         let file = |path: &'static str| f.git.read_file_at(&f.clone, &fetched.base, path);
         assert_eq!(

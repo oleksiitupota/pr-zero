@@ -5,6 +5,7 @@ use pr_zero_core::app::discover_clones::DiscoverError;
 use pr_zero_core::app::ingest_review::IngestError;
 use pr_zero_core::app::load_review::LoadReviewError;
 use pr_zero_core::app::lookup_pr::LookupError;
+use pr_zero_core::app::personal_roles::PersonalRoleError;
 use pr_zero_core::app::post_review::PostReviewError;
 use pr_zero_core::app::review_options::ReviewOptionsError;
 use pr_zero_core::app::runs::StateError;
@@ -14,6 +15,7 @@ use pr_zero_core::app::update_compose::UpdateComposeError;
 use pr_zero_core::domain::compose::ComposeError;
 use pr_zero_core::domain::pr::RunId;
 use pr_zero_core::ports::git_host::GitHostError;
+use pr_zero_core::ports::role_catalog::RoleCatalogError;
 use serde::Serialize;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
@@ -135,7 +137,9 @@ impl From<StartReviewError> for AppError {
             }
             StartReviewError::GitHost(host) => host.into(),
             StartReviewError::State(state) => state.into(),
-            StartReviewError::NoAgent => Self::internal(message),
+            StartReviewError::NoAgent | StartReviewError::PreviewFailed(_) => {
+                Self::internal(message)
+            }
         }
     }
 }
@@ -145,6 +149,24 @@ impl From<LoadReviewError> for AppError {
         match error {
             LoadReviewError::State(state) => state.into(),
             LoadReviewError::Failed(_) => Self::internal(error),
+        }
+    }
+}
+
+impl From<RoleCatalogError> for AppError {
+    fn from(error: RoleCatalogError) -> Self {
+        Self::internal(error)
+    }
+}
+
+impl From<PersonalRoleError> for AppError {
+    fn from(error: PersonalRoleError) -> Self {
+        match error {
+            PersonalRoleError::UnknownRole
+            | PersonalRoleError::BadFile(_)
+            | PersonalRoleError::IdTaken(_)
+            | PersonalRoleError::TooLarge => Self::new(ErrorKind::InvalidInput, error),
+            PersonalRoleError::Catalog(_) => Self::internal(error),
         }
     }
 }
