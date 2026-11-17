@@ -155,6 +155,7 @@ impl From<OpenInEditorError> for AppError {
             OpenInEditorError::State(state) => state.into(),
             OpenInEditorError::NoEditor => Self::new(ErrorKind::NoEditor, error),
             OpenInEditorError::CodeGone => Self::new(ErrorKind::CodeGone, error),
+            OpenInEditorError::NoClone => Self::new(ErrorKind::NoClone, error),
             OpenInEditorError::Failed(_) => Self::internal(error),
         }
     }

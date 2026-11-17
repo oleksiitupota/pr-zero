@@ -30,6 +30,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             commands::change_repo_list,
             commands::open_in_browser,
             commands::open_in_editor,
+            commands::open_clone_in_editor,
             commands::installed_editors,
             commands::pick_folder,
             commands::model_aliases,

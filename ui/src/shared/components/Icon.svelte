@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  export type IconName = 'pullRequest' | 'reviews' | 'settings' | 'refresh' | 'external' | 'eyeOff' | 'link' | 'check';
+  export type IconName = 'pullRequest' | 'reviews' | 'settings' | 'refresh' | 'external' | 'eyeOff' | 'link' | 'check' | 'code';
 </script>
 
 <script lang="ts">
@@ -40,5 +40,7 @@
     <path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" />
   {:else if name === 'check'}
     <path d="M5 12.5l4.5 4.5L19 7.5" />
+  {:else if name === 'code'}
+    <path d="M8.5 7.5L4 12l4.5 4.5M15.5 7.5L20 12l-4.5 4.5M13.5 5l-3 14" />
   {/if}
 </svg>

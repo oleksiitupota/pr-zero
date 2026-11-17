@@ -72,6 +72,8 @@ export const en = {
   openInEditor: 'Open in editor',
   openInEditorHint: 'Opens the code of this pull request, exactly as it was reviewed, in your editor. It is PR Zero’s own copy: changes made there go nowhere.',
   rowOpen: 'GitHub ↗',
+  rowOpenClone: 'Open in editor',
+  rowOpenCloneHint: 'your local clone of this repository, as it is: on whatever branch you have checked out',
   rowHide: 'Hide until it changes',
   rowShow: 'Show again',
   rowHidden: 'Hidden',

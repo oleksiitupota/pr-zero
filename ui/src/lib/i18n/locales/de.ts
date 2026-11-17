@@ -74,6 +74,8 @@ export const messages: Messages = {
   openInEditor: 'Im Editor öffnen',
   openInEditorHint: 'Öffnet den Code dieses Pull Requests – genau den geprüften Stand – in deinem Editor. Es ist eine eigene Kopie von PR Zero: Änderungen dort landen nirgends.',
   rowOpen: 'GitHub ↗',
+  rowOpenClone: 'Im Editor öffnen',
+  rowOpenCloneHint: 'dein lokaler Klon dieses Repositorys, so wie er ist: auf dem Branch, der gerade ausgecheckt ist',
   rowHide: 'Ausblenden, bis sich was ändert',
   rowShow: 'Wieder einblenden',
   rowHidden: 'Ausgeblendet',

@@ -74,6 +74,8 @@ export const messages: Messages = {
   openInEditor: 'エディタで開く',
   openInEditorHint: 'このプルリクエストのコードを、レビューした時点の状態のままエディタで開きます。PR Zero 専用のコピーなので、そこでの変更はどこにも反映されません。',
   rowOpen: 'GitHub ↗',
+  rowOpenClone: 'エディターで開く',
+  rowOpenCloneHint: 'このリポジトリのローカルクローンをそのまま開きます（今チェックアウトしているブランチのまま）',
   rowHide: '変更があるまで非表示',
   rowShow: '再表示',
   rowHidden: '非表示中',

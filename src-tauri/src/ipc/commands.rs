@@ -7,7 +7,10 @@ use pr_zero_core::app::ingest_review::ingest_review;
 use pr_zero_core::app::list_runs::{list_runs as list_runs_use_case, RunSummary};
 use pr_zero_core::app::load_review::{load_review as load_review_use_case, ReviewView};
 use pr_zero_core::app::lookup_pr::{lookup_pr as lookup_pr_use_case, PrLookup};
-use pr_zero_core::app::open_in_editor::open_in_editor as open_in_editor_use_case;
+use pr_zero_core::app::open_in_editor::{
+    open_clone_in_editor as open_clone_in_editor_use_case,
+    open_in_editor as open_in_editor_use_case,
+};
 use pr_zero_core::app::personal_modes::{self, ModeSettings};
 use pr_zero_core::app::personal_roles::{self, RoleDraft, RoleList};
 use pr_zero_core::app::post_review::post_review as post_review_use_case;
@@ -283,6 +286,14 @@ const ALLOWED_URL_PREFIX: &str = "https://github.com/";
 pub async fn open_in_editor(state: State<'_, AppState>, run_id: RunId) -> Result<(), AppError> {
     let deps = state.deps().await?;
     Ok(open_in_editor_use_case(&deps, &run_id).await?)
+}
+
+/// Opens the user's own clone of the repository in the editor; only ever called from an explicit click.
+#[tauri::command]
+#[specta::specta]
+pub async fn open_clone_in_editor(state: State<'_, AppState>, pr: PrRef) -> Result<(), AppError> {
+    let deps = state.deps().await?;
+    Ok(open_clone_in_editor_use_case(&deps, &pr).await?)
 }
 
 /// The well-known editors found on this machine, for the picker in the settings.

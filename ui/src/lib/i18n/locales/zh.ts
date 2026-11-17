@@ -73,6 +73,8 @@ export const messages: Messages = {
   openInEditor: '在编辑器中打开',
   openInEditorHint: '在你的编辑器中打开这个 PR 的代码，内容与审查时完全一致。这是 PR Zero 自己的副本：在里面做的修改不会同步到任何地方。',
   rowOpen: 'GitHub ↗',
+  rowOpenClone: '在编辑器中打开',
+  rowOpenCloneHint: '你本地的这个仓库克隆，保持原样：就是你当前检出的分支',
   rowHide: '隐藏，有变化再显示',
   rowShow: '重新显示',
   rowHidden: '已隐藏',

@@ -1,9 +1,11 @@
 <script lang="ts">
+  import { commands } from '../../lib/bindings';
   import { formatAge } from '../../lib/format';
   import { t, tn } from '../../lib/i18n';
   import { reviewStateKey } from '../../lib/i18n/labels';
-  import type { InboxItem, RunId } from '../../lib/types';
+  import type { AppError, InboxItem, RunId } from '../../lib/types';
   import CopyLink from '../../shared/components/CopyLink.svelte';
+  import ErrorNotice from '../../shared/components/ErrorNotice.svelte';
   import Icon from '../../shared/components/Icon.svelte';
   import { appearance } from '../../lib/stores/appearance.svelte';
   import { tip } from '../../shared/actions/tooltip';
@@ -22,6 +24,12 @@
   const { item, now, index, highlighted, onreview, onopen, onrun, onhide }: Props = $props();
 
   let row = $state<HTMLLIElement | null>(null);
+  let editorError = $state<AppError | null>(null);
+
+  async function openClone() {
+    const result = await commands.openCloneInEditor(item.pr);
+    editorError = result.status === 'error' ? result.error : null;
+  }
   $effect(() => {
     if (highlighted) {
       row?.scrollIntoView({ block: 'nearest' });
@@ -100,6 +108,11 @@
         <Icon name="external" size={15} />
       </button>
       <CopyLink url={item.url} compact />
+      {#if item.localClone}
+        <button type="button" class="ghost icon" use:tip={`${t('rowOpenClone')}: ${t('rowOpenCloneHint')}`} aria-label={t('rowOpenClone')} onclick={openClone}>
+          <Icon name="code" size={15} />
+        </button>
+      {/if}
       {#if item.reviewable}
         <button
           type="button"
@@ -124,9 +137,15 @@
       </button>
     {/if}
   </div>
+  {#if editorError}
+    <div class="row-error"><ErrorNotice error={editorError} /></div>
+  {/if}
 </li>
 
 <style>
+  .row-error {
+    grid-column: 1 / -1;
+  }
   li {
     display: grid;
     grid-template-columns: 1fr auto;

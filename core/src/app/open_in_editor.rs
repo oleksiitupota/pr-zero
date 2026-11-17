@@ -1,8 +1,10 @@
-//! Opens the code a run reviewed in the user's editor.
+//! Opens code in the user's editor: what a run reviewed, or the user's own clone of a repository.
 
 use super::runs::{self, StateError};
 use super::{settings, Deps};
-use crate::domain::pr::RunId;
+use std::path::Path;
+
+use crate::domain::pr::{PrRef, RunId};
 use crate::ports::editor::EditorError;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -13,6 +15,8 @@ pub enum OpenInEditorError {
     NoEditor,
     #[error("the code of this run is no longer on disk")]
     CodeGone,
+    #[error("no local clone is known for this repository")]
+    NoClone,
     #[error("the editor could not be started: {0}")]
     Failed(String),
 }
@@ -29,7 +33,23 @@ impl From<EditorError> for OpenInEditorError {
 
 pub async fn open_in_editor(deps: &Deps, run_id: &RunId) -> Result<(), OpenInEditorError> {
     let run = runs::get(deps, run_id)?;
-    let command = match settings::load(deps)?.editor {
+    let code = deps.layout.worktree(&run.id);
+    open(deps, settings::load(deps)?.editor, &code).await
+}
+
+/// The clone is opened as it is, on whatever branch the user has checked out.
+pub async fn open_clone_in_editor(deps: &Deps, pr: &PrRef) -> Result<(), OpenInEditorError> {
+    let settings = settings::load(deps)?;
+    let clone = settings
+        .clones
+        .get(&pr.slug())
+        .cloned()
+        .ok_or(OpenInEditorError::NoClone)?;
+    open(deps, settings.editor, Path::new(&clone)).await
+}
+
+async fn open(deps: &Deps, chosen: Option<String>, folder: &Path) -> Result<(), OpenInEditorError> {
+    let command = match chosen {
         Some(chosen) => chosen,
         // Nothing chosen: the first well-known editor on this machine will do.
         None => {
@@ -37,8 +57,7 @@ pub async fn open_in_editor(deps: &Deps, run_id: &RunId) -> Result<(), OpenInEdi
             found.ok_or(OpenInEditorError::NoEditor)?.command
         }
     };
-    let code = deps.layout.worktree(&run.id);
-    Ok(deps.editor.open(&command, &code).await?)
+    Ok(deps.editor.open(&command, folder).await?)
 }
 
 #[cfg(test)]
@@ -117,5 +136,21 @@ mod tests {
             Err(OpenInEditorError::CodeGone)
         );
         assert!(h.editor.opened.lock().expect("lock").is_empty());
+    }
+
+    #[test]
+    fn opens_the_users_own_clone_of_a_repository() {
+        let h = harness();
+        found(&h, &["code"]);
+        assert_eq!(
+            block_on(open_clone_in_editor(&h.deps, &sample_pr())),
+            Err(OpenInEditorError::NoClone)
+        );
+        settings::set_clone(&h.deps, &sample_pr(), "/code/web").expect("saved");
+        block_on(open_clone_in_editor(&h.deps, &sample_pr())).expect("opened");
+        assert_eq!(
+            *h.editor.opened.lock().expect("lock"),
+            vec![("code".to_owned(), PathBuf::from("/code/web"))]
+        );
     }
 }

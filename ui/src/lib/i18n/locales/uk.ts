@@ -74,6 +74,8 @@ export const messages: Messages = {
   openInEditor: 'Відкрити в редакторі',
   openInEditorHint: 'Відкриває код цього PR — саме той, що рев’ювався — у твоєму редакторі. Це власна копія PR Zero: зміни в ній нікуди не потрапляють.',
   rowOpen: 'GitHub ↗',
+  rowOpenClone: 'Відкрити в редакторі',
+  rowOpenCloneHint: 'твій локальний клон цього репозиторію як є: на тій гілці, що в тебе зараз',
   rowHide: 'Сховати до змін',
   rowShow: 'Показати знову',
   rowHidden: 'Сховано',

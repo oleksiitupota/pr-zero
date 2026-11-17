@@ -74,6 +74,8 @@ export const messages: Messages = {
   openInEditor: 'Editörde aç',
   openInEditorHint: 'Bu pull request’in kodunu, tam incelendiği haliyle editöründe açar. Bu PR Zero’nun kendi kopyasıdır: orada yaptığın değişiklikler hiçbir yere gitmez.',
   rowOpen: 'GitHub ↗',
+  rowOpenClone: 'Editörde aç',
+  rowOpenCloneHint: 'bu deponun yerel klonun, olduğu gibi: şu an hangi branch’teysen o',
   rowHide: 'Değişene kadar gizle',
   rowShow: 'Yeniden göster',
   rowHidden: 'Gizli',

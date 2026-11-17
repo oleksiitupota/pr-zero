@@ -40,6 +40,8 @@ export const commands = {
 	openInBrowser: (url: string) => typedError<null, AppError_Serialize>(__TAURI_INVOKE("open_in_browser", { url })),
 	/**  Opens the code a run reviewed in the user's editor; only ever called from an explicit click. */
 	openInEditor: (runId: RunId) => typedError<null, AppError_Serialize>(__TAURI_INVOKE("open_in_editor", { runId })),
+	/**  Opens the user's own clone of the repository in the editor; only ever called from an explicit click. */
+	openCloneInEditor: (pr: PrRef) => typedError<null, AppError_Serialize>(__TAURI_INVOKE("open_clone_in_editor", { pr })),
 	/**  The well-known editors found on this machine, for the picker in the settings. */
 	installedEditors: () => typedError<EditorChoice[], AppError_Serialize>(__TAURI_INVOKE("installed_editors")),
 	/**  Lets the user point at a folder in the system file browser; `None` when they cancel. */
@@ -344,6 +346,8 @@ export type InboxItem_Deserialize = {
 	smartDiff?: SmartDiffSummary | null,
 	/**  Checks and conflicts of my own pull request; empty for the others. */
 	health: PrHealth_Deserialize,
+	/**  A local clone of the repository is known, so its code can be opened in the editor. */
+	localClone: boolean,
 };
 
 export type InboxItem_Serialize = {
@@ -372,6 +376,8 @@ export type InboxItem_Serialize = {
 	smartDiff: SmartDiffSummary | null,
 	/**  Checks and conflicts of my own pull request; empty for the others. */
 	health: PrHealth_Serialize,
+	/**  A local clone of the repository is known, so its code can be opened in the editor. */
+	localClone: boolean,
 };
 
 export type InboxList = "needsMyReview" | "updatedAfterMyReview" | "changesRequested" | "readyToMerge";

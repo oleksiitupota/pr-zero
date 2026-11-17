@@ -74,6 +74,8 @@ export const messages: Messages = {
   openInEditor: '에디터에서 열기',
   openInEditorHint: '이 풀 리퀘스트의 코드를 리뷰한 시점 그대로 에디터에서 엽니다. PR Zero가 따로 만든 사본이라 거기서 고친 내용은 어디에도 반영되지 않습니다.',
   rowOpen: 'GitHub ↗',
+  rowOpenClone: '에디터에서 열기',
+  rowOpenCloneHint: '이 저장소의 로컬 클론을 그대로 열어요: 지금 체크아웃한 브랜치 그대로예요',
   rowHide: '변경될 때까지 숨기기',
   rowShow: '다시 표시',
   rowHidden: '숨김',

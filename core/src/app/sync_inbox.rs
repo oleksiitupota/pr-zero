@@ -234,6 +234,7 @@ fn build(
     // The picker lists every repository, muted ones included.
     inbox.repos = inbox::repo_choices(snapshot, muted, &settings.repo_filter);
     inbox.repos_listed = !settings.repo_filter.is_empty();
+    inbox::mark_local_clones(&mut inbox, &settings.clones);
     inbox
 }
 

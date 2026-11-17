@@ -141,6 +141,8 @@ pub struct InboxItem {
     pub smart_diff: Option<SmartDiffSummary>,
     /// Checks and conflicts of my own pull request; empty for the others.
     pub health: PrHealth,
+    /// A local clone of the repository is known, so its code can be opened in the editor.
+    pub local_clone: bool,
 }
 
 /// Files and recent commits of one pull request, loaded apart from the inbox itself.
@@ -250,6 +252,13 @@ pub struct Inbox {
     pub repos: Vec<RepoChoice>,
     /// A list of repositories is in force; otherwise everything the host returns is shown.
     pub repos_listed: bool,
+}
+
+/// Marks the rows whose repository has a local clone, given as "owner/repo" keys.
+pub fn mark_local_clones(inbox: &mut Inbox, clones: &BTreeMap<String, String>) {
+    for item in &mut inbox.items {
+        item.local_clone = clones.contains_key(&item.pr.slug());
+    }
 }
 
 /// One repository in the picker above the lists.
@@ -477,6 +486,7 @@ pub fn classify(
             commits_after: None,
             smart_diff: None,
             health: pr.health,
+            local_clone: false,
         });
     };
 
@@ -713,6 +723,20 @@ pub(crate) mod tests {
             not_shown: 7,
             sso_hidden_orgs: 0,
         }
+    }
+
+    #[test]
+    fn marks_rows_whose_repository_has_a_clone() {
+        let mut inbox = classify(&snapshot(), &BTreeMap::new(), &[], OPTIONS);
+        let slug = inbox.items[0].pr.slug();
+        let clones = BTreeMap::from([(slug.clone(), "/code/web".to_owned())]);
+        mark_local_clones(&mut inbox, &clones);
+        assert!(!inbox.items.is_empty());
+        for item in &inbox.items {
+            assert_eq!(item.local_clone, item.pr.slug() == slug, "{}", item.id);
+        }
+        mark_local_clones(&mut inbox, &BTreeMap::new());
+        assert!(inbox.items.iter().all(|item| !item.local_clone));
     }
 
     #[test]
