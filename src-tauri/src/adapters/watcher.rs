@@ -83,17 +83,19 @@ mod tests {
         let run_dir = runs.join("ab12cd34");
         std::fs::create_dir_all(&run_dir).expect("mkdir");
         std::fs::write(run_dir.join("review.json"), "{}").expect("write");
-        std::fs::write(run_dir.join("progress.json"), "{}").expect("write");
-        std::fs::write(run_dir.join("DONE"), "ab12cd34\n").expect("write");
 
+        // Written again until seen: a folder made a moment ago may not be watched yet on Linux,
+        // while a real agent writes minutes after its folder appears.
         let mut seen = Vec::new();
-        while !seen.contains(&Signal::Done) {
-            let (run, signal) = receiver
-                .recv_timeout(Duration::from_secs(10))
-                .expect("signals are reported");
-            assert_eq!(run, RunId::new("ab12cd34"));
-            seen.push(signal);
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while !(seen.contains(&Signal::Done) && seen.contains(&Signal::Progress)) {
+            assert!(std::time::Instant::now() < deadline, "signals are reported");
+            std::fs::write(run_dir.join("progress.json"), "{}").expect("write");
+            std::fs::write(run_dir.join("DONE"), "ab12cd34\n").expect("write");
+            while let Ok((run, signal)) = receiver.recv_timeout(Duration::from_millis(200)) {
+                assert_eq!(run, RunId::new("ab12cd34"));
+                seen.push(signal);
+            }
         }
-        assert!(seen.contains(&Signal::Progress));
     }
 }

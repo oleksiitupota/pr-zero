@@ -6,6 +6,7 @@
   import { invalidKey, previousKey, rejectKey } from '../../lib/i18n/labels';
   import { runs } from '../../lib/stores/runs.svelte';
   import type { AppError, ComposeChange, ReviewView, RunId, RunStatus } from '../../lib/types';
+  import CopyLink from '../../shared/components/CopyLink.svelte';
   import ErrorNotice from '../../shared/components/ErrorNotice.svelte';
   import SafeMarkdown from '../../shared/components/SafeMarkdown.svelte';
   import ComposePanel from '../compose-review/ComposePanel.svelte';
@@ -58,6 +59,7 @@
 
   let view = $state<ReviewView | null>(null);
   let error = $state<AppError | null>(null);
+  let editorError = $state<AppError | null>(null);
   let copied = $state(false);
   let posting = $state(false);
   let restarting = $state(false);
@@ -180,6 +182,11 @@
     void commands.openInBrowser(url);
   }
 
+  async function openInEditor() {
+    const result = await commands.openInEditor(runId);
+    editorError = result.status === 'error' ? result.error : null;
+  }
+
   async function copyRepairMessage(message: string) {
     await navigator.clipboard.writeText(message);
     copied = true;
@@ -201,8 +208,15 @@
           {formatTime(run.startedAt)}
         </p>
       </div>
-      <button type="button" class="open" onclick={() => openOnGitHub(prUrl)}>{t('rowOpen')}</button>
+      <div class="links">
+        <button type="button" onclick={openInEditor} use:tip={t('openInEditorHint')}>{t('openInEditor')}</button>
+        <CopyLink url={prUrl} />
+        <button type="button" onclick={() => openOnGitHub(prUrl)}>{t('rowOpen')}</button>
+      </div>
     </header>
+    {#if editorError}
+      <ErrorNotice error={editorError} />
+    {/if}
 
     <ol class="steps" aria-label={t('stepsLabel')}>
       {#each STEPS as item, index (item.label)}
@@ -364,8 +378,10 @@
     max-width: 1280px;
   }
 
-  .open {
+  .links {
     flex: none;
+    display: flex;
+    gap: 8px;
   }
 
   .back {

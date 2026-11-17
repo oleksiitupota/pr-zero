@@ -59,6 +59,8 @@ export const errorKey: Record<ErrorKind, MessageKey> = {
   ssoRequired: 'errorSsoRequired',
   hostFailed: 'errorHostFailed',
   noClone: 'errorNoClone',
+  noEditor: 'errorNoEditor',
+  codeGone: 'errorCodeGone',
   activeRunExists: 'errorActiveRunExists',
   prepareFailed: 'errorPrepareFailed',
   rejected: 'errorRejected',

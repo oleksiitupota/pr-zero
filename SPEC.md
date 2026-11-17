@@ -7,6 +7,8 @@
 > заважкий; git-команди в partial-клоні з `gh`-helper (§11.1); `requested` у `hidden` (§14); перевірка
 > pending-рев'ю до публікації (§8.5); `rules-compliance` поза лімітом ролей (§9.3); порядок реалізації (§16).
 > 2026-11-10, після кроку 1: іконка в Dock на macOS (§5) — tray у заповненому рядку меню не видно.
+> 2026-11-16: Linux — третя платформа в режимі «best effort» (§3, §11.6): у команді є колеги на Linux.
+> 2026-11-17: кнопки «Відкрити в редакторі» та «Скопіювати посилання на PR» (§6, §7.5, §14, §15) — на прохання автора.
 > **[перевірено]** — підтверджено тестом або офіційною документацією 2026-11-10. «Перевірити» — ще ні.
 
 ## 1. Проблема
@@ -20,7 +22,7 @@
 
 ## 2. Рішення в одному абзаці
 
-Десктопний застосунок у tray (macOS + Windows). Він показує PR, що потребують моєї уваги, і по кнопці
+Десктопний застосунок у tray (macOS, Windows; Linux — best effort, §3). Він показує PR, що потребують моєї уваги, і по кнопці
 **відкриває інтерактивний термінал** з агентом (`claude`; `codex` — після підтвердження OpenAI, §4). Агент
 стартує в порожній робочій папці застосунку в режимі «лише читання»: код PR (окремий git worktree) і папка
 запуску підключені як дані, а записати він може рівно два файли. Промпт відповідає обраному **режиму** і
@@ -44,7 +46,9 @@
 - Автоматичні фонові рев'ю без людини.
 - GitHub Enterprise Server (v2), GitLab/Bitbucket.
 - Claude Code, встановлений у WSL (v1 — лише нативний Claude Code для Windows).
-- Linux (може запрацювати сам, але не тестуємо).
+- Linux понад «best effort»: перевіряємо один набір (Ubuntu з GNOME), без вкладок замість вікон і без
+  окремої підтримки кожного термінала (§11.6). *2026-11-16: Linux перенесено з не-цілей, бо в команді є
+  колеги на Linux; до того було «може запрацювати сам, але не тестуємо».*
 - Телеметрія: **немає жодної** — застосунок не надсилає даних нікуди, крім GitHub.
 
 ## 4. Правові обмеження (обовʼязкові, впливають на архітектуру)
@@ -251,6 +255,19 @@
 - Якщо PR змінився після запуску — банер з варіантами дій (§8.5).
 - Текст від агента й з PR — недовірений: рендериться лише через безпечний markdown (§15).
 
+### Код PR у редакторі та посилання на PR *(2026-11-17, на прохання автора)*
+- **«Скопіювати посилання»** — у рядку інбоксу й на екрані рев'ю, поруч із «GitHub ↗»: кладе URL PR у буфер
+  обміну. Працює у webview, IPC-команди й нової залежності не потребує.
+- **«Відкрити в редакторі»** — лише на екрані рев'ю: відкриває worktree цього запуску (код на `headSha`, який
+  рев'юював агент) у редакторі користувача. Без запуску worktree немає, тому в інбоксі кнопки нема.
+- Редактор обирається в налаштуваннях: список відомих редакторів, знайдених на машині (VS Code, Cursor,
+  Windsurf, Zed, IntelliJ IDEA, WebStorm, RustRover, Sublime Text), або власна команда чи повний шлях.
+  Якщо нічого не обрано — береться перший знайдений. Пошук: PATH login-shell, на macOS ще CLI всередині
+  `/Applications/<App>.app`.
+- Запуск структурований: `<команда> <шлях до worktree>`, без shell. Якщо worktree вже прибрано (§7.5 `Cleanup`)
+  або редактора немає — зрозуміла помилка, а не тиша.
+- Worktree — detached-копія застосунку: правки в ній нікуди не потрапляють і зникають разом із запуском.
+
 ## 7. Архітектура
 
 ### 7.1 Принципи (як застосовуємо, а не просто перелік)
@@ -309,7 +326,7 @@ pr-zero/
   src-tauri/src/
     main.rs  bootstrap.rs (composition root)  tray.rs  window.rs  app_menu.rs (macOS)
     ipc/     {mod.rs, commands.rs, events.rs, dto.rs}
-    adapters/{github/ (graphql.rs, rest.rs, queries/*.graphql), git_cli.rs, terminal/{macos.rs, windows.rs},
+    adapters/{github/ (graphql.rs, rest.rs, queries/*.graphql), git_cli.rs, terminal/{posix.rs, macos.rs, windows.rs, linux.rs},
               run_files.rs, role_catalog.rs, json_store.rs, notifier.rs, clock.rs, watcher.rs, shell_env.rs}
   ui/src/
     lib/bindings.ts                # ЗГЕНЕРОВАНО tauri-specta, не редагувати
@@ -351,6 +368,10 @@ trait Store { fn load(&self, key: &str) -> Result<Option<String>>;             /
               fn save(&self, key: &str, json: &str) -> Result<()>; }           // атомарно: tmp + rename
 trait Notifier { fn notify(&self, n: &Notification) -> Result<()>; }
 trait Clock { fn now(&self) -> Timestamp; }
+#[async_trait] trait EditorLauncher {                                          // 2026-11-17, §6; фейк у тестах
+    async fn installed(&self) -> Vec<EditorChoice>;                            // відомі редактори на цій машині
+    async fn open(&self, command: &str, folder: &Path) -> Result<()>;          // програма + один аргумент, без shell
+}
 ```
 - `Launch` — структурований (програма + аргументи), а не рядок; екранування робить конкретний
   `TerminalLauncher`. Реалізація обирається через `cfg(target_os)`; трейт потрібен для фейка в тестах.
@@ -371,6 +392,7 @@ trait Clock { fn now(&self) -> Timestamp; }
 | `IngestReview` (watcher + скан при старті) | `RunFiles::read_output` → validate/repair → grounding → dedupe → підказка вердикту → `Ready`/`Invalid` | `review::validate`, `grounding::apply`, `dedupe::run`, `verdict::suggest` |
 | `PostReview` | перевірити стан PR (§8.5) → зібрати Accepted → ідемпотентність → `GitHost::post_review` (fallback 422) → `Posted` | `review::to_outgoing`, `grounding::clamp_lines` |
 | `AbandonRun` | вручну або по таймауту → `Abandoned` | `run_state::transition` |
+| `OpenInEditor` | запуск за `runId` → редактор з налаштувань або перший знайдений (`EditorLauncher::installed`) → `EditorLauncher::open(команда, worktree)` | — |
 | `Cleanup` | worktree + папки запусків: PR закрито, або `Posted`/`Abandoned` старші за термін; **ніколи** для активних запусків | — |
 
 ### 7.6 Запуск (Run) як скінченний автомат
@@ -425,7 +447,7 @@ worktree і watcher; стан у памʼяті + атомарний flush на 
   тимчасовому репо (force-push, повторний fetch, недосяжний `reviewedSha`, merge base-гілки в гілку PR,
   shallow-клон).
 - `ui`: лише компоненти з логікою відображення; окремий тест, що `SafeMarkdown` не пропускає HTML/скрипти.
-- CI: `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test`, `pnpm check` (svelte-check), збірка на macOS і Windows.
+- CI: `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test`, `pnpm check` (svelte-check), збірка на macOS, Windows і Linux.
 
 ## 8. GitHub
 
@@ -663,7 +685,7 @@ paths:            # для автовибору (glob, по шляхах змі�
   runs/<runId>/                 # папка запуску
     prompt.md                   # повний промпт (§11.3)
     session-settings.json       # дозволи сесії (§11.5)
-    run.command | run.ps1       # скрипт запуску термінала (§11.6)
+    run.command | run.ps1 | run.sh  # скрипт запуску термінала (§11.6)
     roles/<id>.md               # тексти обраних ролей
     rules/*.md                  # правила з base-гілки (якщо є rules-compliance)
     diff/index.md               # список файлів: шлях, клас Smart Diff, +/-; для Re-review — змінені діапазони
@@ -821,7 +843,7 @@ claude:
 Заборонено: `claude -p`, `--bare`, `--add-dir` для коду PR (§4, §15).
 
 ### 11.6 Запуск терміналу та оточення
-- **Скрипт запуску у папці запуску** (`run.command` / `run.ps1`): усе екранування зводиться до одного правила
+- **Скрипт запуску у папці запуску** (`run.command` / `run.ps1` / `run.sh`): усе екранування зводиться до одного правила
   на платформу (одинарні лапки в `sh`, одинарні лапки в PowerShell) і покривається unit-тестами.
 - **PATH на macOS**: застосунок, запущений з Finder/автозапуску, має мінімальний PATH, тож `claude`/`gh`/`git`
   з Homebrew/nvm «не знаходяться». При старті один раз читаємо PATH з login shell користувача
@@ -834,14 +856,24 @@ claude:
 - **Windows**: `wt.exe -w 0 new-tab -d <workspace> <shell> -NoExit -ExecutionPolicy Bypass -File <runDir>\run.ps1`, де
   `<shell>` = `pwsh`, якщо є, інакше `powershell.exe` (5.1, є на кожній Windows). Без Windows Terminal —
   `cmd /c start <shell> …`. **Перевірити** на реальній Windows (групові політики можуть забороняти `-File`).
-- iTerm та інші термінали — v2.
+- **Linux** *(2026-11-16)*: стандартного термінала немає, тож вибір такий: змінна `TERMINAL` користувача, якщо
+  програма встановлена → `x-terminal-emulator` (типовий термінал Debian/Ubuntu) → перший встановлений зі списку
+  `gnome-terminal`, `ptyxis`, `konsole`, `xfce4-terminal`, `kitty`, `alacritty`, `wezterm`, `foot`, `xterm`.
+  Список і прапорець кожного (`--`, `-e`, `-x`, `start --` або нічого) — дані в одному адаптері; невідомий
+  термінал із `TERMINAL` отримує `-e`. Запуск: `<термінал> <прапорець> <runDir>/run.sh`. Скрипт — той самий
+  POSIX-скрипт, що й на macOS (спільна частина в `terminal/posix.rs`), з `/bin/sh` як запасним shell.
+  Якщо термінала не знайдено — помилка з підказкою задати `TERMINAL`. **Перевірити** на реальному Linux:
+  прапорці взято з документації терміналів, жоден не запускався.
+- iTerm та інші термінали macOS — v2.
 - Застосунок не читає вивід терміналу і нічого в нього не пише.
 - **Закриття після рев'ю** *(2026-11-12, на прохання автора: «щоб не плодити відкриті термінали»)*: коли агент
   завершився з кодом 0 (користувач вийшов з `/exit`), скрипт запуску закриває своє вікно; при помилці вікно
   лишається, щоб її було видно. macOS: скрипт після виходу запускає `osascript`, який закриває вікно Terminal зі
   своїм `tty`, лише якщо в ньому одна вкладка (окрему вкладку Terminal через AppleScript закрити не дає). Terminal
   керує сам собою, тож дозвіл Automation застосунку не потрібен (перевірено 2026-11-12). Windows:
-  `[Environment]::Exit(0)`; Windows Terminal закриває вкладку при коді 0.
+  `[Environment]::Exit(0)`; Windows Terminal закриває вкладку при коді 0. Linux *(2026-11-16)*: термінал сам
+  закриває вікно, коли скрипт завершився, тож після чистого виходу скрипт просто закінчується; при помилці він
+  передає вікно shell користувача (`exec "$SHELL"`), щоб помилку було видно.
 - **Закриття без `/exit`** *(2026-11-13, автор: «не закриваються вікна після рев'ю»)*: після `DONE` Claude лишається
   в інтерактивній сесії, тож вікна накопичувалися (10 живих сесій, найстаріша — 31 год). Тепер застосунок
   кладе в папку запуску файл `CLOSE`, коли запуск став `Ready` або `Abandoned`; при `Invalid` — ні, бо термінал
@@ -849,10 +881,13 @@ claude:
   `SIGTERM`; Windows: `taskkill /T`) і закриває вікно так само, як після чистого виходу. Застосунок і далі
   нічого не пише в термінал і не читає його; процесом керує лише скрипт у терміналі користувача. Перевірено
   2026-11-13 на macOS із живою сесією Claude Code 2.1.323 (код виходу 143, вікно закрилося).
-  Windows-варіант **перевірити** на реальній Windows. Запуск, що завершився за таймаутом (§7.6), теж отримує `CLOSE`.
+  Windows-варіант **перевірити** на реальній Windows. Linux: той самий фоновий сторож і `SIGTERM`, що й на macOS
+  (потрібен `pkill` з `procps`); **перевірити** на реальному Linux. Запуск, що завершився за таймаутом (§7.6),
+  теж отримує `CLOSE`.
 - **Вкладки замість вікон** *(2026-11-12)*: Windows — `wt.exe -w 0 new-tab …` (нова вкладка в останньому
   вікні). macOS — системне налаштування «Prefer tabs: Always» і в профілі Terminal «When the shell exits: Close if
-  the shell exited cleanly»; застосунок лише підказує це в налаштуваннях, а сам нічого не змінює.
+  the shell exited cleanly»; застосунок лише підказує це в налаштуваннях, а сам нічого не змінює. Linux — завжди
+  нове вікно: спільного для терміналів способу відкрити вкладку немає.
 
 ### 11.7 Після `review.json`
 `watcher` (notify crate) стежить за файлом `DONE` у папках активних запусків → `IngestReview` (§7.5) →
@@ -900,7 +935,7 @@ claude:
 // кожен ключ має schemaVersion; міграції — при завантаженні
 settings: { schemaVersion, pollIntervalSec, includeTeamRequests, showDrafts, repoAllowlist,
             clones: Record<repo, path>, binaries: { gh?, git? }, agents: AgentSpec[],  // шлях до claude — в AgentSpec.bin
-            dataRoot, reviewLanguage, readingLanguage?, model?, effort, instructions, presets, runTimeoutMin, retentionDays, autostart, showInDock,
+            dataRoot, reviewLanguage, readingLanguage?, model?, effort, instructions, presets, editor?, runTimeoutMin, retentionDays, autostart, showInDock,
             notifications: { reviewRequested, reviewOnMyPr, updatedAfterReview, agentReviewReady } }  // bool
 inbox:    { schemaVersion, seeded, notified: string[],                      // обмежений, §8.4; перший poll мовчить
             hidden: Record<prId, { headSha, requested, lastMyReviewId? }> } // «Сховати до оновлення»
@@ -935,6 +970,9 @@ runs:     { schemaVersion, items: Record<runId, {        // schemaVersion 2 з 2
   ресурсів; посилання відкриваються в системному браузері й лише `https:`. Інакше знахідка з PR могла б
   викликати IPC-команди застосунку (наприклад, публікацію рев'ю).
 - Застосунок не торкається credential-файлів агентів (§4) і сам не виконує нічого з PR.
+- **«Відкрити в редакторі»** (§6, 2026-11-17) запускає лише редактор користувача з шляхом до worktree — на явний
+  клік людини, ніколи для агента. Редактор може виконати конфіг з PR (tasks, плагіни) лише після власного
+  запиту «довіряти цій папці?»; для коду чужого PR відповідь — «ні». Сесії агента це не стосується.
 - GitHub-токен лише в памʼяті; логи без токенів, диффів і знахідок.
 - Диффи й `review.json` видаляються за терміном зберігання (§5).
 - Екранування у скриптах запуску — покрите тестами.
@@ -958,7 +996,7 @@ runs:     { schemaVersion, items: Record<runId, {        // schemaVersion 2 з 2
 6. Ролі: 5 вбудованих, 3 шари (шар 2 і правила — з base), автовибір.
 7. Режими Quick / Standard / Deep / Re-review (попередні зауваження з GitHub, змінені діапазони, fallback на повне).
 8. Git: fetch за URL з `gh`-helper у власні refs, detached worktree на запуск, дифф від merge-base.
-9. Папка запуску, `prompt.md`, `session-settings.json`, схема, `DONE`; скрипт запуску для Terminal і Windows Terminal.
+9. Папка запуску, `prompt.md`, `session-settings.json`, схема, `DONE`; скрипт запуску для Terminal, Windows Terminal і терміналів Linux.
 10. Стан запуску: один активний на PR, таймаут, «Позначити невдалим» / «Перезапустити», `stale`, скан при старті.
 11. Валідація з лагодженням + grounding + притискання рядків + дедуплікація + підказка вердикту.
 12. Compose Review (фрагменти диффу, безпечний markdown) + публікація (рев'юваний коміт, fallback 422, ідемпотентність).
@@ -966,6 +1004,7 @@ runs:     { schemaVersion, items: Record<runId, {        // schemaVersion 2 з 2
 14. Збірки: macOS — щонайменше ad-hoc підпис (на Apple Silicon без підпису бінарник не запуститься) +
     інструкція обходу Gatekeeper у README; Windows — інструкція для SmartScreen.
 *Приймання v1*: на реальному PR — від сповіщення до опублікованого рев'ю без копіювання лінків; на Mac і Windows.
+Linux — best effort і приймання не блокує (§3).
 
 **Порядок реалізації** (номери кроків — це обсяг, не черга): 0 → 1 → наскрізний зріз на «Рев'ю за URL»
 (8 → 9 → 10 → 11 → 12, з однією роллю `general`) → 6 → 7 → 3 → 4 → 5 → 2 → 13 → 14. Головний ризик — ланцюжок
@@ -996,12 +1035,25 @@ Windows — коли зріз працює.
 
 ## 17. Відкриті питання / перевірити
 - Запуск термінала на Windows: `run.ps1` (§11.6).
+- Linux *(2026-11-16)*, усе — на реальній машині: запуск і закриття термінала (§11.6); tray (на GNOME іконка
+  видна лише з розширенням AppIndicator; на Linux tray не віддає кліків, тож усе керування — через меню);
+  сповіщення й клік по ньому; бейдж на вікні; ізоляція сесії (§11.5); RAM (§5).
 - Клік по системному сповіщенню — живий тест на кроці 3 (§6); текст у tray на Windows (§6).
 - Формат помилки GraphQL для SSO-організацій (§8.1).
 - Поведінка GitHub при наявному pending-рев'ю (§8.5).
 - RAM WebView2 на Windows — замір на прототипі (§5).
 - Тест ізоляції сесії на **Windows**: шляхи `//c/Users/...` у правилах дозволів підтверджені лише документацією (§11.5).
 - `worktree add` і `diff` у blobless-клоні з `gh`-helper (§11.1).
+
+Перевірено 2026-11-16, **Linux у контейнері** (`rust:1-bookworm`, Debian 12, arm64, без графічного середовища):
+- `cargo clippy --workspace --all-targets -- -D warnings` і `cargo test --workspace` проходять (69 + 173 тести);
+  серед них скрипт `run.sh` у справжньому `sh`: екранування аргументів, закриття за файлом `CLOSE`, вікно
+  лишається при помилці;
+- знахідка: тест сторожа папок запуску падав на Linux — файл, записаний одразу після створення папки, inotify
+  може пропустити. У застосунку між створенням папки й записом агента минають хвилини, тож виправлено лише
+  тест (пише файли, доки не побачить сигнал);
+- **не перевірено**: запуск жодного термінала, tray, сповіщення, бейдж, жива сесія Claude Code, збірка пакетів
+  (`pnpm tauri build`) — список у відкритих питаннях вище.
 
 Перевірено 2026-11-10, **крок 0** — два інтерактивні запуски через `open -a Terminal run.command` на macOS,
 Claude Code 2.1.322, тестовий «код PR» з хуком, skill і `CLAUDE.md`:

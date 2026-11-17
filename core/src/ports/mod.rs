@@ -1,6 +1,7 @@
 //! Contracts for everything outside the core.
 
 pub mod clock;
+pub mod editor;
 pub mod git_host;
 pub mod notifier;
 pub mod role_catalog;

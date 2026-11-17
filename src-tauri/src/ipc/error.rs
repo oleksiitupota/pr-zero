@@ -5,6 +5,7 @@ use pr_zero_core::app::discover_clones::DiscoverError;
 use pr_zero_core::app::ingest_review::IngestError;
 use pr_zero_core::app::load_review::LoadReviewError;
 use pr_zero_core::app::lookup_pr::LookupError;
+use pr_zero_core::app::open_in_editor::OpenInEditorError;
 use pr_zero_core::app::personal_roles::PersonalRoleError;
 use pr_zero_core::app::post_review::PostReviewError;
 use pr_zero_core::app::review_options::ReviewOptionsError;
@@ -27,6 +28,10 @@ pub enum ErrorKind {
     SsoRequired,
     HostFailed,
     NoClone,
+    /// No editor is chosen and none of the well-known ones is installed.
+    NoEditor,
+    /// The checkout of a run was already cleaned up.
+    CodeGone,
     ActiveRunExists,
     PrepareFailed,
     /// The host refused the review itself.
@@ -140,6 +145,17 @@ impl From<StartReviewError> for AppError {
             StartReviewError::NoAgent | StartReviewError::PreviewFailed(_) => {
                 Self::internal(message)
             }
+        }
+    }
+}
+
+impl From<OpenInEditorError> for AppError {
+    fn from(error: OpenInEditorError) -> Self {
+        match error {
+            OpenInEditorError::State(state) => state.into(),
+            OpenInEditorError::NoEditor => Self::new(ErrorKind::NoEditor, error),
+            OpenInEditorError::CodeGone => Self::new(ErrorKind::CodeGone, error),
+            OpenInEditorError::Failed(_) => Self::internal(error),
         }
     }
 }

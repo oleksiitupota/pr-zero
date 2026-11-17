@@ -14,6 +14,7 @@ use tauri_plugin_notification::NotificationExt;
 use tokio::sync::OnceCell;
 
 use crate::adapters::clock::SystemClock;
+use crate::adapters::editor::SystemEditors;
 use crate::adapters::git_cli::GitCli;
 use crate::adapters::github::GitHubHost;
 use crate::adapters::json_store::JsonStore;
@@ -122,6 +123,7 @@ async fn build_deps(
         git_host: Arc::new(git_host),
         vcs: Arc::new(GitCli::new(git, gh, path_env, &config)),
         terminal: Arc::new(PlatformTerminal),
+        editor: Arc::new(SystemEditors),
         run_files: Arc::new(FsRunFiles::new(layout.clone())),
         roles: Arc::new(FileCatalog::new(config_dir.clone())),
         store,

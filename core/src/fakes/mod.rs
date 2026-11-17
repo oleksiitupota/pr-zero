@@ -17,7 +17,9 @@ use crate::domain::rereview::PreviousThread;
 use crate::domain::roles::{RoleLayer, RoleSource};
 use crate::domain::run::{DataLayout, Launch};
 use crate::domain::run_folder::RunFile;
+use crate::domain::settings::EditorChoice;
 use crate::ports::clock::Clock;
+use crate::ports::editor::{EditorError, EditorLauncher};
 use crate::ports::git_host::{GitHost, GitHostError, InboxScope, PostedReview};
 use crate::ports::notifier::{Notifier, NotifierError};
 use crate::ports::role_catalog::{RoleCatalog, RoleCatalogError};
@@ -346,6 +348,37 @@ impl TerminalLauncher for FakeTerminal {
 }
 
 #[derive(Default)]
+pub struct FakeEditor {
+    pub installed: Mutex<Vec<EditorChoice>>,
+    /// Each start: the command and the folder it was given.
+    pub opened: Mutex<Vec<(String, PathBuf)>>,
+    /// The folders that are no longer on disk.
+    pub missing: Mutex<Vec<PathBuf>>,
+}
+
+#[async_trait]
+impl EditorLauncher for FakeEditor {
+    async fn installed(&self) -> Vec<EditorChoice> {
+        self.installed.lock().expect("lock").clone()
+    }
+
+    async fn open(&self, command: &str, folder: &Path) -> Result<(), EditorError> {
+        if self
+            .missing
+            .lock()
+            .expect("lock")
+            .iter()
+            .any(|gone| gone == folder)
+        {
+            return Err(EditorError::FolderMissing);
+        }
+        let opened = (command.to_owned(), folder.to_path_buf());
+        self.opened.lock().expect("lock").push(opened);
+        Ok(())
+    }
+}
+
+#[derive(Default)]
 pub struct FakeRunFiles {
     pub written: Mutex<BTreeMap<String, Vec<RunFile>>>,
     pub output: Mutex<BTreeMap<String, AgentOutput>>,
@@ -566,6 +599,7 @@ pub struct Harness {
     pub git_host: Arc<FakeGitHost>,
     pub vcs: Arc<FakeVcs>,
     pub terminal: Arc<FakeTerminal>,
+    pub editor: Arc<FakeEditor>,
     pub run_files: Arc<FakeRunFiles>,
     pub notifier: Arc<FakeNotifier>,
     pub roles: Arc<FakeCatalog>,
@@ -593,6 +627,7 @@ pub fn harness_at(start: i64) -> Harness {
     let notifier = Arc::new(FakeNotifier::default());
     let vcs = Arc::new(FakeVcs::default());
     let terminal = Arc::new(FakeTerminal::default());
+    let editor = Arc::new(FakeEditor::default());
     let run_files = Arc::new(FakeRunFiles::default());
     let store = Arc::new(FakeStore::default());
     let roles = Arc::new(FakeCatalog::default());
@@ -600,6 +635,7 @@ pub fn harness_at(start: i64) -> Harness {
         git_host: git_host.clone(),
         vcs: vcs.clone(),
         terminal: terminal.clone(),
+        editor: editor.clone(),
         run_files: run_files.clone(),
         roles: roles.clone(),
         store,
@@ -619,6 +655,7 @@ pub fn harness_at(start: i64) -> Harness {
         git_host,
         vcs,
         terminal,
+        editor,
         run_files,
         notifier,
         now,

@@ -4,6 +4,7 @@ export type {
   ComposeChange_Deserialize as ComposeChange,
   Decision,
   Drift,
+  EditorChoice,
   Effort,
   RoleDraft,
   ReviewPreset,

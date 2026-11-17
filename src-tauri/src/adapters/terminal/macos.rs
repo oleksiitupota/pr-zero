@@ -1,14 +1,15 @@
 //! macOS: a launch script opened with Terminal. Needs no Automation permission.
 
 use pr_zero_core::domain::run::Launch;
-use pr_zero_core::domain::run_folder::CLOSE_FILE;
 #[cfg(target_os = "macos")]
 use pr_zero_core::ports::terminal::{TerminalError, TerminalLauncher};
 
-use crate::adapters::quoting::sh_quote;
+use crate::adapters::terminal::posix;
 
 #[cfg(target_os = "macos")]
 const SCRIPT_NAME: &str = "run.command";
+/// The shell every Mac has, for a session without one of its own.
+const FALLBACK_SHELL: &str = "/bin/zsh";
 
 /// The window closes itself, but only when it holds no other tabs: Terminal cannot close a single
 /// tab from a script. A window that cannot be asked about (it has no tabs) is skipped.
@@ -30,23 +31,14 @@ end run
 OSA
 "#;
 
-/// Runs through the user's login shell (their PATH and proxy settings); the trap leaves Ctrl+C to the
-/// agent. The agent never leaves by itself, so a watcher ends it once the app leaves the marker.
+/// A failure keeps the window, so the error stays visible; a clean end closes it.
 // Built on every platform so its tests run everywhere.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn script(launch: &Launch) -> String {
-    let mut words = vec![sh_quote(&launch.program)];
-    words.extend(launch.args.iter().map(|arg| sh_quote(arg)));
-    // The watcher first waits a moment: the agent must be running before it can be ended.
     format!(
-        "#!/bin/sh\ncd {cwd} || exit 1\ntrap : INT\n\
-         (sleep 1 && {{ while [ ! -e {marker} ]; do sleep 2 || exit; done; pkill -TERM -P $$; }}) >/dev/null 2>&1 &\nwatcher=$!\n\
-         \"${{SHELL:-/bin/zsh}}\" -lic 'exec \"$@\"' pr-zero {command}\nstatus=$?\n\
-         pkill -P \"$watcher\" 2>/dev/null; kill \"$watcher\" 2>/dev/null\n\
-         [ \"$status\" -eq 0 ] || [ -e {marker} ] || exit \"$status\"\n{CLOSE_OWN_WINDOW}",
-        cwd = sh_quote(&launch.cwd.to_string_lossy()),
-        marker = sh_quote(&launch.run_dir.join(CLOSE_FILE).to_string_lossy()),
-        command = words.join(" "),
+        "{agent}[ \"$status\" -eq 0 ] || [ -e {marker} ] || exit \"$status\"\n{CLOSE_OWN_WINDOW}",
+        agent = posix::run_agent(launch, FALLBACK_SHELL),
+        marker = posix::marker(launch),
     )
 }
 
@@ -145,7 +137,13 @@ mod tests {
             .stdin(std::process::Stdio::null())
             .spawn()
             .expect("script starts");
-        std::fs::write(command.run_dir.join(CLOSE_FILE), "").expect("marker");
+        std::fs::write(
+            command
+                .run_dir
+                .join(pr_zero_core::domain::run_folder::CLOSE_FILE),
+            "",
+        )
+        .expect("marker");
         let status = child.wait().expect("script ends");
         assert_eq!(status.code(), Some(0), "ended on request, not as a failure");
     }

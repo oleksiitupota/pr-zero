@@ -1,6 +1,6 @@
 # PR Zero
 
-Tray app (macOS + Windows) that lists PRs needing my attention and launches an interactive
+Tray app (macOS + Windows; Linux as best effort) that lists PRs needing my attention and launches an interactive
 `claude` terminal session to review them within a subscription. Codex is out of scope until
 OpenAI confirms it is allowed (SPEC.md §4, §17).
 

@@ -38,6 +38,10 @@ export const commands = {
 	changeRepoList: (change: RepoListChange) => typedError<Inbox_Serialize, AppError_Serialize>(__TAURI_INVOKE("change_repo_list", { change })),
 	/**  Opens a pull request page in the system browser; nothing but the host's https pages. */
 	openInBrowser: (url: string) => typedError<null, AppError_Serialize>(__TAURI_INVOKE("open_in_browser", { url })),
+	/**  Opens the code a run reviewed in the user's editor; only ever called from an explicit click. */
+	openInEditor: (runId: RunId) => typedError<null, AppError_Serialize>(__TAURI_INVOKE("open_in_editor", { runId })),
+	/**  The well-known editors found on this machine, for the picker in the settings. */
+	installedEditors: () => typedError<EditorChoice[], AppError_Serialize>(__TAURI_INVOKE("installed_editors")),
 	/**  Lets the user point at a folder in the system file browser; `None` when they cancel. */
 	pickFolder: () => typedError<string | null, AppError_Serialize>(__TAURI_INVOKE("pick_folder")),
 	/**  Model aliases the pickers offer; any full model name can be typed instead. */
@@ -188,6 +192,12 @@ orMore: boolean } |
 /**  The reviewed commit is gone: nothing can be attached to its lines any more. */
 { kind: "rewritten" };
 
+/**  An editor found on this machine: the name for the list, and what starts it. */
+export type EditorChoice = {
+	name: string,
+	command: string,
+};
+
 /**  How hard the agent thinks; the level names are the agent's own. */
 export type Effort = 
 /**  Left to the agent's own default. */
@@ -224,7 +234,11 @@ export type EnvironmentReport_Serialize = {
 	ready: boolean,
 };
 
-export type ErrorKind = "invalidUrl" | "notFound" | "unauthorized" | "ssoRequired" | "hostFailed" | "noClone" | "activeRunExists" | "prepareFailed" | 
+export type ErrorKind = "invalidUrl" | "notFound" | "unauthorized" | "ssoRequired" | "hostFailed" | "noClone" | 
+/**  No editor is chosen and none of the well-known ones is installed. */
+"noEditor" | 
+/**  The checkout of a run was already cleaned up. */
+"codeGone" | "activeRunExists" | "prepareFailed" | 
 /**  The host refused the review itself. */
 "rejected" | "pendingReviewExists" | 
 /**  The pull request moved between the last look and the click on "post". */
@@ -960,6 +974,8 @@ export type SettingsPatch_Deserialize = {
 	presets?: ReviewPreset_Deserialize[] | null,
 	/**  An empty text means findings need no translation. */
 	readingLanguage?: string | null,
+	/**  An empty text goes back to the first editor found. */
+	editor?: string | null,
 };
 
 /**  Changes from the settings screen; an absent field stays as it is. */
@@ -984,6 +1000,8 @@ export type SettingsPatch_Serialize = {
 	presets: ReviewPreset_Serialize[] | null,
 	/**  An empty text means findings need no translation. */
 	readingLanguage: string | null,
+	/**  An empty text goes back to the first editor found. */
+	editor: string | null,
 };
 
 export type Settings_Deserialize = {
@@ -1018,6 +1036,8 @@ export type Settings_Deserialize = {
 	presets?: ReviewPreset_Deserialize[],
 	/**  The language findings are also translated into for reading; none when they need no translation. */
 	readingLanguage?: string | null,
+	/**  The command or path of the editor a review's code opens in; none takes the first one found. */
+	editor?: string | null,
 };
 
 export type Settings_Serialize = {
@@ -1052,6 +1072,8 @@ export type Settings_Serialize = {
 	presets: ReviewPreset_Serialize[],
 	/**  The language findings are also translated into for reading; none when they need no translation. */
 	readingLanguage: string | null,
+	/**  The command or path of the editor a review's code opens in; none takes the first one found. */
+	editor: string | null,
 };
 
 /**  Ordered from least to most severe. */

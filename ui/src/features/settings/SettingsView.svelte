@@ -9,6 +9,7 @@
   import RolesCard from '../roles/RolesCard.svelte';
   import LanguagePicker from '../../shared/components/LanguagePicker.svelte';
   import { LOCALES, locale } from '../../lib/i18n/locale.svelte';
+  import EditorPicker from '../../shared/components/EditorPicker.svelte';
   import EffortPicker from '../../shared/components/EffortPicker.svelte';
   import ModelPicker from '../../shared/components/ModelPicker.svelte';
   import { appearance, type Theme } from '../../lib/stores/appearance.svelte';
@@ -31,6 +32,7 @@
   let effort = $state<Effort>('auto');
   let instructions = $state('');
   let readingLanguage = $state('');
+  let editor = $state('');
   let finding = $state(false);
 
   type ThemeOption = { value: Theme; label: MessageKey };
@@ -57,6 +59,7 @@
     effort = result.data.effort;
     instructions = result.data.instructions;
     readingLanguage = result.data.readingLanguage ?? '';
+    editor = result.data.editor ?? '';
     error = null;
   }
 
@@ -82,6 +85,7 @@
       instructions: null,
       presets: null,
       readingLanguage: null,
+      editor: null,
     };
     accept(await commands.updateSettings({ ...empty, ...patch }));
     saved = error === null;
@@ -268,6 +272,11 @@
         {:else}
           <span class="hint">{t('settingsNoClones')}</span>
         {/each}
+      </div>
+      <div class="field">
+        <label for="settings-editor">{t('settingsEditor')}</label>
+        <EditorPicker id="settings-editor" bind:value={editor} onchange={(next) => save({ editor: next })} />
+        <span class="hint">{t('settingsEditorHint')}</span>
       </div>
     </div>
 

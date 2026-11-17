@@ -1,6 +1,6 @@
 # PR Zero
 
-Tray app (macOS + Windows) that lists pull requests needing your attention and opens an interactive
+Tray app (macOS, Windows; Linux as best effort) that lists pull requests needing your attention and opens an interactive
 Claude Code terminal session to review them. Scope, architecture and decisions: [`SPEC.md`](SPEC.md).
 
 Status: v1 in progress. Done: step 0, step 1 (app skeleton), and the review-by-URL slice end to end: paste a PR
@@ -11,12 +11,14 @@ tray and on the Dock icon, notifications for new events.
 Re-review: looks at what changed since your last review and judges your earlier comments.
 Settings screen; stuck runs time out after 2 hours, finished ones are removed after 7 days.
 Setup check: finds `git`, `gh` and `claude`, shows the GitHub account, opens a test terminal, launch at login.
-Not yet: Windows verification. See `SPEC.md §16`.
+Not yet: Windows and Linux verification. See `SPEC.md §16`.
 
 ## Prerequisites
 
 - Rust (stable, via `rustup`), Node 22, pnpm 9
 - macOS: Xcode Command Line Tools. Windows: WebView2 (preinstalled on Windows 11) and MSVC build tools.
+- Linux (Debian/Ubuntu names): `libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev
+  libssl-dev build-essential`; at run time `procps` (for `pkill`) and a terminal emulator.
 
 ## Commands
 
@@ -31,7 +33,7 @@ Not yet: Windows verification. See `SPEC.md §16`.
 | `cargo clippy --workspace --all-targets -- -D warnings` | lints |
 | `cargo fmt --all` | format |
 
-CI (`.github/workflows/ci.yml`) runs all of the above and a release build on macOS and Windows.
+CI (`.github/workflows/ci.yml`) runs all of the above and a release build on macOS, Windows and Linux.
 
 `ui/src/lib/bindings.ts` is generated from the Rust IPC types (on debug startup and by `cargo test`); never edit it.
 
@@ -44,6 +46,15 @@ CI (`.github/workflows/ci.yml`) runs all of the above and a release build on mac
 - The tray menu lists up to five pull requests that wait for you, then **Open**, **Refresh**, **Settings**, **Quit**.
 - The count is text next to the icon on macOS (and a Dock badge); on Windows it is painted onto the tray icon
   (1–9, 9+) and the tooltip breaks it down.
+
+## Linux
+
+Supported as best effort: it is built and tested in CI, but not yet tried on a real desktop.
+
+- The review opens in your terminal emulator: the one named in the `TERMINAL` environment variable, else
+  `x-terminal-emulator`, else the first installed of gnome-terminal, ptyxis, konsole, xfce4-terminal, kitty,
+  alacritty, wezterm, foot, xterm. Each review gets its own window.
+- On GNOME the tray icon shows only with the AppIndicator extension. The tray works through its menu.
 
 ## Installing a build
 
@@ -92,6 +103,9 @@ The builds are not signed with a paid certificate, so both systems warn on first
   the app stops asking for a clone path.
 - **Only these owners or repositories**: limits what is polled (`owner` or `owner/repo`, one per line).
 - **Tool locations**: set a path when `git`, `gh` or `claude` is not on the PATH of your login shell.
+- **Code editor**: where **Open in editor** on a review opens the pull request's code (the app's own checkout,
+  not your clone). Nothing chosen means the first editor found. Answer "no" if the editor asks whether to
+  trust the folder: it is someone else's code.
 
 ## macOS notifications
 

@@ -29,6 +29,8 @@ pub fn builder() -> Builder<tauri::Wry> {
             commands::set_repo_shown,
             commands::change_repo_list,
             commands::open_in_browser,
+            commands::open_in_editor,
+            commands::installed_editors,
             commands::pick_folder,
             commands::model_aliases,
             commands::effort_levels,

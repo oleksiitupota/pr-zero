@@ -9,8 +9,8 @@ use super::run::{self, AgentSpec, Effort};
 
 /// Version 2 added the inbox options, version 3 tool paths, the clone folder and the repository
 /// filter, version 4 the muted repositories, version 5 the approved-updates option, version 6
-/// the model, version 7 the effort, the user's own instructions, presets and the reading language; older documents get the defaults.
-pub const SETTINGS_SCHEMA_VERSION: u32 = 7;
+/// the model, version 7 the effort, the user's own instructions, presets and the reading language, version 8 the editor; older documents get the defaults.
+pub const SETTINGS_SCHEMA_VERSION: u32 = 8;
 pub const OLDEST_READABLE_SETTINGS_VERSION: u32 = 1;
 const DEFAULT_POLL_INTERVAL_SECS: u64 = 120;
 
@@ -63,6 +63,16 @@ pub struct Settings {
     /// The language findings are also translated into for reading; none when they need no translation.
     #[serde(default)]
     pub reading_language: Option<String>,
+    /// The command or path of the editor a review's code opens in; none takes the first one found.
+    #[serde(default)]
+    pub editor: Option<String>,
+}
+
+/// An editor found on this machine: the name for the list, and what starts it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
+pub struct EditorChoice {
+    pub name: String,
+    pub command: String,
 }
 
 /// A starting point of the user's own: which roles, which model and effort, and what else to tell the agent.
@@ -173,6 +183,7 @@ impl Default for Settings {
             instructions: String::new(),
             presets: Vec::new(),
             reading_language: None,
+            editor: None,
         }
     }
 }
@@ -201,6 +212,8 @@ pub struct SettingsPatch {
     pub presets: Option<Vec<ReviewPreset>>,
     /// An empty text means findings need no translation.
     pub reading_language: Option<String>,
+    /// An empty text goes back to the first editor found.
+    pub editor: Option<String>,
 }
 
 /// A text field where empty means "not set".
@@ -356,6 +369,9 @@ impl Settings {
         if let Some(presets) = patch.presets {
             self.presets = normalize_presets(presets, config);
         }
+        if let Some(editor) = patch.editor {
+            self.editor = optional(editor);
+        }
         if let Some(text) = patch.instructions {
             let kept = text.trim().chars().take(config.max_instructions_chars);
             self.instructions = kept.collect();
@@ -428,6 +444,29 @@ mod tests {
             .map(|n| preset(&format!("p{n}"), None, ""))
             .collect();
         assert_eq!(normalize_presets(many, &config).len(), 12);
+    }
+
+    #[test]
+    fn the_editor_is_kept_trimmed_and_cleared_by_an_empty_text() {
+        let config = Config::default();
+        let mut settings = Settings::default();
+        let cases = [
+            (Some("  cursor "), Some("cursor")),
+            (None, Some("cursor")),
+            (
+                Some("/Applications/My Editor.app/bin/edit"),
+                Some("/Applications/My Editor.app/bin/edit"),
+            ),
+            (Some("   "), None),
+        ];
+        for (typed, expected) in cases {
+            let patch = SettingsPatch {
+                editor: typed.map(str::to_owned),
+                ..SettingsPatch::default()
+            };
+            settings.apply(patch, &config);
+            assert_eq!(settings.editor.as_deref(), expected, "typed {typed:?}");
+        }
     }
 
     #[test]
@@ -518,6 +557,7 @@ mod tests {
                 instructions: Some(format!("  Be brief. {}", "x".repeat(5000))),
                 presets: None,
                 reading_language: Some(" Ukrainian ".into()),
+                editor: None,
             },
             &config,
         );

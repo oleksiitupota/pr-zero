@@ -7,6 +7,7 @@ use pr_zero_core::app::ingest_review::ingest_review;
 use pr_zero_core::app::list_runs::{list_runs as list_runs_use_case, RunSummary};
 use pr_zero_core::app::load_review::{load_review as load_review_use_case, ReviewView};
 use pr_zero_core::app::lookup_pr::{lookup_pr as lookup_pr_use_case, PrLookup};
+use pr_zero_core::app::open_in_editor::open_in_editor as open_in_editor_use_case;
 use pr_zero_core::app::personal_modes::{self, ModeSettings};
 use pr_zero_core::app::personal_roles::{self, RoleDraft, RoleList};
 use pr_zero_core::app::post_review::post_review as post_review_use_case;
@@ -27,7 +28,9 @@ use pr_zero_core::domain::inbox::Inbox;
 use pr_zero_core::domain::modes::Thresholds;
 use pr_zero_core::domain::pr::{PrRef, RunId};
 use pr_zero_core::domain::run::{Effort, Run, MODEL_ALIASES};
-use pr_zero_core::domain::settings::{ReviewLanguage, Settings, SettingsPatch, REVIEW_LANGUAGES};
+use pr_zero_core::domain::settings::{
+    EditorChoice, ReviewLanguage, Settings, SettingsPatch, REVIEW_LANGUAGES,
+};
 use tauri::State;
 
 use super::dto::{AppInfo, EnvironmentReport, InboxStatus, StartReviewRequest, ToolStatus};
@@ -273,6 +276,21 @@ pub fn open_in_browser(app: tauri::AppHandle, url: String) -> Result<(), AppErro
 }
 
 const ALLOWED_URL_PREFIX: &str = "https://github.com/";
+
+/// Opens the code a run reviewed in the user's editor; only ever called from an explicit click.
+#[tauri::command]
+#[specta::specta]
+pub async fn open_in_editor(state: State<'_, AppState>, run_id: RunId) -> Result<(), AppError> {
+    let deps = state.deps().await?;
+    Ok(open_in_editor_use_case(&deps, &run_id).await?)
+}
+
+/// The well-known editors found on this machine, for the picker in the settings.
+#[tauri::command]
+#[specta::specta]
+pub async fn installed_editors(state: State<'_, AppState>) -> Result<Vec<EditorChoice>, AppError> {
+    Ok(state.deps().await?.editor.installed().await)
+}
 
 /// Model aliases the pickers offer; any full model name can be typed instead.
 #[tauri::command]

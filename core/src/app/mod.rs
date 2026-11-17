@@ -8,6 +8,7 @@ pub mod ingest_review;
 pub mod list_runs;
 pub mod load_review;
 pub mod lookup_pr;
+pub mod open_in_editor;
 pub mod personal_modes;
 pub mod personal_roles;
 pub mod post_review;
@@ -32,6 +33,7 @@ use crate::domain::inbox::{InboxSnapshot, PrDetails};
 use crate::domain::pr::RunId;
 use crate::domain::run::DataLayout;
 use crate::ports::clock::Clock;
+use crate::ports::editor::EditorLauncher;
 use crate::ports::git_host::GitHost;
 use crate::ports::notifier::Notifier;
 use crate::ports::role_catalog::RoleCatalog;
@@ -46,6 +48,7 @@ pub struct Deps {
     pub git_host: Arc<dyn GitHost>,
     pub vcs: Arc<dyn Vcs>,
     pub terminal: Arc<dyn TerminalLauncher>,
+    pub editor: Arc<dyn EditorLauncher>,
     pub run_files: Arc<dyn RunFiles>,
     pub roles: Arc<dyn RoleCatalog>,
     pub store: Arc<dyn Store>,

@@ -3,6 +3,7 @@
   import { t, tn } from '../../lib/i18n';
   import { reviewStateKey } from '../../lib/i18n/labels';
   import type { InboxItem, RunId } from '../../lib/types';
+  import CopyLink from '../../shared/components/CopyLink.svelte';
   import Icon from '../../shared/components/Icon.svelte';
   import { appearance } from '../../lib/stores/appearance.svelte';
   import { tip } from '../../shared/actions/tooltip';
@@ -98,6 +99,7 @@
       <button type="button" class="ghost icon" use:tip={t('rowOpen')} aria-label={t('rowOpen')} onclick={() => onopen(item.url)}>
         <Icon name="external" size={15} />
       </button>
+      <CopyLink url={item.url} compact />
       {#if item.reviewable}
         <button
           type="button"

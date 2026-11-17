@@ -1,6 +1,7 @@
 //! Implementations of the core's ports. Wired only in the composition root.
 
 pub mod clock;
+pub mod editor;
 pub mod git_cli;
 pub mod github;
 pub mod json_store;

@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  export type IconName = 'pullRequest' | 'reviews' | 'settings' | 'refresh' | 'external' | 'eyeOff';
+  export type IconName = 'pullRequest' | 'reviews' | 'settings' | 'refresh' | 'external' | 'eyeOff' | 'link' | 'check';
 </script>
 
 <script lang="ts">
@@ -36,5 +36,9 @@
   {:else if name === 'eyeOff'}
     <path d="M3 3l18 18M10.6 6.1A9.8 9.8 0 0 1 12 6c5 0 8.5 4.5 9.5 6a17 17 0 0 1-2.6 3.2M6.6 6.6A17 17 0 0 0 2.5 12c1 1.5 4.5 6 9.5 6a9.6 9.6 0 0 0 4.4-1" />
     <path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" />
+  {:else if name === 'link'}
+    <path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" />
+  {:else if name === 'check'}
+    <path d="M5 12.5l4.5 4.5L19 7.5" />
   {/if}
 </svg>
