@@ -67,7 +67,8 @@ pub fn clamp_lines(start_line: u32, end_line: u32, file: &FileDiff) -> Option<Li
 mod tests {
     use super::*;
     use crate::domain::diff_parser::parse;
-    use crate::domain::review::{finding_id, Severity};
+    use crate::domain::review::finding_id;
+    use crate::domain::severity::SeverityId;
 
     // New-version lines: hunk one covers 10..=14, hunk two covers 30..=32.
     const DIFF: &str = "\
@@ -98,7 +99,8 @@ deleted file mode 100644
         Finding {
             id: finding_id(file, start_line, end_line, "t"),
             roles: vec!["general".into()],
-            severity: Severity::Warning,
+            severity: SeverityId::new("minor"),
+            severity_written: None,
             file: file.into(),
             start_line,
             end_line,

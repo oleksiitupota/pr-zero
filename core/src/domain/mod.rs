@@ -21,6 +21,7 @@ pub mod run_folder;
 pub mod run_state;
 pub mod session_settings;
 pub mod settings;
+pub mod severity;
 pub mod smart_diff;
 pub mod snippet;
 pub mod verdict;

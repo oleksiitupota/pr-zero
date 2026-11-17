@@ -48,7 +48,10 @@ export type {
   Run_Serialize as Run,
   Settings,
   SettingsPatch,
-  Severity,
+  SeverityId,
+  SeverityLevel,
+  LevelView_Serialize as LevelView,
+  PostedAs,
   Verdict,
   SnippetLine_Serialize as SnippetLine,
 } from './bindings';

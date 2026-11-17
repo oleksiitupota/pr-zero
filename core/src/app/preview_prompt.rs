@@ -35,6 +35,7 @@ pub async fn preview_prompt(
         deps.clock.now(),
         &input,
         model,
+        settings.severity_levels.clone(),
         &pull_request,
     );
     let planned = plan(deps, &run, &pull_request, &settings, Path::new(&clone))

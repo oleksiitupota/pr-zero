@@ -10,6 +10,7 @@ use pr_zero_core::app::personal_roles::PersonalRoleError;
 use pr_zero_core::app::post_review::PostReviewError;
 use pr_zero_core::app::review_options::ReviewOptionsError;
 use pr_zero_core::app::runs::StateError;
+use pr_zero_core::app::settings::UpdateSettingsError;
 use pr_zero_core::app::start_review::StartReviewError;
 use pr_zero_core::app::sync_inbox::InboxError;
 use pr_zero_core::app::update_compose::UpdateComposeError;
@@ -45,6 +46,8 @@ pub enum ErrorKind {
     EmptySummary,
     /// What was typed is not a repository or an owner.
     BadRepository,
+    /// The severity levels cannot be saved; the message says why.
+    BadSeverityLevels,
     InvalidInput,
     Internal,
 }
@@ -111,6 +114,17 @@ impl From<StateError> for AppError {
             StateError::Store(_) | StateError::Corrupt(_) => ErrorKind::Internal,
         };
         Self::new(kind, error)
+    }
+}
+
+impl From<UpdateSettingsError> for AppError {
+    fn from(error: UpdateSettingsError) -> Self {
+        match error {
+            UpdateSettingsError::State(state) => state.into(),
+            UpdateSettingsError::SeverityLevels(levels) => {
+                Self::new(ErrorKind::BadSeverityLevels, levels)
+            }
+        }
     }
 }
 

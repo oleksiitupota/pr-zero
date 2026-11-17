@@ -7,9 +7,11 @@ use serde_json::Value;
 use super::config::Config;
 use super::pr::{RunId, Sha};
 use super::rereview::{PreviousStatus, PreviousStatusKind};
+use super::severity::{SeverityId, SeverityLevels};
 
-/// Version 2 added the optional translation for reading; version 1 files read the same way.
-pub const SCHEMA_VERSION: u32 = 3;
+/// Version 2 added the translation, 3 the refuted reason, 4 made the severity a level id from the
+/// prompt; older files read the same way.
+pub const SCHEMA_VERSION: u32 = 4;
 const DEFAULT_ROLE: &str = "general";
 
 /// Shape the agent is asked to write. Only used to generate the JSON Schema; reading is lenient.
@@ -51,7 +53,8 @@ pub struct AgentPrRef {
 #[serde(rename_all = "camelCase")]
 pub struct AgentFinding {
     pub role: String,
-    pub severity: Severity,
+    /// The id of one of the severity levels listed in the prompt.
+    pub severity: String,
     /// Path from the repository root.
     pub file: String,
     /// Lines of the new version of the file.
@@ -106,28 +109,6 @@ impl Mode {
     }
 }
 
-/// Ordered from least to most severe.
-#[derive(
-    Debug,
-    Clone,
-    Copy,
-    PartialEq,
-    Eq,
-    PartialOrd,
-    Ord,
-    Hash,
-    Serialize,
-    Deserialize,
-    JsonSchema,
-    specta::Type,
-)]
-#[serde(rename_all = "UPPERCASE")]
-pub enum Severity {
-    Suggestion,
-    Warning,
-    Critical,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]
 #[serde(transparent)]
 pub struct FindingId(String);
@@ -144,7 +125,10 @@ impl FindingId {
 pub struct Finding {
     pub id: FindingId,
     pub roles: Vec<String>,
-    pub severity: Severity,
+    /// One of the run's levels, repaired if the agent wrote something else.
+    pub severity: SeverityId,
+    /// What the agent wrote when it named no level of the run; the human sees the change.
+    pub severity_written: Option<String>,
     pub file: String,
     pub start_line: u32,
     pub end_line: u32,
@@ -224,6 +208,8 @@ pub fn repair_message(reasons: &[InvalidReason]) -> String {
 pub struct Expected<'a> {
     pub run_id: &'a RunId,
     pub head_sha: &'a Sha,
+    /// The run's own copy of the levels findings are read against.
+    pub levels: &'a SeverityLevels,
 }
 
 pub fn schema_json() -> String {
@@ -276,7 +262,7 @@ pub fn validate(
             });
             continue;
         }
-        match read_finding(item, config) {
+        match read_finding(item, expected.levels, config) {
             Ok(finding) => findings.push(finding),
             Err(field) => rejected.push(RejectedFinding {
                 title: text(item, "title"),
@@ -374,12 +360,17 @@ fn extract_json(raw: &str) -> Option<Value> {
 }
 
 /// Returns the name of the first unusable field.
-fn read_finding(item: &Value, config: &Config) -> Result<Finding, &'static str> {
+fn read_finding(
+    item: &Value,
+    levels: &SeverityLevels,
+    config: &Config,
+) -> Result<Finding, &'static str> {
     if !item.is_object() {
         return Err("finding");
     }
-    let severity = text(item, "severity")
-        .and_then(|raw| parse_severity(&raw))
+    // Only a set without levels leaves nothing to repair to.
+    let severity = levels
+        .resolve(text(item, "severity").as_deref())
         .ok_or("severity")?;
     let file = text(item, "file")
         .map(|raw| clean_path(&raw))
@@ -398,7 +389,8 @@ fn read_finding(item: &Value, config: &Config) -> Result<Finding, &'static str> 
     Ok(Finding {
         id: finding_id(&file, start_line, end_line, &title),
         roles: vec![text(item, "role").unwrap_or_else(|| DEFAULT_ROLE.to_owned())],
-        severity,
+        severity: severity.id,
+        severity_written: severity.written,
         file,
         start_line,
         end_line,
@@ -423,15 +415,6 @@ fn read_translation(item: &Value) -> Option<Translation> {
 fn text(item: &Value, field: &str) -> Option<String> {
     let value = item.get(field)?.as_str()?.trim();
     (!value.is_empty()).then(|| value.to_owned())
-}
-
-fn parse_severity(raw: &str) -> Option<Severity> {
-    match raw.to_ascii_uppercase().as_str() {
-        "CRITICAL" => Some(Severity::Critical),
-        "WARNING" => Some(Severity::Warning),
-        "SUGGESTION" => Some(Severity::Suggestion),
-        _ => None,
-    }
 }
 
 /// A positive whole number, also when written as a string.
@@ -463,13 +446,18 @@ fn truncate(raw: &str, max_chars: usize) -> String {
 mod tests {
     use super::*;
 
-    fn expected<'a>(run_id: &'a RunId, head_sha: &'a Sha) -> Expected<'a> {
-        Expected { run_id, head_sha }
+    fn check(raw: &str) -> Result<ValidReview, InvalidReview> {
+        check_with(raw, &SeverityLevels::default())
     }
 
-    fn check(raw: &str) -> Result<ValidReview, InvalidReview> {
+    fn check_with(raw: &str, levels: &SeverityLevels) -> Result<ValidReview, InvalidReview> {
         let (run_id, head_sha) = (RunId::new("r1"), Sha::new("abc"));
-        validate(raw, expected(&run_id, &head_sha), &Config::default())
+        let expected = Expected {
+            run_id: &run_id,
+            head_sha: &head_sha,
+            levels,
+        };
+        validate(raw, expected, &Config::default())
     }
 
     const HEADER: &str = r#""schemaVersion":1,"runId":"r1","pr":{"repo":"a/b","number":1,"headSha":"abc"},"mode":"standard","roles":["general"],"summary":"ok""#;
@@ -487,7 +475,13 @@ mod tests {
         assert!(valid.rejected.is_empty());
         let finding = &valid.findings[0];
         assert_eq!(finding.roles, vec!["security"]);
-        assert_eq!(finding.severity, Severity::Critical);
+        assert_eq!(
+            (
+                finding.severity.as_str(),
+                finding.severity_written.as_deref()
+            ),
+            ("critical", None)
+        );
         assert_eq!((finding.start_line, finding.end_line), (4, 6));
         assert_eq!(finding.suggested_fix.as_deref(), Some("Use params."));
     }
@@ -560,8 +554,8 @@ mod tests {
             panic!("three findings expected");
         };
         assert_eq!(
-            (first.severity, first.file.as_str()),
-            (Severity::Warning, "src/a.ts")
+            (first.severity.as_str(), first.file.as_str()),
+            ("minor", "src/a.ts")
         );
         assert_eq!(
             (first.start_line, first.end_line, first.title.as_str()),
@@ -584,10 +578,6 @@ mod tests {
     #[test]
     fn rejects_only_the_broken_finding() {
         let broken = [
-            (
-                r#"{"severity":"BLOCKER","file":"a","startLine":1,"title":"t","body":"b"}"#,
-                "severity",
-            ),
             (
                 r#"{"severity":"WARNING","file":" ","startLine":1,"title":"t","body":"b"}"#,
                 "file",
@@ -622,6 +612,59 @@ mod tests {
                 valid.rejected[0].reason,
                 RejectReason::InvalidField(field.into()),
                 "{item}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_finding_is_never_dropped_over_its_level() {
+        let item = |severity: &str| {
+            format!(r#"{{{severity}"file":"a.ts","startLine":1,"title":"T","body":"B"}}"#)
+        };
+        let cases = [
+            (
+                SeverityLevels::default(),
+                r#""severity":"BLOCKER","#,
+                "minor",
+                Some("BLOCKER"),
+            ),
+            (SeverityLevels::default(), "", "minor", Some("")),
+            (
+                SeverityLevels::default(),
+                r#""severity":7,"#,
+                "minor",
+                Some(""),
+            ),
+            (
+                SeverityLevels::default(),
+                r#""severity":"Nit","#,
+                "nit",
+                None,
+            ),
+            (
+                SeverityLevels::legacy(),
+                r#""severity":"WARNING","#,
+                "warning",
+                None,
+            ),
+            (
+                SeverityLevels::legacy(),
+                r#""severity":"SUGGESTION","#,
+                "suggestion",
+                None,
+            ),
+        ];
+        for (levels, severity, id, written) in cases {
+            let valid = check_with(&review(&item(severity)), &levels).expect("valid");
+            assert!(valid.rejected.is_empty(), "{severity}");
+            let finding = &valid.findings[0];
+            assert_eq!(
+                (
+                    finding.severity.as_str(),
+                    finding.severity_written.as_deref()
+                ),
+                (id, written),
+                "{severity}"
             );
         }
     }
@@ -758,7 +801,7 @@ mod tests {
         }
         let text = schema.to_string();
         for needle in [
-            "CRITICAL",
+            "severity",
             "re-review",
             "startLine",
             "suggestedFix",

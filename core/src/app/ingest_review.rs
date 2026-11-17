@@ -38,6 +38,7 @@ pub fn ingest_review(deps: &Deps, run_id: &RunId) -> Result<IngestOutcome, Inges
     let expected = Expected {
         run_id: &run.id,
         head_sha: &run.head_sha,
+        levels: &run.severity_levels,
     };
     let checked = match output.review {
         Some(raw) => review::validate(&raw, expected, &deps.config).map(|_| ()),

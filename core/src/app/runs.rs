@@ -12,9 +12,9 @@ use crate::domain::run_state::{transition, ForbiddenTransition, RunEvent};
 use crate::ports::store::StoreError;
 
 const KEY: &str = "runs";
-/// Version 2 added the human's decisions, the own-PR mark and the published review link;
-/// version 3 the output fingerprint, version 4 the model, version 5 the effort and the preset.
-const SCHEMA_VERSION: u32 = 5;
+/// Version 2 added the human's decisions, the own-PR mark and the published review link; 3 the
+/// output fingerprint, 4 the model, 5 the effort and the preset, 6 the run's severity levels.
+const SCHEMA_VERSION: u32 = 6;
 /// Older documents only lack fields that have defaults, so reading them is the migration.
 const OLDEST_READABLE_VERSION: u32 = 1;
 
@@ -102,6 +102,7 @@ fn load(deps: &Deps) -> Result<BTreeMap<String, Run>, StateError> {
 mod tests {
     use super::*;
     use crate::domain::run_state::RunStatus;
+    use crate::domain::severity::SeverityLevels;
     use crate::fakes::harness;
 
     const VERSION_1: &str = r#"{"schemaVersion":1,"items":{"yqr2y7ey":{"id":"yqr2y7ey","pr":{"owner":"octocat","repo":"Spoon-Knife","number":42166},"title":"Update index.html and styles.css.","headSha":"a19a173","mergeBase":"d0dd1f6","mode":"standard","roleIds":["general"],"status":"ready","startedAt":1794334386365,"error":null}}}"#;
@@ -114,15 +115,20 @@ mod tests {
         assert_eq!(run.status, RunStatus::Ready);
         assert!(!run.own_pr && run.posted_url.is_none() && run.compose.decisions.is_empty());
         assert_eq!(run.model, None, "older runs used the agent's default");
+        assert_eq!(
+            run.severity_levels,
+            SeverityLevels::legacy(),
+            "older runs keep the levels they were made with"
+        );
 
         apply_event(&h.deps, &run.id, RunEvent::MarkedFailed, |_| {}).expect("saved");
         let saved = h.deps.store.load(KEY).expect("load").expect("document");
-        assert!(saved.contains(r#""schemaVersion":5"#), "{saved}");
+        assert!(saved.contains(r#""schemaVersion":6"#), "{saved}");
     }
 
     #[test]
     fn refuses_unknown_versions_and_broken_documents() {
-        for document in [r#"{"schemaVersion":6,"items":{}}"#, "{ broken"] {
+        for document in [r#"{"schemaVersion":7,"items":{}}"#, "{ broken"] {
             let h = harness();
             h.deps.store.save(KEY, document).expect("seed");
             assert_eq!(all(&h.deps), Err(StateError::Corrupt(KEY)), "{document}");

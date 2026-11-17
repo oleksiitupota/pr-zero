@@ -336,6 +336,7 @@
 
       <FindingsList
         findings={view.findings}
+        levels={view.levels}
         editable={view.canPost}
         acceptedCount={view.acceptedCount}
         onchange={change}

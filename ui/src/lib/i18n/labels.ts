@@ -9,10 +9,11 @@ import type {
   RejectReason,
   ReviewState,
   RunStatus,
-  Severity,
+  SeverityLevel,
   Verdict,
 } from '../types';
 import type { MessageKey } from './en';
+import { t } from './index';
 
 export const listKey: Record<InboxList, MessageKey> = {
   needsMyReview: 'listNeedsMyReview',
@@ -46,11 +47,30 @@ export const statusKey: Record<RunStatus, MessageKey> = {
   abandoned: 'statusAbandoned',
 };
 
-export const severityKey: Record<Severity, MessageKey> = {
-  CRITICAL: 'severityCritical',
-  WARNING: 'severityWarning',
-  SUGGESTION: 'severitySuggestion',
+// Well-known level ids; any other id is shown as it is, unless the user named the level.
+const levelKey: Partial<Record<string, MessageKey>> = {
+  critical: 'severityCritical',
+  major: 'severityMajor',
+  minor: 'severityMinor',
+  nit: 'severityNit',
+  warning: 'severityWarning',
+  suggestion: 'severitySuggestion',
 };
+
+export function levelName(level: SeverityLevel): string {
+  const key = levelKey[level.id];
+  return level.name ?? (key ? t(key) : level.id);
+}
+
+export type LevelTone = 'danger' | 'warn' | 'muted';
+
+/** Colour only: blocking levels are red, other threads amber, notes in the review text muted. */
+export function levelTone(level: SeverityLevel): LevelTone {
+  if (level.blocksMerge) {
+    return 'danger';
+  }
+  return level.postedAs === 'thread' ? 'warn' : 'muted';
+}
 
 export const errorKey: Record<ErrorKind, MessageKey> = {
   invalidUrl: 'errorInvalidUrl',
@@ -70,6 +90,7 @@ export const errorKey: Record<ErrorKind, MessageKey> = {
   verdictNotAllowed: 'errorVerdictNotAllowed',
   emptySummary: 'errorEmptySummary',
   badRepository: 'errorBadRepository',
+  badSeverityLevels: 'errorBadSeverityLevels',
   invalidInput: 'errorInvalidInput',
   internal: 'errorInternal',
 };

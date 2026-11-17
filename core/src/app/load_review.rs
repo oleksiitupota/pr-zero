@@ -15,6 +15,7 @@ use crate::domain::rereview::{self, PreviousView};
 use crate::domain::review::{self, Expected, Finding, InvalidReason, RejectedFinding};
 use crate::domain::run::Run;
 use crate::domain::run_state::RunStatus;
+use crate::domain::severity::SeverityLevel;
 use crate::domain::snippet::{self, SnippetLine};
 use crate::domain::verdict::Verdict;
 
@@ -26,6 +27,16 @@ pub struct FindingView {
     pub decision: Decision,
     /// The text that would be published: the agent's, or the human's rewrite.
     pub body: String,
+    /// Where the finding's level stands in the run's levels, from the most severe.
+    pub level_rank: u32,
+}
+
+/// A level of the run, with how many findings it has.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct LevelView {
+    pub level: SeverityLevel,
+    pub count: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
@@ -63,6 +74,8 @@ pub struct ReviewView {
     pub output_changed: bool,
     /// How far the agent got, while it works and has said so.
     pub progress: Option<RunProgress>,
+    /// The run's own levels, from the most severe; filters and badges come from these.
+    pub levels: Vec<LevelView>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -113,6 +126,7 @@ pub(crate) async fn load_output(deps: &Deps, run: &Run) -> Result<Loaded, LoadRe
     let expected = Expected {
         run_id: &run.id,
         head_sha: &run.head_sha,
+        levels: &run.severity_levels,
     };
     Ok(match ingest::process(&raw, expected, &diff, &deps.config) {
         Ok(review) => {
@@ -160,6 +174,7 @@ pub async fn load_review(deps: &Deps, run_id: &RunId) -> Result<ReviewView, Load
         drift,
         output_changed: false,
         progress: None,
+        levels: level_views(&run, &[]),
         run,
     };
     if view.run.status == RunStatus::Running {
@@ -202,9 +217,11 @@ pub async fn load_review(deps: &Deps, run_id: &RunId) -> Result<ReviewView, Load
                     snippet: snippet_for(finding, &diff, deps.config.snippet_context_lines),
                     decision: state.decision(&finding.id),
                     body: state.body(finding).to_owned(),
+                    level_rank: count(review.levels.rank(&finding.severity)),
                     finding: finding.clone(),
                 })
                 .collect();
+            view.levels = level_views(&view.run, &review.findings);
             // Findings of one file stay together, top of the file first.
             view.findings.sort_by(|a, b| {
                 let key = |item: &FindingView| (item.finding.file.clone(), item.finding.start_line);
@@ -214,6 +231,21 @@ pub async fn load_review(deps: &Deps, run_id: &RunId) -> Result<ReviewView, Load
         }
     }
     Ok(view)
+}
+
+fn count(n: usize) -> u32 {
+    u32::try_from(n).unwrap_or(u32::MAX)
+}
+
+fn level_views(run: &Run, findings: &[Finding]) -> Vec<LevelView> {
+    run.severity_levels
+        .levels()
+        .iter()
+        .map(|level| LevelView {
+            count: count(findings.iter().filter(|f| f.severity == level.id).count()),
+            level: level.clone(),
+        })
+        .collect()
 }
 
 fn snippet_for(finding: &Finding, diff: &ParsedDiff, context: u32) -> Vec<SnippetLine> {
@@ -228,7 +260,7 @@ fn snippet_for(finding: &Finding, diff: &ParsedDiff, context: u32) -> Vec<Snippe
 mod tests {
     use super::*;
     use crate::app::start_review::{start_review, StartReviewInput};
-    use crate::domain::review::{Mode, Severity};
+    use crate::domain::review::Mode;
     use crate::fakes::{harness, sample_pr, Harness, REVIEW};
     use pollster::block_on;
 
@@ -285,9 +317,38 @@ mod tests {
 
         assert!(view.finished);
         assert_eq!(view.summary, "Two blocking problems in the user service.");
-        assert_eq!((view.findings.len(), view.rejected.len()), (4, 4));
-        let injection = &view.findings[1];
-        assert_eq!(injection.finding.severity, Severity::Critical);
+        assert_eq!((view.findings.len(), view.rejected.len()), (5, 3));
+        let injection = view
+            .findings
+            .iter()
+            .find(|item| item.finding.title == "SQL injection in findUser")
+            .expect("kept");
+        assert_eq!(
+            (injection.finding.severity.as_str(), injection.level_rank),
+            ("critical", 0)
+        );
+        let levels: Vec<_> = view
+            .levels
+            .iter()
+            .map(|item| (item.level.id.as_str(), item.count))
+            .collect();
+        assert_eq!(
+            levels,
+            vec![("critical", 2), ("major", 0), ("minor", 2), ("nit", 1)],
+            "a new run takes the levels from the settings"
+        );
+        let unknown = view
+            .findings
+            .iter()
+            .find(|item| item.finding.title == "Unknown severity")
+            .expect("kept");
+        assert_eq!(
+            (
+                unknown.finding.severity.as_str(),
+                unknown.finding.severity_written.as_deref()
+            ),
+            ("minor", Some("BLOCKER"))
+        );
         assert_eq!(injection.finding.roles, vec!["general", "security"]);
         let highlighted: Vec<_> = injection
             .snippet

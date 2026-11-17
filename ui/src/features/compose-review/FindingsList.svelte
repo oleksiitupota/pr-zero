@@ -1,43 +1,35 @@
 <script lang="ts">
   import { t, tn } from '../../lib/i18n';
-  import type { MessageKey } from '../../lib/i18n/en';
-  import type { ComposeChange, Decision, FindingView, Severity } from '../../lib/types';
+  import { levelName } from '../../lib/i18n/labels';
+  import type { ComposeChange, Decision, FindingView, LevelView, SeverityId } from '../../lib/types';
   import { tip } from '../../shared/actions/tooltip';
   import InfoTip from '../../shared/components/InfoTip.svelte';
   import FindingCard from './FindingCard.svelte';
 
   type Props = {
     findings: FindingView[];
+    /** The run's own levels with their counts, from the most severe. */
+    levels: LevelView[];
     editable: boolean;
     acceptedCount: number;
     onchange: (change: ComposeChange) => void;
     /// Asks for the publish preview; the keyboard shortcut lives with the other ones here.
     onpreview: () => void;
   };
-  const { findings, editable, acceptedCount, onchange, onpreview }: Props = $props();
+  const { findings, levels, editable, acceptedCount, onchange, onpreview }: Props = $props();
 
-  type Filter = Severity | 'all';
-  type FilterOption = { value: Filter; label: MessageKey };
-  const FILTERS: FilterOption[] = [
-    { value: 'all', label: 'filterAll' },
-    { value: 'CRITICAL', label: 'severityCritical' },
-    { value: 'WARNING', label: 'severityWarning' },
-    { value: 'SUGGESTION', label: 'severitySuggestion' },
-  ];
+  /** A level id, or null for every finding. */
+  type Filter = SeverityId | null;
 
-  let filter = $state<Filter>('all');
+  let filter = $state<Filter>(null);
   let current = $state(0);
   let cards = $state<(FindingCard | null)[]>([]);
   let articles = $state<(HTMLElement | null)[]>([]);
 
-  const shown = $derived(filter === 'all' ? findings : findings.filter((item) => item.finding.severity === filter));
+  const shown = $derived(filter === null ? findings : findings.filter((item) => item.finding.severity === filter));
   const pendingShown = $derived(shown.filter((item) => item.decision === 'pending'));
   const pending = $derived(findings.filter((item) => item.decision === 'pending').length);
   const dismissed = $derived(findings.filter((item) => item.decision === 'dismissed').length);
-
-  function count(value: Filter): number {
-    return value === 'all' ? findings.length : findings.filter((item) => item.finding.severity === value).length;
-  }
 
   function decideShown(decision: Decision) {
     onchange({ kind: 'decideMany', findings: pendingShown.map((item) => item.finding.id), decision });
@@ -114,16 +106,19 @@
   {#if findings.length > 0}
     <div class="tools">
       <div class="filters" role="group" aria-label={t('filterLabel')}>
-        {#each FILTERS as option (option.value)}
-          {@const n = count(option.value)}
+        <button type="button" class="chip" aria-pressed={filter === null} onclick={() => (filter = null)}>
+          {t('filterAll')} <span class="n">{findings.length}</span>
+        </button>
+        {#each levels as option (option.level.id)}
           <button
             type="button"
-            class="chip {option.value}"
-            aria-pressed={filter === option.value}
-            disabled={n === 0 && option.value !== 'all'}
-            onclick={() => (filter = option.value)}
+            class="chip"
+            aria-pressed={filter === option.level.id}
+            disabled={option.count === 0}
+            use:tip={option.level.description}
+            onclick={() => (filter = option.level.id)}
           >
-            {t(option.label)} <span class="n">{n}</span>
+            {levelName(option.level)} <span class="n">{option.count}</span>
           </button>
         {/each}
       </div>
@@ -166,7 +161,14 @@
 
   {#each shown as item, index (item.finding.id)}
     <div bind:this={articles[index]} class="slot" class:current={editable && index === current}>
-      <FindingCard bind:this={cards[index]} {item} {editable} {onchange} onfocus={() => (current = index)} />
+      <FindingCard
+        bind:this={cards[index]}
+        {item}
+        level={levels[item.levelRank]?.level}
+        {editable}
+        {onchange}
+        onfocus={() => (current = index)}
+      />
     </div>
   {/each}
 </div>

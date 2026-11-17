@@ -1,25 +1,22 @@
 <script lang="ts">
-  import { t } from '../../lib/i18n';
-  import { severityKey } from '../../lib/i18n/labels';
-  import type { MessageKey } from '../../lib/i18n/en';
-  import type { ComposeChange, Decision, FindingView, Severity } from '../../lib/types';
+  import { t, tv } from '../../lib/i18n';
+  import { levelName, levelTone } from '../../lib/i18n/labels';
+  import type { ComposeChange, Decision, FindingView, SeverityLevel } from '../../lib/types';
   import DiffSnippet from '../../shared/components/DiffSnippet.svelte';
   import SafeMarkdown from '../../shared/components/SafeMarkdown.svelte';
   import { tip } from '../../shared/actions/tooltip';
 
   type Props = {
     item: FindingView;
+    /** The finding's level in the run; missing only for a level the run does not know. */
+    level: SeverityLevel | undefined;
     editable: boolean;
     onchange: (change: ComposeChange) => void;
     onfocus?: () => void;
   };
-  const { item, editable, onchange, onfocus }: Props = $props();
-  const severityHint: Record<Severity, MessageKey> = {
-    CRITICAL: 'severityCriticalHint',
-    WARNING: 'severityWarningHint',
-    SUGGESTION: 'severitySuggestionHint',
-  };
+  const { item, level, editable, onchange, onfocus }: Props = $props();
   const finding = $derived(item.finding);
+  const written = $derived(finding.severityWritten);
   const lines = $derived(
     finding.startLine === finding.endLine ? `${finding.startLine}` : `${finding.startLine}–${finding.endLine}`,
   );
@@ -48,7 +45,14 @@
 
 <article class="card {item.decision}" onfocusin={onfocus} onpointerdown={onfocus}>
   <header>
-    <span class="pill {finding.severity}" use:tip={t(severityHint[finding.severity])}>{t(severityKey[finding.severity])}</span>
+    {#if level}
+      <span class="pill {levelTone(level)}" use:tip={level.description}>{levelName(level)}</span>
+    {:else}
+      <span class="pill">{finding.severity}</span>
+    {/if}
+    {#if written !== null}
+      <span class="pill warn">{written === '' ? t('severityWrittenNone') : tv('severityWritten', written)}</span>
+    {/if}
     <span class="location">{finding.file}:{lines}</span>
     <span class="roles" use:tip={t('foundByHint')}>{finding.roles.join(', ')}</span>
     {#if finding.samePlace}<span class="pill" use:tip={t('samePlaceHint')}>{t('samePlace')}</span>{/if}
@@ -140,21 +144,6 @@
 
   .pill {
     font-weight: 600;
-  }
-
-  .CRITICAL {
-    background: var(--danger-bg);
-    color: var(--danger);
-  }
-
-  .WARNING {
-    background: var(--warn-bg);
-    color: var(--warn);
-  }
-
-  .SUGGESTION {
-    background: var(--accent-bg);
-    color: var(--accent);
   }
 
   .location {

@@ -8,6 +8,7 @@ use super::diff_parser::ParsedDiff;
 use super::grounding;
 use super::rereview::PreviousStatus;
 use super::review::{self, Expected, Finding, InvalidReview, RejectedFinding};
+use super::severity::SeverityLevels;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -20,6 +21,8 @@ pub struct ProcessedReview {
     pub rejected: Vec<RejectedFinding>,
     /// Judgements on earlier comments; empty outside a re-review.
     pub previous: Vec<PreviousStatus>,
+    /// The run's levels: they decide the verdict and where each finding is published.
+    pub levels: SeverityLevels,
 }
 
 pub fn process(
@@ -35,9 +38,10 @@ pub fn process(
     Ok(ProcessedReview {
         summary: valid.summary,
         summary_translation: valid.summary_translation,
-        findings: dedupe::run(grounded.kept),
+        findings: dedupe::run(grounded.kept, expected.levels),
         rejected,
         previous: valid.previous,
+        levels: expected.levels.clone(),
     })
 }
 
@@ -46,7 +50,7 @@ mod tests {
     use super::*;
     use crate::domain::diff_parser::parse;
     use crate::domain::pr::{RunId, Sha};
-    use crate::domain::review::{RejectReason, Severity};
+    use crate::domain::review::RejectReason;
 
     const PATCH: &str = include_str!("../../tests/fixtures/pr-basic.patch");
     const REVIEW: &str = include_str!("../../tests/fixtures/review-basic.json");
@@ -54,9 +58,11 @@ mod tests {
     #[test]
     fn processes_a_review_against_a_real_patch() {
         let (run_id, head_sha) = (RunId::new("ab12cd34"), Sha::new("a7a304b0c1"));
+        let levels = SeverityLevels::legacy();
         let expected = Expected {
             run_id: &run_id,
             head_sha: &head_sha,
+            levels: &levels,
         };
         let processed =
             process(REVIEW, expected, &parse(PATCH), &Config::default()).expect("valid");
@@ -69,7 +75,7 @@ mod tests {
                     f.file.as_str(),
                     f.start_line,
                     f.end_line,
-                    f.severity,
+                    f.severity.as_str(),
                     f.roles.join("+"),
                     f.same_place,
                 )
@@ -82,7 +88,7 @@ mod tests {
                     "src/users/routes handler.ts",
                     4,
                     4,
-                    Severity::Warning,
+                    "warning",
                     "general".to_owned(),
                     false
                 ),
@@ -90,7 +96,7 @@ mod tests {
                     "src/users/service.ts",
                     13,
                     13,
-                    Severity::Critical,
+                    "critical",
                     "general+security".to_owned(),
                     true
                 ),
@@ -98,15 +104,24 @@ mod tests {
                     "src/users/service.ts",
                     13,
                     16,
-                    Severity::Suggestion,
+                    "suggestion",
                     "general".to_owned(),
                     true
+                ),
+                // An unknown level is kept at the fallback, never dropped.
+                (
+                    "src/users/service.ts",
+                    20,
+                    20,
+                    "warning",
+                    "general".to_owned(),
+                    false
                 ),
                 (
                     "src/users/service.ts",
                     24,
                     27,
-                    Severity::Critical,
+                    "critical",
                     "security".to_owned(),
                     false
                 ),
@@ -120,10 +135,6 @@ mod tests {
         assert_eq!(
             dropped,
             vec![
-                (
-                    Some("src/users/service.ts"),
-                    RejectReason::InvalidField("severity".into())
-                ),
                 (Some("src/users/service.ts"), RejectReason::LinesOutsideDiff),
                 (Some("src/db.ts"), RejectReason::FileNotInDiff),
                 (Some("src/legacy/old.ts"), RejectReason::NoCommentableLines),

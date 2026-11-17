@@ -9,6 +9,7 @@ use super::pr::{PrRef, RunId, Sha, Timestamp};
 use super::review::Mode;
 use super::run_folder::{PROMPT_FILE, SETTINGS_FILE};
 use super::run_state::RunStatus;
+use super::severity::SeverityLevels;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -43,6 +44,9 @@ pub struct Run {
     /// The user's preset the review was started from, by name.
     #[serde(default)]
     pub preset: Option<String>,
+    /// The levels as they were at the start; runs from before levels were settings get the old ones.
+    #[serde(default = "SeverityLevels::legacy")]
+    pub severity_levels: SeverityLevels,
 }
 
 /// Folder paths are derived from the run id and never stored.

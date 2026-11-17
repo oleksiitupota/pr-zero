@@ -13,6 +13,7 @@ use crate::domain::run::{self, Effort, Run};
 use crate::domain::run_folder::{self, ReReviewFiles, RunFile, RunFolderInput};
 use crate::domain::run_state::{RunEvent, RunStatus};
 use crate::domain::settings::Settings;
+use crate::domain::severity::SeverityLevels;
 use crate::ports::git_host::GitHostError;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -64,7 +65,8 @@ pub async fn start_review(deps: &Deps, input: StartReviewInput) -> Result<Run, S
     let (clone, model) = check(&input, &settings)?;
 
     let pull_request = deps.git_host.pr(&input.pr).await?;
-    let run = register(deps, &input, model, &pull_request)?;
+    let levels = settings.severity_levels.clone();
+    let run = register(deps, &input, model, levels, &pull_request)?;
 
     match prepare(deps, &run, &pull_request, &settings, Path::new(&clone)).await {
         Ok(prepared) => Ok(runs::apply_event(
@@ -94,6 +96,7 @@ pub(crate) fn new_run(
     started_at: Timestamp,
     input: &StartReviewInput,
     model: Option<String>,
+    severity_levels: SeverityLevels,
     pull_request: &PullRequest,
 ) -> Run {
     Run {
@@ -113,6 +116,7 @@ pub(crate) fn new_run(
         model,
         effort: input.effort,
         preset: input.preset.clone(),
+        severity_levels,
     }
 }
 
@@ -146,6 +150,7 @@ fn register(
     deps: &Deps,
     input: &StartReviewInput,
     model: Option<String>,
+    severity_levels: SeverityLevels,
     pull_request: &PullRequest,
 ) -> Result<Run, StartReviewError> {
     let run = new_run(
@@ -153,6 +158,7 @@ fn register(
         deps.clock.now(),
         input,
         model,
+        severity_levels,
         pull_request,
     );
     runs::update(deps, |stored| {
@@ -240,6 +246,7 @@ pub(crate) async fn plan(
                 own_instructions: instructions.is_some(),
                 role_references: roles.iter().any(|role| !role.references.is_empty()),
                 sequential,
+                levels: &run.severity_levels,
             },
             roles: &roles,
             // Every role gets the project's conventions; the rules role is the one that checks them.
@@ -396,6 +403,38 @@ mod tests {
         );
         let prompt = content("prompt.md").expect("prompt");
         assert!(prompt.contains("# Reviewer's instructions"), "{prompt}");
+    }
+
+    #[test]
+    fn the_run_keeps_the_levels_it_started_with() {
+        use crate::domain::settings::SettingsPatch;
+        use crate::domain::severity::SeverityLevels;
+        let h = harness();
+        let legacy = SettingsPatch {
+            severity_levels: Some(SeverityLevels::legacy().levels().to_vec()),
+            ..SettingsPatch::default()
+        };
+        settings::apply_patch(&h.deps, legacy).expect("saved");
+        let run = start(&h).expect("started");
+        assert_eq!(run.severity_levels, SeverityLevels::legacy());
+        let prompt = {
+            let written = h.run_files.written.lock().expect("lock");
+            let file = written["run00001"].iter().find(|f| f.path == "prompt.md");
+            file.map(|f| f.content.clone()).expect("prompt")
+        };
+        assert!(prompt.contains("- `warning` — "), "{prompt}");
+
+        let reset = SettingsPatch {
+            reset_severity_levels: Some(true),
+            ..SettingsPatch::default()
+        };
+        settings::apply_patch(&h.deps, reset).expect("saved");
+        let stored = runs::get(&h.deps, &run.id).expect("stored");
+        assert_eq!(
+            stored.severity_levels,
+            SeverityLevels::legacy(),
+            "later edits leave the run alone"
+        );
     }
 
     #[test]

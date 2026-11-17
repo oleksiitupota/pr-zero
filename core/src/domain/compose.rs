@@ -10,7 +10,8 @@ use super::inbox::{commits_after, CommitsAfter, PrDetails};
 use super::ingest::ProcessedReview;
 use super::pr::Sha;
 use super::rereview::{self, PreviousView};
-use super::review::{Finding, FindingId, Severity};
+use super::review::{Finding, FindingId};
+use super::severity::{PostedAs, SeverityLevels};
 use super::verdict::{self, Verdict};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, specta::Type)]
@@ -210,7 +211,8 @@ pub fn suggested_verdict(
     state: &ComposeState,
     limits: Limits,
 ) -> Verdict {
-    let suggestion = verdict::suggest(accepted(review, state).map(|finding| finding.severity));
+    let accepted = accepted(review, state).map(|finding| &finding.severity);
+    let suggestion = verdict::suggest(accepted, &review.levels);
     if allowed_verdicts(limits).contains(&suggestion) {
         suggestion
     } else {
@@ -290,23 +292,21 @@ pub fn outgoing(
     let mut body = state.summary(review).trim().to_owned();
     let mut comments = Vec::new();
     for finding in accepted(review, state) {
-        let text = comment_text(finding, state.body(finding));
+        let text = comment_text(finding, state.body(finding), &review.levels);
         let anchor = diff
             .files
             .iter()
             .find(|file| file.path == finding.file)
             .and_then(|file| clamp_lines(finding.start_line, finding.end_line, file));
-        match (anchor, finding.severity) {
-            (Some(anchor), Severity::Critical | Severity::Warning) => {
-                comments.push(OutgoingComment {
-                    path: finding.file.clone(),
-                    line: anchor.line,
-                    start_line: anchor.start_line,
-                    body: text,
-                })
-            }
-            // Nits, and notes with nothing to attach to, reach the author through the summary,
-            // so threads are opened only for what matters.
+        match (anchor, review.levels.posted_as(&finding.severity)) {
+            (Some(anchor), PostedAs::Thread) => comments.push(OutgoingComment {
+                path: finding.file.clone(),
+                line: anchor.line,
+                start_line: anchor.start_line,
+                body: text,
+            }),
+            // Levels posted in the summary, and notes with nothing to attach to, reach the author
+            // through the body, so threads are opened only for what matters.
             (anchor, _) => {
                 let line = anchor.map_or(finding.end_line, |anchor| anchor.line);
                 append_note(&mut body, &finding.file, line, &text);
@@ -372,12 +372,8 @@ pub fn for_rewritten_history(
     }
 }
 
-fn comment_text(finding: &Finding, body: &str) -> String {
-    let severity = match finding.severity {
-        Severity::Critical => "Critical",
-        Severity::Warning => "Warning",
-        Severity::Suggestion => "Suggestion",
-    };
+fn comment_text(finding: &Finding, body: &str, levels: &SeverityLevels) -> String {
+    let severity = levels.label(&finding.severity);
     let mut text = format!("**{severity}: {}**\n\n{}", finding.title, body.trim());
     if let Some(fix) = &finding.suggested_fix {
         text.push_str(&format!("\n\n**Suggested fix**\n\n{}", fix.trim()));
@@ -408,11 +404,17 @@ mod tests {
         stale: false,
     };
 
+    /// The fixture against the levels runs had before levels became settings.
     fn processed() -> (ProcessedReview, ParsedDiff) {
+        processed_with(&SeverityLevels::legacy())
+    }
+
+    fn processed_with(levels: &SeverityLevels) -> (ProcessedReview, ParsedDiff) {
         let (run_id, head_sha) = (RunId::new("ab12cd34"), Sha::new("a7a304b0c1"));
         let expected = Expected {
             run_id: &run_id,
             head_sha: &head_sha,
+            levels,
         };
         let diff = parse(PATCH);
         (
@@ -523,6 +525,58 @@ mod tests {
             "**Critical: SQL injection in findUser**\n\n`id` is interpolated into the query text.\n\n\
              **Suggested fix**\n\nUse a parameter."
         );
+    }
+
+    #[test]
+    fn the_level_decides_thread_or_body_and_the_verdict() {
+        use crate::domain::severity::{SeverityId, SeverityLevel};
+        let quiet_minor = SeverityLevels::new(
+            SeverityLevels::default()
+                .levels()
+                .iter()
+                .map(|level| SeverityLevel {
+                    posted_as: match level.id.as_str() {
+                        "minor" => PostedAs::Summary,
+                        _ => level.posted_as,
+                    },
+                    ..level.clone()
+                })
+                .collect(),
+            &Config::default(),
+        )
+        .expect("valid");
+        let cases = [
+            (
+                SeverityLevels::default(),
+                "critical",
+                true,
+                Verdict::RequestChanges,
+            ),
+            (SeverityLevels::default(), "minor", true, Verdict::Comment),
+            (SeverityLevels::default(), "nit", false, Verdict::Comment),
+            (quiet_minor, "minor", false, Verdict::Comment),
+            (SeverityLevels::legacy(), "warning", true, Verdict::Comment),
+            (
+                SeverityLevels::legacy(),
+                "suggestion",
+                false,
+                Verdict::Comment,
+            ),
+        ];
+        for (levels, id, threaded, verdict) in cases {
+            let (review, diff) = processed_with(&levels);
+            let mut state = ComposeState::default();
+            let index = review
+                .findings
+                .iter()
+                .position(|finding| finding.severity == SeverityId::new(id))
+                .expect("a finding of the level");
+            decide(&mut state, &review, index, Decision::Accepted);
+            let out =
+                outgoing(&review, &state, &diff, &Sha::new("a7a304b0c1"), OPEN).expect("outgoing");
+            assert_eq!(out.comments.len() == 1, threaded, "{id}");
+            assert_eq!(out.verdict, verdict, "{id}");
+        }
     }
 
     #[test]

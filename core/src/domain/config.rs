@@ -54,6 +54,11 @@ pub struct Config {
     pub max_checked_findings: u32,
     /// The longest reason for a refuted finding that is shown.
     pub max_refuted_reason_chars: usize,
+    /// How many severity levels a set may have, and how long a level's name and description may be.
+    pub min_severity_levels: usize,
+    pub max_severity_levels: usize,
+    pub max_severity_name_chars: usize,
+    pub max_severity_description_chars: usize,
 }
 
 impl Default for Config {
@@ -87,6 +92,10 @@ impl Default for Config {
             max_preset_name_chars: 40,
             max_checked_findings: 15,
             max_refuted_reason_chars: 400,
+            min_severity_levels: 2,
+            max_severity_levels: 8,
+            max_severity_name_chars: 40,
+            max_severity_description_chars: 400,
         }
     }
 }

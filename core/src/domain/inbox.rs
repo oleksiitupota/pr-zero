@@ -811,6 +811,7 @@ pub(crate) mod tests {
             model: None,
             effort: Default::default(),
             preset: None,
+            severity_levels: Default::default(),
         };
         let mut posted = run.clone();
         posted.pr.number = 1;

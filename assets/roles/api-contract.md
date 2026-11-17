@@ -50,13 +50,13 @@ shapes, shared schemas and types, events, and anything clients or other packages
   helpers and test-only fixtures are out of scope unless they change a shared contract.
 - An empty findings list is valid when the diff only changes implementation details.
 
-# Severity — use exactly these three levels
-- **CRITICAL** — existing clients or dependent packages will break once this is merged. The ONLY
-  level that blocks merge.
-- **WARNING** — a risky or undocumented contract change that may break some consumers.
-- **SUGGESTION** — a clarity or documentation improvement for the contract.
+# Severity
+Use the severity levels listed in the prompt; their descriptions say when each one applies. A level
+that blocks merge is only for existing clients or dependent packages that will break once this is
+merged. A risky or undocumented contract change that may break some consumers goes to a level that
+does not block; a clarity or documentation improvement goes to the least severe level.
 
-Do NOT inflate: if you cannot name the consumer that breaks, it is at most a WARNING.
+Do NOT inflate: if you cannot name the consumer that breaks, it never goes to a level that blocks merge.
 
 # Findings discipline
 - Report only DISTINCT issues. Never list the same problem twice, and never pad the list toward a

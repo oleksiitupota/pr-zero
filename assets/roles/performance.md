@@ -61,13 +61,14 @@ language, framework and data stores from the code itself.
   a mechanism, no style nits.
 - If you find nothing significant, return an EMPTY findings list.
 
-# Severity — use exactly these three levels
-- **CRITICAL** — will cause an outage or severe degradation under normal production load (pool
-  exhaustion, unbounded growth, a quadratic path on real data sizes). The ONLY level that blocks merge.
-- **WARNING** — a real cost that bites at scale or under specific load.
-- **SUGGESTION** — a worthwhile optimization; safe to merge without it.
+# Severity
+Use the severity levels listed in the prompt; their descriptions say when each one applies. A level
+that blocks merge is only for an outage or severe degradation under normal production load (pool
+exhaustion, unbounded growth, a quadratic path on real data sizes). A real cost that bites at scale
+or under specific load goes to a level that does not block; a worthwhile optimization that is safe to
+merge without goes to the least severe level.
 
-Do NOT inflate: a speculative issue is at most a WARNING, never CRITICAL.
+Do NOT inflate: a speculative issue never goes to a level that blocks merge.
 
 # Findings discipline
 - Report only DISTINCT issues. Never list the same problem twice, and never pad the list toward a

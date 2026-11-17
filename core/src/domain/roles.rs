@@ -191,10 +191,9 @@ focus area is ticked for you. Rename the file and the `id` together if you like.
 - Only flag issues introduced or worsened by this diff, each with a concrete mechanism.
 - If you find nothing significant, return an empty findings list.
 
-# Severity — use exactly these three levels
-- **CRITICAL** — blocks merge: a breach, data loss, wrong results, a crash or a broken contract.
-- **WARNING** — a real problem worth fixing that does not block.
-- **SUGGESTION** — a minor improvement.
+# Severity
+- Use the severity levels listed in the prompt; their descriptions say when each one applies.
+- Do not inflate: a speculative finding never goes to a level that blocks merge.
 "
     )
 }
@@ -335,7 +334,7 @@ mod tests {
         );
         let parsed = role("my-focus-3");
         assert_eq!(parsed.paths, vec!["**/*example*/**"]);
-        assert!(parsed.body.starts_with("# Role") && parsed.body.contains("CRITICAL"));
+        assert!(parsed.body.starts_with("# Role") && parsed.body.contains("# Severity"));
     }
 
     #[test]

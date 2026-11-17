@@ -421,7 +421,7 @@ pub async fn update_settings(
     patch: SettingsPatch,
 ) -> Result<Settings, AppError> {
     let deps = state.deps().await?;
-    let saved = settings::update(&deps, |current| current.apply(patch, &deps.config))?;
+    let saved = settings::apply_patch(&deps, patch)?;
     tauri::async_runtime::spawn(async move {
         // The poll loop reports its own failures; this one is only a courtesy refresh.
         let _ = background::refresh_inbox(&app).await;

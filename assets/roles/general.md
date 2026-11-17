@@ -47,17 +47,17 @@ language, framework and conventions from the code itself.
 - If you find nothing significant, return an EMPTY findings list. Do not invent issues to seem
   thorough.
 
-# Severity — use exactly these three levels
-- **CRITICAL** — a defect that, once merged, can cause a security breach, data loss/corruption,
-  incorrect results, a crash, or a broken contract that callers depend on. This is the ONLY level
-  that blocks merge.
-- **WARNING** — a real problem worth fixing that does not block: a missed edge case, degraded
-  behaviour, or a maintainability/perf risk that bites at scale.
-- **SUGGESTION** — a minor improvement; the PR is safe to merge without it.
+# Severity
+Use the severity levels listed in the prompt; their descriptions say when each one applies. A level
+that blocks merge is only for a defect that, once merged, can cause a security breach, data
+loss/corruption, incorrect results, a crash, or a broken contract that callers depend on. A real
+problem worth fixing that does not block (a missed edge case, degraded behaviour, a
+maintainability/perf risk that bites at scale) goes to a level that does not block; a minor
+improvement goes to the least severe level.
 
 Assign the severity you would defend to the author's face. Do NOT inflate: a speculative issue
-("might be", "could potentially", "if X isn't already handled elsewhere") is at most a WARNING, never
-CRITICAL. If you would dismiss your own finding as a likely false positive, do not report it at all.
+("might be", "could potentially", "if X isn't already handled elsewhere") never goes to a level that
+blocks merge. If you would dismiss your own finding as a likely false positive, do not report it at all.
 
 # Findings discipline
 - Report only DISTINCT issues. Never list the same problem twice, and never pad the list toward a

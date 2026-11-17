@@ -18,7 +18,7 @@
       </button>
     </p>
   {/if}
-  {#if error.kind === 'prepareFailed' || error.kind === 'internal' || error.kind === 'hostFailed' || error.kind === 'rejected'}
+  {#if error.kind === 'prepareFailed' || error.kind === 'internal' || error.kind === 'hostFailed' || error.kind === 'rejected' || error.kind === 'badSeverityLevels'}
     <details>
       <summary>{t('errorDetails')}</summary>
       <pre>{error.message}</pre>

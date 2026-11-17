@@ -248,7 +248,9 @@ export type ErrorKind = "invalidUrl" | "notFound" | "unauthorized" | "ssoRequire
 /**  The agent rewrote its output after the human's decisions. */
 "outputChanged" | "verdictNotAllowed" | "emptySummary" | 
 /**  What was typed is not a repository or an owner. */
-"badRepository" | "invalidInput" | "internal";
+"badRepository" | 
+/**  The severity levels cannot be saved; the message says why. */
+"badSeverityLevels" | "invalidInput" | "internal";
 
 /**  A finding that passed validation. */
 export type Finding = Finding_Serialize | Finding_Deserialize;
@@ -263,6 +265,8 @@ export type FindingView_Deserialize = {
 	decision: Decision,
 	/**  The text that would be published: the agent's, or the human's rewrite. */
 	body: string,
+	/**  Where the finding's level stands in the run's levels, from the most severe. */
+	levelRank: number,
 };
 
 export type FindingView_Serialize = {
@@ -271,13 +275,18 @@ export type FindingView_Serialize = {
 	decision: Decision,
 	/**  The text that would be published: the agent's, or the human's rewrite. */
 	body: string,
+	/**  Where the finding's level stands in the run's levels, from the most severe. */
+	levelRank: number,
 };
 
 /**  A finding that passed validation. */
 export type Finding_Deserialize = {
 	id: FindingId,
 	roles: string[],
-	severity: Severity,
+	/**  One of the run's levels, repaired if the agent wrote something else. */
+	severity: SeverityId,
+	/**  What the agent wrote when it named no level of the run; the human sees the change. */
+	severityWritten?: string | null,
 	file: string,
 	startLine: number,
 	endLine: number,
@@ -294,7 +303,10 @@ export type Finding_Deserialize = {
 export type Finding_Serialize = {
 	id: FindingId,
 	roles: string[],
-	severity: Severity,
+	/**  One of the run's levels, repaired if the agent wrote something else. */
+	severity: SeverityId,
+	/**  What the agent wrote when it named no level of the run; the human sees the change. */
+	severityWritten: string | null,
 	file: string,
 	startLine: number,
 	endLine: number,
@@ -434,6 +446,21 @@ export type Inbox_Serialize = {
 
 export type InvalidReason = "notJson" | "notAnObject" | "findingsNotArray" | "runIdMismatch" | "headShaMismatch";
 
+/**  A level of the run, with how many findings it has. */
+export type LevelView = LevelView_Serialize | LevelView_Deserialize;
+
+/**  A level of the run, with how many findings it has. */
+export type LevelView_Deserialize = {
+	level: SeverityLevel_Deserialize,
+	count: number,
+};
+
+/**  A level of the run, with how many findings it has. */
+export type LevelView_Serialize = {
+	level: SeverityLevel_Serialize,
+	count: number,
+};
+
 export type Mode = "quick" | "standard" | "deep" | "re-review";
 
 export type ModePreset = {
@@ -522,6 +549,13 @@ export type OwnPreset_Serialize = {
 	/**  The roles are steps done in order. */
 	sequential: boolean,
 };
+
+/**  Where an accepted finding of a level is published. */
+export type PostedAs = 
+/**  An inline thread on the lines. */
+"thread" | 
+/**  A note in the body of the review. */
+"summary";
 
 export type PrHealth = PrHealth_Serialize | PrHealth_Deserialize;
 
@@ -790,6 +824,8 @@ export type ReviewView_Deserialize = {
 	outputChanged: boolean,
 	/**  How far the agent got, while it works and has said so. */
 	progress?: RunProgress | null,
+	/**  The run's own levels, from the most severe; filters and badges come from these. */
+	levels: LevelView_Deserialize[],
 };
 
 export type ReviewView_Serialize = {
@@ -825,6 +861,8 @@ export type ReviewView_Serialize = {
 	outputChanged: boolean,
 	/**  How far the agent got, while it works and has said so. */
 	progress: RunProgress | null,
+	/**  The run's own levels, from the most severe; filters and badges come from these. */
+	levels: LevelView_Serialize[],
 };
 
 /**  The whole file of a role, header included, as the editor shows it. */
@@ -923,6 +961,8 @@ export type Run_Deserialize = {
 	effort?: Effort,
 	/**  The user's preset the review was started from, by name. */
 	preset?: string | null,
+	/**  The levels as they were at the start; runs from before levels were settings get the old ones. */
+	severityLevels?: SeverityLevels_Deserialize,
 };
 
 export type Run_Serialize = {
@@ -950,6 +990,8 @@ export type Run_Serialize = {
 	effort: Effort,
 	/**  The user's preset the review was started from, by name. */
 	preset: string | null,
+	/**  The levels as they were at the start; runs from before levels were settings get the old ones. */
+	severityLevels: SeverityLevels_Serialize,
 };
 
 /**  Runs were timed out or removed by housekeeping; the list should reload. */
@@ -984,6 +1026,10 @@ export type SettingsPatch_Deserialize = {
 	readingLanguage?: string | null,
 	/**  An empty text goes back to the first editor found. */
 	editor?: string | null,
+	/**  The whole list of severity levels, replacing the stored one; refused when unusable. */
+	severityLevels?: SeverityLevel_Deserialize[] | null,
+	/**  Back to the built-in severity levels. */
+	resetSeverityLevels?: boolean | null,
 };
 
 /**  Changes from the settings screen; an absent field stays as it is. */
@@ -1010,6 +1056,10 @@ export type SettingsPatch_Serialize = {
 	readingLanguage: string | null,
 	/**  An empty text goes back to the first editor found. */
 	editor: string | null,
+	/**  The whole list of severity levels, replacing the stored one; refused when unusable. */
+	severityLevels: SeverityLevel_Serialize[] | null,
+	/**  Back to the built-in severity levels. */
+	resetSeverityLevels: boolean | null,
 };
 
 export type Settings_Deserialize = {
@@ -1046,6 +1096,8 @@ export type Settings_Deserialize = {
 	readingLanguage?: string | null,
 	/**  The command or path of the editor a review's code opens in; none takes the first one found. */
 	editor?: string | null,
+	/**  The levels new reviews start with, from the most severe. */
+	severityLevels?: SeverityLevels_Deserialize,
 };
 
 export type Settings_Serialize = {
@@ -1082,10 +1134,49 @@ export type Settings_Serialize = {
 	readingLanguage: string | null,
 	/**  The command or path of the editor a review's code opens in; none takes the first one found. */
 	editor: string | null,
+	/**  The levels new reviews start with, from the most severe. */
+	severityLevels: SeverityLevels_Serialize,
 };
 
-/**  Ordered from least to most severe. */
-export type Severity = "SUGGESTION" | "WARNING" | "CRITICAL";
+/**  What the agent writes in a finding: lowercase letters, digits and dashes. */
+export type SeverityId = string;
+
+export type SeverityLevel = SeverityLevel_Serialize | SeverityLevel_Deserialize;
+
+export type SeverityLevel_Deserialize = {
+	id: SeverityId,
+	/**  The user's own name; none shows a translated label for well-known ids, else the id. */
+	name?: string | null,
+	/**  When to use the level; the agent reads it. */
+	description: string,
+	/**  An accepted finding of this level suggests asking for changes. */
+	blocksMerge: boolean,
+	postedAs: PostedAs,
+	/**  A skeptic tries to refute findings of this level. */
+	checked: boolean,
+};
+
+export type SeverityLevel_Serialize = {
+	id: SeverityId,
+	/**  The user's own name; none shows a translated label for well-known ids, else the id. */
+	name: string | null,
+	/**  When to use the level; the agent reads it. */
+	description: string,
+	/**  An accepted finding of this level suggests asking for changes. */
+	blocksMerge: boolean,
+	postedAs: PostedAs,
+	/**  A skeptic tries to refute findings of this level. */
+	checked: boolean,
+};
+
+/**  Ordered from the most severe; a run keeps its own copy so later edits leave it alone. */
+export type SeverityLevels = SeverityLevels_Serialize | SeverityLevels_Deserialize;
+
+/**  Ordered from the most severe; a run keeps its own copy so later edits leave it alone. */
+export type SeverityLevels_Deserialize = SeverityLevel_Deserialize[];
+
+/**  Ordered from the most severe; a run keeps its own copy so later edits leave it alone. */
+export type SeverityLevels_Serialize = SeverityLevel_Serialize[];
 
 export type Sha = string;
 

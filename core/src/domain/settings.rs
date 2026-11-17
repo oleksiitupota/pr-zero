@@ -6,11 +6,12 @@ use serde::{Deserialize, Serialize};
 
 use super::config::Config;
 use super::run::{self, AgentSpec, Effort};
+use super::severity::{SeverityLevel, SeverityLevels, SeverityLevelsError};
 
-/// Version 2 added the inbox options, version 3 tool paths, the clone folder and the repository
-/// filter, version 4 the muted repositories, version 5 the approved-updates option, version 6
-/// the model, version 7 the effort, the user's own instructions, presets and the reading language, version 8 the editor; older documents get the defaults.
-pub const SETTINGS_SCHEMA_VERSION: u32 = 8;
+/// Version 2 added the inbox options, 3 tool paths, the clone folder and the repository filter, 4 muted
+/// repositories, 5 approved updates, 6 the model, 7 effort, instructions, presets and the reading
+/// language, 8 the editor, 9 the severity levels; older documents get the defaults.
+pub const SETTINGS_SCHEMA_VERSION: u32 = 9;
 pub const OLDEST_READABLE_SETTINGS_VERSION: u32 = 1;
 const DEFAULT_POLL_INTERVAL_SECS: u64 = 120;
 
@@ -66,6 +67,9 @@ pub struct Settings {
     /// The command or path of the editor a review's code opens in; none takes the first one found.
     #[serde(default)]
     pub editor: Option<String>,
+    /// The levels new reviews start with, from the most severe.
+    #[serde(default)]
+    pub severity_levels: SeverityLevels,
 }
 
 /// An editor found on this machine: the name for the list, and what starts it.
@@ -184,6 +188,7 @@ impl Default for Settings {
             presets: Vec::new(),
             reading_language: None,
             editor: None,
+            severity_levels: SeverityLevels::default(),
         }
     }
 }
@@ -214,6 +219,10 @@ pub struct SettingsPatch {
     pub reading_language: Option<String>,
     /// An empty text goes back to the first editor found.
     pub editor: Option<String>,
+    /// The whole list of severity levels, replacing the stored one; refused when unusable.
+    pub severity_levels: Option<Vec<SeverityLevel>>,
+    /// Back to the built-in severity levels.
+    pub reset_severity_levels: Option<bool>,
 }
 
 /// A text field where empty means "not set".
@@ -321,8 +330,21 @@ impl Settings {
         }
     }
 
-    /// Applies a change, keeping values inside what the app can work with.
-    pub fn apply(&mut self, patch: SettingsPatch, config: &Config) {
+    /// Applies a change, keeping values inside what the app can work with; an unusable set of
+    /// levels refuses the whole change.
+    pub fn apply(
+        &mut self,
+        patch: SettingsPatch,
+        config: &Config,
+    ) -> Result<(), SeverityLevelsError> {
+        let levels = match (patch.reset_severity_levels, patch.severity_levels) {
+            (Some(true), _) => Some(SeverityLevels::default()),
+            (_, Some(levels)) => Some(SeverityLevels::new(levels, config)?),
+            _ => None,
+        };
+        if let Some(levels) = levels {
+            self.severity_levels = levels;
+        }
         if let Some(show_drafts) = patch.show_drafts {
             self.show_drafts = show_drafts;
         }
@@ -379,6 +401,7 @@ impl Settings {
         if let (Some(path), Some(agent)) = (patch.agent_path, self.agents.first_mut()) {
             agent.bin = optional(path).unwrap_or_else(|| AgentSpec::claude().bin);
         }
+        Ok(())
     }
 }
 
@@ -398,18 +421,20 @@ mod tests {
             sequential: true,
         };
         let mut settings = Settings::default();
-        settings.apply(
-            SettingsPatch {
-                presets: Some(vec![
-                    preset("  Ultra fast ", Some("haiku"), " Only blockers. "),
-                    preset("Ultra fast", None, "a duplicate name"),
-                    preset("   ", None, "no name"),
-                    preset("Odd model", Some("haiku; rm"), ""),
-                ]),
-                ..SettingsPatch::default()
-            },
-            &config,
-        );
+        settings
+            .apply(
+                SettingsPatch {
+                    presets: Some(vec![
+                        preset("  Ultra fast ", Some("haiku"), " Only blockers. "),
+                        preset("Ultra fast", None, "a duplicate name"),
+                        preset("   ", None, "no name"),
+                        preset("Odd model", Some("haiku; rm"), ""),
+                    ]),
+                    ..SettingsPatch::default()
+                },
+                &config,
+            )
+            .expect("applied");
         let names: Vec<&str> = settings.presets.iter().map(|p| p.name.as_str()).collect();
         assert_eq!(names, vec!["Ultra fast", "Odd model"]);
         let fast = settings.preset("Ultra fast").expect("kept");
@@ -464,7 +489,7 @@ mod tests {
                 editor: typed.map(str::to_owned),
                 ..SettingsPatch::default()
             };
-            settings.apply(patch, &config);
+            settings.apply(patch, &config).expect("applied");
             assert_eq!(settings.editor.as_deref(), expected, "typed {typed:?}");
         }
     }
@@ -534,33 +559,37 @@ mod tests {
             .clones
             .insert("acme/api".into(), "/code/api".into());
 
-        settings.apply(
-            SettingsPatch {
-                show_drafts: Some(true),
-                show_approved_updates: Some(true),
-                include_team_requests: Some(true),
-                poll_interval_secs: Some(5),
-                review_language: Some("  Ukrainian ".into()),
-                forget_clone: Some("acme/web".into()),
-                repo_filter: Some(vec![
-                    " acme ".into(),
-                    "acme/web".into(),
-                    "acme".into(),
-                    "bad name".into(),
-                    "a/b/c".into(),
-                ]),
-                git_path: Some(" /opt/git ".into()),
-                gh_path: Some(String::new()),
-                agent_path: Some("/opt/claude".into()),
-                model: Some(" opus ".into()),
-                effort: Some(Effort::High),
-                instructions: Some(format!("  Be brief. {}", "x".repeat(5000))),
-                presets: None,
-                reading_language: Some(" Ukrainian ".into()),
-                editor: None,
-            },
-            &config,
-        );
+        settings
+            .apply(
+                SettingsPatch {
+                    show_drafts: Some(true),
+                    show_approved_updates: Some(true),
+                    include_team_requests: Some(true),
+                    poll_interval_secs: Some(5),
+                    review_language: Some("  Ukrainian ".into()),
+                    forget_clone: Some("acme/web".into()),
+                    repo_filter: Some(vec![
+                        " acme ".into(),
+                        "acme/web".into(),
+                        "acme".into(),
+                        "bad name".into(),
+                        "a/b/c".into(),
+                    ]),
+                    git_path: Some(" /opt/git ".into()),
+                    gh_path: Some(String::new()),
+                    agent_path: Some("/opt/claude".into()),
+                    model: Some(" opus ".into()),
+                    effort: Some(Effort::High),
+                    instructions: Some(format!("  Be brief. {}", "x".repeat(5000))),
+                    presets: None,
+                    reading_language: Some(" Ukrainian ".into()),
+                    editor: None,
+                    severity_levels: None,
+                    reset_severity_levels: None,
+                },
+                &config,
+            )
+            .expect("applied");
         assert!(settings.show_drafts && settings.include_team_requests);
         assert!(settings.show_approved_updates);
         assert_eq!(
@@ -589,16 +618,18 @@ mod tests {
             "cut to the limit"
         );
 
-        settings.apply(
-            SettingsPatch {
-                poll_interval_secs: Some(300),
-                review_language: Some("   ".into()),
-                agent_path: Some(" ".into()),
-                model: Some("opus; rm".into()),
-                ..SettingsPatch::default()
-            },
-            &config,
-        );
+        settings
+            .apply(
+                SettingsPatch {
+                    poll_interval_secs: Some(300),
+                    review_language: Some("   ".into()),
+                    agent_path: Some(" ".into()),
+                    model: Some("opus; rm".into()),
+                    ..SettingsPatch::default()
+                },
+                &config,
+            )
+            .expect("applied");
         assert_eq!(settings.poll_interval_secs, 300);
         assert_eq!(
             settings.review_language, "Ukrainian",
@@ -611,13 +642,15 @@ mod tests {
             Some("opus"),
             "a bad name is ignored"
         );
-        settings.apply(
-            SettingsPatch {
-                model: Some(String::new()),
-                ..SettingsPatch::default()
-            },
-            &config,
-        );
+        settings
+            .apply(
+                SettingsPatch {
+                    model: Some(String::new()),
+                    ..SettingsPatch::default()
+                },
+                &config,
+            )
+            .expect("applied");
         assert_eq!(settings.model, None, "empty means the agent's default");
 
         settings.show_repo("b/two", false);
@@ -628,5 +661,61 @@ mod tests {
         assert_eq!(settings.muted_repos, vec!["b/two"]);
         assert_eq!(settings.agents[0].bin, AgentSpec::claude().bin);
         assert_eq!(settings.git_path.as_deref(), Some("/opt/git"));
+    }
+
+    #[test]
+    fn severity_levels_are_replaced_whole_refused_when_unusable_or_reset() {
+        use crate::domain::severity::{PostedAs, SeverityId};
+        let config = Config::default();
+        let level = |id: &str, blocks_merge| SeverityLevel {
+            id: SeverityId::new(id),
+            name: None,
+            description: String::new(),
+            blocks_merge,
+            posted_as: PostedAs::Thread,
+            checked: true,
+        };
+        let mut settings = Settings::default();
+        let ids = |settings: &Settings| -> Vec<String> {
+            let levels = settings.severity_levels.levels().iter();
+            levels.map(|level| level.id.as_str().to_owned()).collect()
+        };
+        assert_eq!(ids(&settings), vec!["critical", "major", "minor", "nit"]);
+        let cases = [
+            (
+                Some(vec![level(" Blocker", true), level("note", false)]),
+                None,
+                Ok(()),
+                vec!["blocker", "note"],
+            ),
+            (
+                Some(vec![level("a", true), level("b", true)]),
+                None,
+                Err(SeverityLevelsError::AllBlocking),
+                vec!["blocker", "note"],
+            ),
+            (
+                Some(vec![level("a", true), level("b", true)]),
+                Some(true),
+                Ok(()),
+                vec!["critical", "major", "minor", "nit"],
+            ),
+        ];
+        for (n, (levels, reset, result, expected)) in cases.into_iter().enumerate() {
+            let patch = SettingsPatch {
+                severity_levels: levels,
+                reset_severity_levels: reset,
+                instructions: Some(format!("case {n}")),
+                ..SettingsPatch::default()
+            };
+            let mut changed = settings.clone();
+            assert_eq!(changed.apply(patch, &config), result);
+            if result.is_ok() {
+                settings = changed;
+            } else {
+                assert_eq!(changed, settings, "a refused change applies nothing");
+            }
+            assert_eq!(ids(&settings), expected);
+        }
     }
 }
