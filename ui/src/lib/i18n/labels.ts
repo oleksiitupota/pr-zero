@@ -106,4 +106,5 @@ export const rejectKey: Record<RejectReason['kind'], MessageKey> = {
   fileNotInDiff: 'rejectFileNotInDiff',
   noCommentableLines: 'rejectNoCommentableLines',
   linesOutsideDiff: 'rejectLinesOutsideDiff',
+  refuted: 'rejectRefuted',
 };

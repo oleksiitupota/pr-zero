@@ -166,7 +166,7 @@ export const messages: Messages = {
   suggestedFix: 'Proponowana poprawka',
   samePlace: 'te same linie co inna uwaga',
   rejectedTitle: 'Odsiane przez PR Zero',
-  rejectedHint: 'Uwagi, które wskazują kod spoza tego PR-a albo mają błędny format. Nigdy nie są publikowane.',
+  rejectedHint: 'Uwagi, które wskazują kod spoza tego PR-a, mają błędny format albo Claude sam je obalił przy sprawdzaniu. Nigdy nie są publikowane.',
   untitled: '(bez tytułu)',
 
   accept: 'Przyjmij',
@@ -229,6 +229,7 @@ export const messages: Messages = {
   rejectFileNotInDiff: 'Tego pliku nie ma w tym PR-ze',
   rejectNoCommentableLines: 'W pliku nie ma linii, do których da się przypiąć komentarz',
   rejectLinesOutsideDiff: 'Linie leżą poza zmienionymi fragmentami pliku',
+  rejectRefuted: 'Claude obalił to przy sprawdzaniu',
 
   errorInvalidUrl: 'To nie jest link do PR-a na GitHubie.',
   errorNotFound: 'Nie znaleziono PR-a albo twoje konto GitHub nie ma do niego dostępu.',

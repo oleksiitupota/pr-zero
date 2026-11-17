@@ -160,7 +160,7 @@ After each subagent returns, rewrite `{PROGRESS_FILE}` in the run folder as \
 `{{\"rolesDone\": [<ids of the roles finished so far>], \"findings\": <number of findings so far>}}`. \
 It only shows the person how far you are.
 
-{critic}{checking}{re_review}# Language
+{re_review}{critic}{checking}# Language
 Write `summary` and the title and body of every finding in {language}.{reading}
 
 # Output
@@ -212,11 +212,11 @@ scenario is a WARNING.
 - Do not hold back CRITICAL: a scenario traced end to end to data loss, a wrong charge or amount, a \
 leaked secret, a security hole or a crash in production is CRITICAL.
 - When the code does something deliberately but it may not be what was intended, ask: make the \
-title a question and the finding a SUGGESTION.
+title a question and the finding a WARNING whose scenario is what breaks if it is not intended.
 - `suggestedFix` holds the fix as a code block when it is short (up to about 10 lines) and certain.";
 const CRITIC: &str = "# Looking for gaps
 When all roles are done, explicitly launch one critic subagent. Give it the reading instructions \
-above, the texts of the roles and the findings so far, and tell it to find what everyone missed. It \
+and any re-review scope above, the texts of the roles and the findings so far, and tell it to find what everyone missed. It \
 walks these in order and says of each that it was checked: (1) the own logic of every changed \
 function; (2) every caller and other use of a changed function, type, constant or query; (3) who can \
 read, change or list the data the change touches; (4) data integrity: writes, migrations, money, \
@@ -252,10 +252,12 @@ writes the data. A problem the old code had as well, or a state nothing can prod
 returns one verdict: `confirmed` with the failure scenario, \
 `refuted` with the `file:line` that prevents the problem, or `unsure` with what it could not settle.
 
-Then drop each `refuted` finding; make sure each `confirmed` one states its scenario; end the body of \
-each `unsure` one with a line starting `Not confirmed:` that says what is open, and lower it from \
-CRITICAL to WARNING. Keep the other findings as they are; checking never merges findings. In \
-`summary`, name each dropped finding in one line with the reason it was refuted.
+Then keep every finding in `findings`, but set `refuted` on each `refuted` one to the reason, with \
+the `file:line` that prevents the problem: the app shows it to the reviewer and never publishes it. \
+Make sure each `confirmed` one states its scenario. End the body of each `unsure` one with a line \
+starting `Not confirmed:` that says what is open, and lower it from CRITICAL to WARNING. Keep the \
+other findings as they are; checking never merges findings. `summary` is published as the review \
+text, so it does not mention the check.
 
 "
     )

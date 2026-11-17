@@ -52,6 +52,8 @@ pub struct Config {
     pub max_preset_name_chars: usize,
     /// How many serious findings get a skeptic each; one subagent per finding costs the user's quota.
     pub max_checked_findings: u32,
+    /// The longest reason for a refuted finding that is shown.
+    pub max_refuted_reason_chars: usize,
 }
 
 impl Default for Config {
@@ -84,6 +86,7 @@ impl Default for Config {
             max_presets: 12,
             max_preset_name_chars: 40,
             max_checked_findings: 15,
+            max_refuted_reason_chars: 400,
         }
     }
 }

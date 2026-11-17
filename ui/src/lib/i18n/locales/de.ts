@@ -165,7 +165,7 @@ export const messages: Messages = {
   suggestedFix: 'Vorgeschlagener Fix',
   samePlace: 'gleiche Zeilen wie ein anderes Finding',
   rejectedTitle: 'Von PR Zero aussortiert',
-  rejectedHint: 'Findings, die auf Code außerhalb dieses PRs zeigen oder fehlerhaft sind. Sie werden nie veröffentlicht.',
+  rejectedHint: 'Findings, die auf Code außerhalb dieses PRs zeigen, fehlerhaft sind oder die Claude bei der Prüfung selbst widerlegt hat. Sie werden nie veröffentlicht.',
   untitled: '(ohne Titel)',
 
   accept: 'Übernehmen',
@@ -227,6 +227,7 @@ export const messages: Messages = {
   rejectFileNotInDiff: 'Die Datei gehört nicht zu diesem Pull Request',
   rejectNoCommentableLines: 'Die Datei hat keine Zeilen, die sich kommentieren lassen',
   rejectLinesOutsideDiff: 'Die Zeilen liegen außerhalb der geänderten Stellen der Datei',
+  rejectRefuted: 'Von Claude bei der Prüfung widerlegt',
 
   errorInvalidUrl: 'Das ist kein Link zu einem Pull Request auf GitHub.',
   errorNotFound: 'Pull Request nicht gefunden, oder dein GitHub-Account hat keinen Zugriff darauf.',

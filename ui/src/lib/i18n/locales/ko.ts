@@ -165,7 +165,7 @@ export const messages: Messages = {
   suggestedFix: '수정 제안',
   samePlace: '다른 지적과 같은 줄',
   rejectedTitle: 'PR Zero가 걸러낸 항목',
-  rejectedHint: '이 PR 밖의 코드를 가리키거나 형식이 잘못된 지적 사항이에요. 게시되지 않아요.',
+  rejectedHint: '이 PR 밖의 코드를 가리키거나, 형식이 잘못됐거나, Claude가 검증하면서 스스로 반박한 지적 사항이에요. 게시되지 않아요.',
   untitled: '(제목 없음)',
 
   accept: '채택',
@@ -227,6 +227,7 @@ export const messages: Messages = {
   rejectFileNotInDiff: '이 PR에 포함되지 않은 파일',
   rejectNoCommentableLines: '코멘트를 달 수 있는 줄이 없는 파일',
   rejectLinesOutsideDiff: '파일의 변경된 부분을 벗어난 줄',
+  rejectRefuted: 'Claude가 검증하면서 반박함',
 
   errorInvalidUrl: 'GitHub PR 링크가 아니에요.',
   errorNotFound: 'PR을 찾을 수 없거나 내 GitHub 계정에 접근 권한이 없어요.',

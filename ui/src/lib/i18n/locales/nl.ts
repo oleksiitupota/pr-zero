@@ -165,7 +165,7 @@ export const messages: Messages = {
   suggestedFix: 'Voorgestelde fix',
   samePlace: 'zelfde regels als een andere bevinding',
   rejectedTitle: 'Weggelaten door PR Zero',
-  rejectedHint: 'Bevindingen die naar code buiten deze PR wijzen of niet kloppen qua vorm. Die worden nooit geplaatst.',
+  rejectedHint: 'Bevindingen die naar code buiten deze PR wijzen, niet kloppen qua vorm of die Claude zelf bij controle heeft weerlegd. Die worden nooit geplaatst.',
   untitled: '(geen titel)',
 
   accept: 'Accepteren',
@@ -227,6 +227,7 @@ export const messages: Messages = {
   rejectFileNotInDiff: 'Het bestand zit niet in deze PR',
   rejectNoCommentableLines: 'Het bestand heeft geen regels waar een opmerking aan kan hangen',
   rejectLinesOutsideDiff: 'De regels vallen buiten de gewijzigde delen van het bestand',
+  rejectRefuted: 'Door Claude bij controle weerlegd',
 
   errorInvalidUrl: 'Dit is geen link naar een PR op GitHub.',
   errorNotFound: 'PR niet gevonden, of je GitHub-account heeft er geen toegang toe.',

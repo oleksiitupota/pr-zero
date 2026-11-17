@@ -165,7 +165,7 @@ export const messages: Messages = {
   suggestedFix: 'Як виправити',
   samePlace: 'ті самі рядки, що в іншому зауваженні',
   rejectedTitle: 'Відсіяно PR Zero',
-  rejectedHint: 'Зауваження, які вказують на код поза цим PR або мають зламаний формат. Вони ніколи не публікуються.',
+  rejectedHint: 'Зауваження, які вказують на код поза цим PR, мають зламаний формат або їх спростував сам Claude під час перевірки. Вони ніколи не публікуються.',
   untitled: '(без назви)',
 
   accept: 'Прийняти',
@@ -227,6 +227,7 @@ export const messages: Messages = {
   rejectFileNotInDiff: 'Файлу немає в цьому PR',
   rejectNoCommentableLines: 'У файлі немає рядків, до яких можна прикріпити коментар',
   rejectLinesOutsideDiff: 'Рядки поза зміненими частинами файлу',
+  rejectRefuted: 'Claude спростував це під час перевірки',
 
   errorInvalidUrl: 'Це не посилання на PR на GitHub.',
   errorNotFound: 'PR не знайдено, або твій акаунт GitHub не має до нього доступу.',

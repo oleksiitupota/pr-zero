@@ -9,7 +9,7 @@ use super::pr::{RunId, Sha};
 use super::rereview::{PreviousStatus, PreviousStatusKind};
 
 /// Version 2 added the optional translation for reading; version 1 files read the same way.
-pub const SCHEMA_VERSION: u32 = 2;
+pub const SCHEMA_VERSION: u32 = 3;
 const DEFAULT_ROLE: &str = "general";
 
 /// Shape the agent is asked to write. Only used to generate the JSON Schema; reading is lenient.
@@ -63,6 +63,8 @@ pub struct AgentFinding {
     pub suggested_fix: Option<String>,
     /// The same finding in the reviewer's reading language, when the prompt asks for one.
     pub translation: Option<AgentTranslation>,
+    /// Set when the check disproved the finding: why, with `file:line`. It is then never published.
+    pub refuted: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]
@@ -164,6 +166,8 @@ pub enum RejectReason {
     /// The file has no lines of the new version (deleted, binary, renamed without changes).
     NoCommentableLines,
     LinesOutsideDiff,
+    /// The agent's own check disproved it; carries the reason it gave.
+    Refuted(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
@@ -264,6 +268,14 @@ pub fn validate(
     let mut findings = Vec::new();
     let mut rejected = Vec::new();
     for item in items {
+        if let Some(reason) = text(item, "refuted") {
+            rejected.push(RejectedFinding {
+                title: text(item, "title"),
+                file: text(item, "file"),
+                reason: RejectReason::Refuted(truncate(&reason, config.max_refuted_reason_chars)),
+            });
+            continue;
+        }
         match read_finding(item, config) {
             Ok(finding) => findings.push(finding),
             Err(field) => rejected.push(RejectedFinding {
@@ -612,6 +624,34 @@ mod tests {
                 "{item}"
             );
         }
+    }
+
+    #[test]
+    fn a_refuted_finding_is_set_aside_with_its_reason() {
+        let long = "r".repeat(1000);
+        let refuted = |reason: &str| {
+            format!(
+                r#"{{"severity":"WARNING","file":"b.ts","startLine":2,"title":"Race","body":"b","refuted":"{reason}"}}"#
+            )
+        };
+        let raw = review(&format!(
+            "{GOOD},{},{},{}",
+            refuted("Guarded at b.ts:10"),
+            refuted("  "),
+            refuted(&long)
+        ));
+        let valid = check(&raw).expect("valid");
+        assert_eq!(valid.findings.len(), 2, "an empty reason refutes nothing");
+        let reasons: Vec<_> = valid.rejected.iter().map(|r| r.reason.clone()).collect();
+        let cut = Config::default().max_refuted_reason_chars;
+        assert_eq!(
+            reasons,
+            vec![
+                RejectReason::Refuted("Guarded at b.ts:10".into()),
+                RejectReason::Refuted(truncate(&long, cut)),
+            ]
+        );
+        assert_eq!(valid.rejected[0].title.as_deref(), Some("Race"));
     }
 
     #[test]

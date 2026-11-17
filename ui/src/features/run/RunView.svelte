@@ -351,7 +351,7 @@
               <li>
                 <span class="mono">{rejected.file ?? ''}</span>
                 {rejected.title ?? t('untitled')} —
-                {t(rejectKey[rejected.reason.kind])}{rejected.reason.kind === 'invalidField'
+                {t(rejectKey[rejected.reason.kind])}{'field' in rejected.reason
                   ? `: ${rejected.reason.field}`
                   : ''}
               </li>

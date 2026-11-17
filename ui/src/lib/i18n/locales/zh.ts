@@ -163,7 +163,7 @@ export const messages: Messages = {
   suggestedFix: '建议的修复',
   samePlace: '与另一个问题在同一处',
   rejectedTitle: '被 PR Zero 过滤掉的',
-  rejectedHint: '指向这个 PR 之外的代码，或者格式有问题。这些永远不会发布。',
+  rejectedHint: '指向这个 PR 之外的代码、格式有问题，或者被 Claude 自己复查时推翻的。这些永远不会发布。',
   untitled: '（无标题）',
 
   accept: '采纳',
@@ -224,6 +224,7 @@ export const messages: Messages = {
   rejectFileNotInDiff: '文件不在这个 PR 里',
   rejectNoCommentableLines: '文件里没有可以评论的行',
   rejectLinesOutsideDiff: '这些行不在文件的改动范围内',
+  rejectRefuted: '被 Claude 复查时推翻',
 
   errorInvalidUrl: '这不是 GitHub PR 的链接。',
   errorNotFound: '找不到这个 PR，或者你的 GitHub 账号没有权限访问。',

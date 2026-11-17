@@ -165,7 +165,7 @@ export const messages: Messages = {
   suggestedFix: 'Correção sugerida',
   samePlace: 'mesmas linhas de outro apontamento',
   rejectedTitle: 'Removidos pelo PR Zero',
-  rejectedHint: 'Apontamentos que citam código fora deste PR ou que vieram malformados. Nunca são publicados.',
+  rejectedHint: 'Apontamentos que citam código fora deste PR, vieram malformados ou que o próprio Claude refutou ao conferir. Nunca são publicados.',
   untitled: '(sem título)',
 
   accept: 'Aceitar',
@@ -227,6 +227,7 @@ export const messages: Messages = {
   rejectFileNotInDiff: 'O arquivo não faz parte deste PR',
   rejectNoCommentableLines: 'O arquivo não tem linhas que aceitem comentário',
   rejectLinesOutsideDiff: 'As linhas estão fora dos trechos alterados do arquivo',
+  rejectRefuted: 'O próprio Claude refutou ao conferir',
 
   errorInvalidUrl: 'Isto não é um link de PR do GitHub.',
   errorNotFound: 'PR não encontrado, ou sua conta do GitHub não tem acesso a ele.',

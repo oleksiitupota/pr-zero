@@ -165,7 +165,7 @@ export const messages: Messages = {
   suggestedFix: '修正案',
   samePlace: '別の指摘と同じ行',
   rejectedTitle: 'PR Zero が除外した指摘',
-  rejectedHint: 'この PR の範囲外のコードを指している指摘や、形式が壊れている指摘です。投稿されることはありません。',
+  rejectedHint: 'この PR の範囲外のコードを指している指摘、形式が壊れている指摘、Claude 自身が検証で否定した指摘です。投稿されることはありません。',
   untitled: '(タイトルなし)',
 
   accept: '採用',
@@ -227,6 +227,7 @@ export const messages: Messages = {
   rejectFileNotInDiff: 'このファイルは PR に含まれていません',
   rejectNoCommentableLines: 'このファイルにはコメントを付けられる行がありません',
   rejectLinesOutsideDiff: '指定された行は変更箇所の外です',
+  rejectRefuted: 'Claude が検証で否定しました',
 
   errorInvalidUrl: 'GitHub の PR のリンクではありません。',
   errorNotFound: 'PR が見つからないか、GitHub アカウントにアクセス権がありません。',

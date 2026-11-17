@@ -640,7 +640,9 @@ export type RejectReason =
 /**  The named field is missing or has an unusable value. */
 { kind: "invalidField"; field: string } | { kind: "fileNotInDiff" } | 
 /**  The file has no lines of the new version (deleted, binary, renamed without changes). */
-{ kind: "noCommentableLines" } | { kind: "linesOutsideDiff" };
+{ kind: "noCommentableLines" } | { kind: "linesOutsideDiff" } | 
+/**  The agent's own check disproved it; carries the reason it gave. */
+{ kind: "refuted"; field: string };
 
 export type RejectedFinding = RejectedFinding_Serialize | RejectedFinding_Deserialize;
 

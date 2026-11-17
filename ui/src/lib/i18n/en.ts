@@ -163,7 +163,7 @@ export const en = {
   suggestedFix: 'Suggested fix',
   samePlace: 'same lines as another finding',
   rejectedTitle: 'Dropped by PR Zero',
-  rejectedHint: 'Findings that point at code outside this pull request or are malformed. They are never published.',
+  rejectedHint: 'Findings that point at code outside this pull request, are malformed, or that Claude disproved on a second look. They are never published.',
   untitled: '(no title)',
 
   accept: 'Accept',
@@ -225,6 +225,7 @@ export const en = {
   rejectFileNotInDiff: 'The file is not part of this pull request',
   rejectNoCommentableLines: 'The file has no lines a comment can attach to',
   rejectLinesOutsideDiff: 'The lines are outside the changed parts of the file',
+  rejectRefuted: 'Claude disproved it on a second look',
 
   errorInvalidUrl: 'This is not a GitHub pull request link.',
   errorNotFound: 'Pull request not found, or your GitHub account has no access to it.',

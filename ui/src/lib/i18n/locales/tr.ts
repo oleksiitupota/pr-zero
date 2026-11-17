@@ -165,7 +165,7 @@ export const messages: Messages = {
   suggestedFix: 'Önerilen düzeltme',
   samePlace: 'başka bir bulguyla aynı satırlar',
   rejectedTitle: 'PR Zero’nun elediği bulgular',
-  rejectedHint: 'Bu PR’ın dışındaki koda işaret eden ya da bozuk gelen bulgular. Bunlar asla yayınlanmaz.',
+  rejectedHint: 'Bu PR’ın dışındaki koda işaret eden, bozuk gelen ya da Claude’un kendi kontrolünde çürütülen bulgular. Bunlar asla yayınlanmaz.',
   untitled: '(başlıksız)',
 
   accept: 'Kabul et',
@@ -227,6 +227,7 @@ export const messages: Messages = {
   rejectFileNotInDiff: 'Dosya bu PR’da yok',
   rejectNoCommentableLines: 'Dosyada yorum eklenebilecek satır yok',
   rejectLinesOutsideDiff: 'Satırlar dosyanın değişen kısımlarının dışında',
+  rejectRefuted: 'Claude kendi kontrolünde çürüttü',
 
   errorInvalidUrl: 'Bu bir GitHub PR linki değil.',
   errorNotFound: 'PR bulunamadı ya da GitHub hesabının buna erişimi yok.',
