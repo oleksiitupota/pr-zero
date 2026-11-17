@@ -23,10 +23,12 @@ changed them.
 - Say exactly how the changed lines break that rule.
 
 # Severity — use exactly these three levels
-- **CRITICAL** — breaks a rule the team marks as binding, mandatory or security-related. The ONLY
-  level that blocks merge.
-- **WARNING** — breaks a normal rule.
-- **SUGGESTION** — goes against a recommendation or a "prefer" rule.
+- **CRITICAL** — breaks a rule the team marks as binding, mandatory or security-related, and the
+  body shows the concrete failure that follows. The ONLY level that blocks merge.
+- **WARNING** — breaks a binding rule without a shown failure, or any rule in a way that causes a
+  concrete failure.
+- **SUGGESTION** — every other rule break: style, naming, layering, comments, a "prefer" rule. The
+  team treats these as nits.
 
 Do NOT inflate: if it is unclear whether the rule applies, it is at most a WARNING. If you would
 dismiss your own finding as a stretch of the rule's wording, do not report it.

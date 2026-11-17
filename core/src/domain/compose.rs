@@ -296,15 +296,21 @@ pub fn outgoing(
             .iter()
             .find(|file| file.path == finding.file)
             .and_then(|file| clamp_lines(finding.start_line, finding.end_line, file));
-        match anchor {
-            Some(anchor) => comments.push(OutgoingComment {
-                path: finding.file.clone(),
-                line: anchor.line,
-                start_line: anchor.start_line,
-                body: text,
-            }),
-            // Nothing to attach to: the note still reaches the author through the summary.
-            None => append_note(&mut body, &finding.file, finding.end_line, &text),
+        match (anchor, finding.severity) {
+            (Some(anchor), Severity::Critical | Severity::Warning) => {
+                comments.push(OutgoingComment {
+                    path: finding.file.clone(),
+                    line: anchor.line,
+                    start_line: anchor.start_line,
+                    body: text,
+                })
+            }
+            // Nits, and notes with nothing to attach to, reach the author through the summary,
+            // so threads are opened only for what matters.
+            (anchor, _) => {
+                let line = anchor.map_or(finding.end_line, |anchor| anchor.line);
+                append_note(&mut body, &finding.file, line, &text);
+            }
         }
     }
     if body.is_empty() && verdict != Verdict::Approve {
@@ -500,27 +506,22 @@ mod tests {
             outgoing(&review, &state, &diff, &Sha::new("a7a304b0c1"), OPEN).expect("outgoing");
         assert_eq!(out.verdict, Verdict::RequestChanges);
         assert_eq!(out.commit.as_str(), "a7a304b0c1");
-        assert_eq!(out.body, "Two blocking problems in the user service.");
+        // The suggestion is a nit: it goes into the body at its clamped line, not into a thread.
+        assert_eq!(
+            out.body,
+            "Two blocking problems in the user service.\n\n---\n\n`src/users/service.ts:16`\n\n\
+             **Suggestion: The rows check is dead code**\n\nRewritten by the human."
+        );
         let anchors: Vec<_> = out
             .comments
             .iter()
             .map(|c| (c.path.as_str(), c.start_line, c.line))
             .collect();
-        assert_eq!(
-            anchors,
-            vec![
-                ("src/users/service.ts", None, 13),
-                ("src/users/service.ts", Some(13), 16)
-            ]
-        );
+        assert_eq!(anchors, vec![("src/users/service.ts", None, 13)]);
         assert_eq!(
             out.comments[0].body,
             "**Critical: SQL injection in findUser**\n\n`id` is interpolated into the query text.\n\n\
              **Suggested fix**\n\nUse a parameter."
-        );
-        assert_eq!(
-            out.comments[1].body,
-            "**Suggestion: The rows check is dead code**\n\nRewritten by the human."
         );
     }
 

@@ -50,6 +50,8 @@ pub struct Config {
     /// Review presets of the user's own: how many, and how long a name may be.
     pub max_presets: usize,
     pub max_preset_name_chars: usize,
+    /// How many serious findings get a skeptic each; one subagent per finding costs the user's quota.
+    pub max_checked_findings: u32,
 }
 
 impl Default for Config {
@@ -81,6 +83,7 @@ impl Default for Config {
             max_instructions_chars: 4000,
             max_presets: 12,
             max_preset_name_chars: 40,
+            max_checked_findings: 15,
         }
     }
 }
