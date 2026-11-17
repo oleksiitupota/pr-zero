@@ -1,0 +1,17 @@
+query SearchPrs($query: String!) {
+  search(query: $query, type: ISSUE, first: 10) {
+    nodes {
+      ... on PullRequest {
+        number
+        title
+        headRefName
+        state
+        url
+        body
+        repository {
+          nameWithOwner
+        }
+      }
+    }
+  }
+}

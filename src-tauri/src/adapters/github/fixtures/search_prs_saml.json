@@ -1,0 +1,1 @@
+{"data":{"search":{"nodes":[]}},"errors":[{"type":"FORBIDDEN","path":["search"],"extensions":{"saml_failure":true},"locations":[{"line":2,"column":3}],"message":"Resource protected by organization SAML enforcement. You must grant your OAuth token access to this organization."}]}

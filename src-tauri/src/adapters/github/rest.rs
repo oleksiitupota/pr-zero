@@ -3,6 +3,7 @@
 use pr_zero_core::domain::compose::OutgoingReview;
 use pr_zero_core::domain::verdict::Verdict;
 use pr_zero_core::ports::git_host::{GitHostError, PostedReview};
+use reqwest::StatusCode;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -75,6 +76,22 @@ pub fn rejection_message(body: &str) -> String {
         refusal.message
     } else {
         format!("{}: {}", refusal.message, details.join("; "))
+    }
+}
+
+/// Asks for the diff text instead of the pull request's JSON.
+pub const DIFF_ACCEPT: &str = "application/vnd.github.diff";
+
+/// The diff of a pull request from the answer to a diff request.
+pub fn diff_outcome(status: StatusCode, body: String) -> Result<String, GitHostError> {
+    match status {
+        status if status.is_success() => Ok(body),
+        StatusCode::UNAUTHORIZED => Err(GitHostError::Unauthorized),
+        StatusCode::NOT_FOUND => Err(GitHostError::NotFound),
+        // The host refuses to render diffs above its own size limit.
+        status => Err(GitHostError::Failed(format!(
+            "the git host answered {status}"
+        ))),
     }
 }
 
@@ -152,5 +169,24 @@ mod tests {
             "Validation Failed"
         );
         assert_eq!(rejection_message("not json"), "validation failed");
+    }
+
+    #[test]
+    fn reads_the_diff_answer() {
+        let diff = "diff --git a/x b/x\n".to_owned();
+        assert_eq!(diff_outcome(StatusCode::OK, diff.clone()), Ok(diff));
+        let missing = include_str!("fixtures/pr_diff_not_found.json").to_owned();
+        assert_eq!(
+            diff_outcome(StatusCode::NOT_FOUND, missing),
+            Err(GitHostError::NotFound)
+        );
+        assert_eq!(
+            diff_outcome(StatusCode::UNAUTHORIZED, String::new()),
+            Err(GitHostError::Unauthorized)
+        );
+        assert!(matches!(
+            diff_outcome(StatusCode::NOT_ACCEPTABLE, "too large".into()),
+            Err(GitHostError::Failed(message)) if message.contains("406")
+        ));
     }
 }

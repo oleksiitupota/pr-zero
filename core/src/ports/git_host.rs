@@ -3,6 +3,7 @@ use async_trait::async_trait;
 use crate::domain::compose::OutgoingReview;
 use crate::domain::inbox::{InboxSnapshot, PrDetails, ReviewRecord};
 use crate::domain::pr::{PrRef, PullRequest, Sha};
+use crate::domain::related::{SiblingPr, TicketKey};
 use crate::domain::rereview::PreviousThread;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -63,4 +64,12 @@ pub trait GitHost: Send + Sync {
         pr: &PrRef,
         review: &OutgoingReview,
     ) -> Result<PostedReview, GitHostError>;
+    /// Pull requests of one owner that the host's search finds for a ticket key; matches are loose.
+    async fn search_prs(
+        &self,
+        owner: &str,
+        key: &TicketKey,
+    ) -> Result<Vec<SiblingPr>, GitHostError>;
+    /// The raw unified diff of a pull request, as the host renders it.
+    async fn pr_diff(&self, pr: &PrRef) -> Result<String, GitHostError>;
 }

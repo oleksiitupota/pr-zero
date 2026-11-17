@@ -22,6 +22,8 @@ pub const PROGRESS_FILE: &str = "progress.json";
 pub const PROJECT_NOTES_FILE: &str = "context/CLAUDE.md";
 pub const INSTRUCTIONS_FILE: &str = "context/instructions.md";
 pub const PREVIOUS_FILE: &str = "previous.json";
+pub const BASE_CHANGES_FILE: &str = "context/base-changes.md";
+pub const SIBLINGS_DIR: &str = "context/siblings";
 
 /// What a re-review adds to the run folder.
 #[derive(Debug, Clone, Copy)]
@@ -60,6 +62,10 @@ pub struct RunFolderInput<'a> {
     pub project_notes: Option<&'a str>,
     /// The user's own instructions, when they have any.
     pub instructions: Option<&'a str>,
+    /// What the base branch changed in the same files, when there is anything to say.
+    pub base_changes: Option<&'a str>,
+    /// Rendered files of pull requests for the same ticket.
+    pub siblings: &'a [String],
 }
 
 pub fn plan(input: &RunFolderInput<'_>, config: &Config) -> Result<Vec<RunFile>, TemplateError> {
@@ -94,6 +100,13 @@ pub fn plan(input: &RunFolderInput<'_>, config: &Config) -> Result<Vec<RunFile>,
     }
     if let Some(instructions) = input.instructions {
         files.push(file(INSTRUCTIONS_FILE, instructions.to_owned()));
+    }
+    if let Some(base_changes) = input.base_changes {
+        files.push(file(BASE_CHANGES_FILE, base_changes.to_owned()));
+    }
+    for (index, sibling) in input.siblings.iter().enumerate() {
+        let path = format!("{SIBLINGS_DIR}/{:02}.md", index + 1);
+        files.push(file(&path, sibling.clone()));
     }
     for rule in input.rules {
         files.push(file(&format!("rules/{}", rule.path), rule.text.clone()));
@@ -233,6 +246,8 @@ mod tests {
             effort: Default::default(),
             project_notes: None,
             instructions: None,
+            base_changes: None,
+            siblings: &[],
         };
         plan(&input, &Config::default()).expect("plan")
     }
@@ -320,6 +335,8 @@ mod tests {
             effort: Default::default(),
             project_notes: None,
             instructions: None,
+            base_changes: None,
+            siblings: &[],
         };
         let files = plan(&input, &Config::default()).expect("plan");
         assert_eq!(
@@ -327,6 +344,32 @@ mod tests {
             threads
         );
         assert_golden("diff-index-re-review.md", content(&files, "diff/index.md"));
+    }
+
+    #[test]
+    fn outside_context_files_are_numbered_in_the_context_folder() {
+        let (pr, head_sha, run_id) = (sample_pr(), Sha::new("a7a304b0c1"), RunId::new("ab12cd34"));
+        let role_ids = vec!["general".to_owned()];
+        let diff = parse(PATCH);
+        let siblings = vec!["first".to_owned(), "second".to_owned()];
+        let input = RunFolderInput {
+            prompt: sample_input(&pr, &head_sha, &run_id, &role_ids),
+            roles: &[],
+            rules: &[],
+            re_review: None,
+            diff: &diff,
+            settings_template: TEMPLATE,
+            model: None,
+            effort: Default::default(),
+            project_notes: None,
+            instructions: None,
+            base_changes: Some("base"),
+            siblings: &siblings,
+        };
+        let files = plan(&input, &Config::default()).expect("plan");
+        assert_eq!(content(&files, "context/base-changes.md"), "base");
+        assert_eq!(content(&files, "context/siblings/01.md"), "first");
+        assert_eq!(content(&files, "context/siblings/02.md"), "second");
     }
 
     #[test]

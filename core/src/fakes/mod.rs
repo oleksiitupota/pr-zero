@@ -13,6 +13,7 @@ use crate::domain::config::Config;
 use crate::domain::inbox::{InboxSnapshot, PrDetails, ReviewRecord};
 use crate::domain::notify_diff::Notification;
 use crate::domain::pr::{PrRef, PrState, PullRequest, RunId, Sha, Timestamp};
+use crate::domain::related::{SiblingPr, TicketKey};
 use crate::domain::rereview::PreviousThread;
 use crate::domain::roles::{RoleLayer, RoleSource};
 use crate::domain::run::{DataLayout, Launch};
@@ -98,6 +99,11 @@ pub struct FakeGitHost {
     /// Details by pull request number, and the numbers each request asked for.
     pub details: Mutex<BTreeMap<u32, PrDetails>>,
     pub details_requests: Mutex<Vec<Vec<u32>>>,
+    /// What a search finds, and each search as `owner key`.
+    pub search_results: Mutex<Vec<SiblingPr>>,
+    pub searches: Mutex<Vec<String>>,
+    /// Diffs by pull request page; one that is missing fails.
+    pub diffs: Mutex<BTreeMap<String, String>>,
 }
 
 impl FakeGitHost {
@@ -202,6 +208,25 @@ impl GitHost for FakeGitHost {
         }
         Ok(posted)
     }
+
+    async fn search_prs(
+        &self,
+        owner: &str,
+        key: &TicketKey,
+    ) -> Result<Vec<SiblingPr>, GitHostError> {
+        let search = format!("{owner} {}", key.as_str());
+        self.searches.lock().expect("lock").push(search);
+        if self.fail_at.hits("search") {
+            return Err(GitHostError::Failed("search broke".into()));
+        }
+        Ok(self.search_results.lock().expect("lock").clone())
+    }
+
+    async fn pr_diff(&self, pr: &PrRef) -> Result<String, GitHostError> {
+        let page = format!("{}#{}", pr.slug(), pr.number);
+        let diffs = self.diffs.lock().expect("lock");
+        diffs.get(&page).cloned().ok_or(GitHostError::NotFound)
+    }
 }
 
 #[derive(Default)]
@@ -214,6 +239,8 @@ pub struct FakeVcs {
     pub clones: Mutex<Vec<FoundClone>>,
     /// Single files that exist at the base commit.
     pub files: Mutex<BTreeMap<String, String>>,
+    /// What the base branch changed since the merge base; none by default.
+    pub base_patch: Mutex<String>,
 }
 
 impl FakeVcs {
@@ -271,6 +298,13 @@ impl Vcs for FakeVcs {
 
     async fn diff(&self, _clone: &Path, from: &Sha, to: &Sha) -> Result<String, VcsError> {
         self.record("diff", format!("{}..{}", from.as_str(), to.as_str()))?;
+        // Up to the base tip it is the base branch's own changes, failing apart from the others.
+        if to.as_str() == BASE_TIP {
+            if self.fail_at.hits("base-diff") {
+                return Err(VcsError::Failed("shallow clone".into()));
+            }
+            return Ok(self.base_patch.lock().expect("lock").clone());
+        }
         // From the reviewed commit the diff is what changed since; otherwise the whole pull request.
         let text = if from.as_str() == REVIEWED {
             SINCE_PATCH
@@ -623,6 +657,9 @@ pub fn harness_at(start: i64) -> Harness {
         threads: Mutex::default(),
         details: Mutex::default(),
         details_requests: Mutex::default(),
+        search_results: Mutex::default(),
+        searches: Mutex::default(),
+        diffs: Mutex::default(),
     });
     let notifier = Arc::new(FakeNotifier::default());
     let vcs = Arc::new(FakeVcs::default());

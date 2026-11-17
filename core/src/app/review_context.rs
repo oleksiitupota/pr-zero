@@ -7,8 +7,8 @@ use crate::domain::config::Config;
 use crate::domain::diff_parser::{self, ParsedDiff};
 use crate::domain::inbox::significant_review;
 use crate::domain::modes;
-use crate::domain::pr::PrRef;
-use crate::domain::pr::Sha;
+use crate::domain::pr::{PrRef, PullRequest, Sha};
+use crate::domain::related::{self, BaseChanges};
 use crate::domain::rereview::{self, ChangedRange, PreviousThread};
 use crate::domain::roles::{
     self, ChangedPath, Role, RoleLayer, RoleReference, RoleSource, RoleWarning, ROLE_FILE,
@@ -168,6 +168,56 @@ pub(crate) async fn gather(
         role_warnings,
         rules,
     })
+}
+
+/// Context from outside the pull request, rendered for the run folder.
+pub(crate) struct Outside {
+    pub base_changes: Option<String>,
+    pub siblings: Vec<String>,
+}
+
+/// Read-only and best effort: whatever fails here is left out and never stops the review.
+pub(crate) async fn gather_outside(
+    deps: &Deps,
+    pull_request: &PullRequest,
+    clone: &Path,
+    context: &ReviewContext,
+) -> Outside {
+    let fetched = &context.fetched;
+    let base_diff = deps
+        .vcs
+        .diff(clone, &fetched.merge_base, &fetched.base)
+        .await
+        .ok()
+        .map(|text| diff_parser::parse(&text));
+    let base = base_diff
+        .as_ref()
+        .map_or(BaseChanges::Unknown, BaseChanges::Read);
+    let base_changes =
+        related::base_changes_file(&context.diff, base, deps.config.max_base_changes_chars);
+
+    let mut siblings = Vec::new();
+    let key = related::ticket_key(&pull_request.title, &pull_request.head_ref);
+    let own = &pull_request.pr;
+    let found = match &key {
+        Some(key) => deps.git_host.search_prs(&own.owner, key).await.ok(),
+        None => None,
+    };
+    if let (Some(key), Some(found)) = (&key, found) {
+        let picked = related::pick_siblings(own, key, &found, deps.config.max_sibling_prs);
+        for sibling in picked {
+            let diff = deps.git_host.pr_diff(&sibling.pr).await.ok();
+            siblings.push(related::sibling_file(
+                &sibling,
+                diff.as_deref(),
+                &deps.config,
+            ));
+        }
+    }
+    Outside {
+        base_changes,
+        siblings,
+    }
 }
 
 /// What a re-review builds on: my last review, my earlier comments, and what changed since.

@@ -1,0 +1,45 @@
+{
+  "data": {
+    "search": {
+      "nodes": [
+        {
+          "number": 42,
+          "title": "PROJ-12 Add user delete",
+          "headRefName": "feature/PROJ-12-delete-user",
+          "state": "OPEN",
+          "url": "https://github.com/acme/web/pull/42",
+          "body": "Deletes a user from the profile page.",
+          "repository": { "nameWithOwner": "acme/web" }
+        },
+        {
+          "number": 7,
+          "title": "Add the delete endpoint",
+          "headRefName": "proj-12-delete-endpoint",
+          "state": "MERGED",
+          "url": "https://github.com/acme/api/pull/7",
+          "body": "Backend part of PROJ-12.\r\n\r\nNeeds the `deleted` status in the shared enum.",
+          "repository": { "nameWithOwner": "acme/api" }
+        },
+        {},
+        {
+          "number": 3,
+          "title": "PROJ-12 Old attempt",
+          "headRefName": "proj-12-old",
+          "state": "CLOSED",
+          "url": "https://github.com/acme/jobs/pull/3",
+          "body": null,
+          "repository": { "nameWithOwner": "acme/jobs" }
+        },
+        {
+          "number": 11,
+          "title": "PROJ-12 Unknown state",
+          "headRefName": "x",
+          "state": "LOCKED",
+          "url": "https://github.com/acme/jobs/pull/11",
+          "body": "",
+          "repository": { "nameWithOwner": "acme/jobs" }
+        }
+      ]
+    }
+  }
+}

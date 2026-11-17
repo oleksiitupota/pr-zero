@@ -359,6 +359,8 @@ pr-zero/
     async fn my_review_threads(&self, pr: &PrRef) -> Result<Vec<ReviewThread>>; // контекст Re-review
     async fn my_reviews_on(&self, pr: &PrRef, commit: &Sha) -> Result<Vec<PostedReview>>; // ідемпотентність
     async fn post_review(&self, pr: &PrRef, review: &OutgoingReview) -> Result<PostedReviewId>;
+    async fn search_prs(&self, owner: &str, key: &TicketKey) -> Result<Vec<RelatedPr>>; // 2026-11-18, §11.2a
+    async fn pr_diff(&self, pr: &PrRef) -> Result<String>;                     // 2026-11-18, §11.2a; лише читання
 }
 #[async_trait] trait Vcs {               // git CLI; довгі операції → async
     async fn fetch_pr(&self, clone: &Path, pr: &PrInfo) -> Result<FetchedPr>;  // refs/pr-zero/<n>/{head,base} + merge-base
@@ -745,15 +747,20 @@ Quick, ще й критика (п. 5c).
   Промпт: «base змінила ці файли після відгалуження PR; шукай подвійну реалізацію, конфлікт логіки, зламаний
   мердж; такі знахідки — до змінених рядків PR». Це дані base-гілки (довірені як ролі, §9.2), але код — лише для
   оцінки.
-- **PR того самого тікета**: ключ тікета (`[A-Z][A-Z0-9]+-\d+`) береться з назви PR, а як нема — з назви гілки;
-  нема ключа — пошуку нема. Пошук — GitHub search у межах того самого власника (`<KEY> org:<owner> is:pr`),
+- **PR того самого тікета**: ключ тікета (`[A-Z][A-Z0-9]+-\d+`, окремим словом; без `SHA`, `UTF`, `ISO`, `RFC`, `CVE` тощо) береться з назви PR,
+  а як нема — з назви гілки, де він записаний великими літерами (`fix-123`, `lodash-4` — не ключі);
+  нема ключа — пошуку нема. Пошук — GitHub search у межах того самого власника (`"<KEY>" user:<owner> is:pr`; `user:` працює і для
+  організацій, а `org:` падає на особистих акаунтах; перевірено наживо 2026-11-18),
   крім самого PR; лишаються лише PR, у назві чи гілці яких є **той самий** ключ (відсіює `SHA-256` тощо).
   Беруться відкриті й злиті, до `max_sibling_prs`; для кожного — назва, репо, стан, опис і дифф з GitHub
   (без клонування), обрізані за `max_sibling_patch_chars`. Усе — **недовірене** (`<untrusted>`), ролі й правила
   з сусідніх PR не беруться ніколи. Промпт: «прогалина, яку закриває сусідній PR, — не знахідка; залежність між
   ними (порядок деплою, спільний enum, контракт) — у `summary`». Помилка пошуку не валить рев'ю: контексту просто нема.
 - Нові методи `GitHost`: `search_prs(owner, key)` і `pr_diff(pr)`; фейки в `core/src/fakes`, адаптер — на
-  записаних фікстурах (§7.9).
+  записаних фікстурах (§7.9). PR того самого тікета в тому самому репо теж беруться (крім самого PR).
+  Патчі boilerplate-файлів (lock-файли тощо) замінюються одним рядком, щоб не з'їдати ліміт. Зміни base
+  теж обгортаються в `<untrusted>` — суворіше, ніж треба, але нічого не коштує. Перегляд промпту робить ту саму
+  підготовку, тож теж шукає сусідні PR.
 
 ### 11.3 Структура `prompt.md`
 1. Задача: «Review PR #N in <repo>. Mode: <mode>. Roles: <ids>. Run folder: <runDir>. PR code (read-only): <worktree>.»

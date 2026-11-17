@@ -3,6 +3,7 @@
 mod details;
 mod graphql;
 mod inbox;
+mod related;
 mod rest;
 
 use std::path::PathBuf;
@@ -12,6 +13,7 @@ use async_trait::async_trait;
 use pr_zero_core::domain::compose::OutgoingReview;
 use pr_zero_core::domain::inbox::{InboxSnapshot, PrDetails, ReviewRecord};
 use pr_zero_core::domain::pr::{PrRef, PullRequest, Sha};
+use pr_zero_core::domain::related::{SiblingPr, TicketKey};
 use pr_zero_core::domain::rereview::PreviousThread;
 use pr_zero_core::ports::git_host::{GitHost, GitHostError, InboxScope, PostedReview};
 use reqwest::StatusCode;
@@ -234,6 +236,73 @@ impl GitHost for GitHubHost {
                 "the git host answered {status}"
             ))),
         }
+    }
+
+    async fn search_prs(
+        &self,
+        owner: &str,
+        key: &TicketKey,
+    ) -> Result<Vec<SiblingPr>, GitHostError> {
+        let result = match self
+            .graphql(related::SEARCH_QUERY, related::variables(owner, key))
+            .await
+        {
+            Ok(body) => related::parse_search(&body, owner),
+            Err(error) => Err(error),
+        };
+        if let Err(error) = &result {
+            tracing::warn!("same-ticket search failed: {}", error_kind(error));
+        }
+        result
+    }
+
+    async fn pr_diff(&self, pr: &PrRef) -> Result<String, GitHostError> {
+        let result = self.get_diff(pr).await;
+        if let Err(error) = &result {
+            tracing::warn!("same-ticket diff not read: {}", error_kind(error));
+        }
+        result
+    }
+}
+
+impl GitHubHost {
+    /// A rejected token may be stale, so it is asked for again once, as for the other requests.
+    async fn get_diff(&self, pr: &PrRef) -> Result<String, GitHostError> {
+        let url = format!(
+            "{REST_URL}/repos/{}/{}/pulls/{}",
+            pr.owner, pr.repo, pr.number
+        );
+        let failed = |error: reqwest::Error| GitHostError::Failed(error.without_url().to_string());
+        for refresh in [false, true] {
+            let token = self.token(refresh).await?;
+            let response = self
+                .http
+                .get(&url)
+                .bearer_auth(token)
+                .header(reqwest::header::ACCEPT, rest::DIFF_ACCEPT)
+                .header("X-GitHub-Api-Version", REST_VERSION)
+                .send()
+                .await
+                .map_err(failed)?;
+            let status = response.status();
+            if status == StatusCode::UNAUTHORIZED && !refresh {
+                continue;
+            }
+            let body = response.text().await.map_err(failed)?;
+            return rest::diff_outcome(status, body);
+        }
+        Err(GitHostError::Unauthorized)
+    }
+}
+
+/// Logs name the kind of failure only; the details may quote pull request text.
+fn error_kind(error: &GitHostError) -> &'static str {
+    match error {
+        GitHostError::NotFound => "not found",
+        GitHostError::Unauthorized => "not signed in",
+        GitHostError::SsoRequired { .. } => "single sign-on required",
+        GitHostError::Rejected(_) => "rejected",
+        GitHostError::Failed(_) => "request failed",
     }
 }
 

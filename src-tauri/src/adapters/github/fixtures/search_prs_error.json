@@ -1,0 +1,1 @@
+{"data":null,"errors":[{"message":"The listed users and repositories cannot be searched either because the resources do not exist or you do not have permission to view them.","locations":[{"line":2,"column":3}],"path":["search"],"type":"INVALID"}]}

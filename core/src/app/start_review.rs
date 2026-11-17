@@ -2,11 +2,11 @@
 
 use std::path::Path;
 
-use super::review_context::{gather, gather_re_review, ReviewContext};
+use super::review_context::{gather, gather_outside, gather_re_review, ReviewContext};
 use super::runs::{self, StateError};
 use super::{settings, Deps};
 use crate::domain::pr::{PrRef, PullRequest, RunId, Sha, Timestamp};
-use crate::domain::prompt::{Conventions, PromptInput, ReReviewPrompt};
+use crate::domain::prompt::{Conventions, OutsideContext, PromptInput, ReReviewPrompt};
 use crate::domain::review::Mode;
 use crate::domain::roles::{Role, RULES_COMPLIANCE};
 use crate::domain::run::{self, Effort, Run};
@@ -209,6 +209,7 @@ pub(crate) async fn plan(
         ),
         _ => None,
     };
+    let outside = gather_outside(deps, pull_request, clone, &context).await;
     let template = deps
         .roles
         .session_settings_template()
@@ -247,6 +248,10 @@ pub(crate) async fn plan(
                 role_references: roles.iter().any(|role| !role.references.is_empty()),
                 sequential,
                 levels: &run.severity_levels,
+                outside: OutsideContext {
+                    base_changes: outside.base_changes.is_some(),
+                    siblings: !outside.siblings.is_empty(),
+                },
             },
             roles: &roles,
             // Every role gets the project's conventions; the rules role is the one that checks them.
@@ -261,6 +266,8 @@ pub(crate) async fn plan(
             effort: run.effort,
             project_notes: context.project_notes.as_deref(),
             instructions,
+            base_changes: outside.base_changes.as_deref(),
+            siblings: &outside.siblings,
         },
         &deps.config,
     )
@@ -313,6 +320,7 @@ mod tests {
     use crate::app::abandon_run::abandon_run;
     use crate::fakes::{harness, sample_pr, Harness, FETCHED_HEAD, MERGE_BASE};
     use pollster::block_on;
+    use std::collections::BTreeMap;
 
     fn input(clone_path: Option<&str>) -> StartReviewInput {
         StartReviewInput {
@@ -359,6 +367,7 @@ mod tests {
                 "read-dir base-tip .review/rules".to_owned(),
                 "read-file base-tip .review/modes.yaml".to_owned(),
                 "read-file base-tip CLAUDE.md".to_owned(),
+                format!("diff {MERGE_BASE}..base-tip"),
                 format!("worktree {FETCHED_HEAD} /data/.pr-zero/wt/run00001"),
             ]
         );
@@ -374,6 +383,15 @@ mod tests {
         assert!(prompt.contains(&format!("\"headSha\": \"{FETCHED_HEAD}\"")));
         assert!(files.iter().any(|f| f.path == "roles/general.md"));
         assert!(files.iter().any(|f| f.path == "diff/007.patch"));
+        assert!(
+            !files.iter().any(|f| f.path.starts_with("context/")),
+            "no base overlap and no ticket key: no outside context"
+        );
+        assert!(!prompt.contains("# Context outside"));
+        assert!(
+            h.git_host.searches.lock().expect("lock").is_empty(),
+            "no key, no search"
+        );
 
         let launches = h.terminal.launches.lock().expect("lock");
         assert_eq!(launches.len(), 1);
@@ -841,5 +859,110 @@ mod tests {
             panic!("expected a preparation failure");
         };
         assert!(message.contains("nothing to re-review"), "{message}");
+    }
+
+    /// The run folder's files after a started review, by path.
+    fn written_files(h: &Harness, run: &Run) -> BTreeMap<String, String> {
+        let written = h.run_files.written.lock().expect("lock");
+        written[run.id.as_str()]
+            .iter()
+            .map(|file| (file.path.clone(), file.content.clone()))
+            .collect()
+    }
+
+    fn with_ticket(h: &Harness) {
+        use crate::domain::pr::PrState;
+        use crate::domain::related::tests::sibling;
+        let mut pull_request = crate::fakes::sample_pull_request();
+        pull_request.title = "PROJ-12 Add user delete".into();
+        *h.git_host.response.lock().expect("lock") = Ok(pull_request);
+        *h.git_host.search_results.lock().expect("lock") = vec![
+            sibling("web", 42, "PROJ-12 Add user delete", PrState::Open),
+            sibling("api", 7, "PROJ-12 Delete endpoint", PrState::Merged),
+            sibling("jobs", 3, "PROJ-123 Other ticket", PrState::Open),
+            sibling("mobile", 9, "PROJ-12 Delete button", PrState::Open),
+        ];
+        h.git_host.diffs.lock().expect("lock").insert(
+            "acme/api#7".into(),
+            "diff --git a/api.ts b/api.ts\n+del".into(),
+        );
+    }
+
+    #[test]
+    fn pull_requests_of_the_same_ticket_reach_the_run_folder() {
+        let h = harness();
+        with_ticket(&h);
+        let run = start(&h).expect("started");
+        assert_eq!(
+            *h.git_host.searches.lock().expect("lock"),
+            vec!["acme PROJ-12".to_owned()]
+        );
+        let files = written_files(&h, &run);
+        let first = &files["context/siblings/01.md"];
+        assert!(
+            first.starts_with("# Pull request acme/mobile#9 (open)"),
+            "open first"
+        );
+        assert!(
+            first.contains("could not be read"),
+            "its diff failed: {first}"
+        );
+        let second = &files["context/siblings/02.md"];
+        assert!(second.starts_with("# Pull request acme/api#7 (merged)"));
+        assert!(second.contains("<untrusted source=\"sibling-diff\">\ndiff --git a/api.ts"));
+        assert!(!files.contains_key("context/siblings/03.md"));
+        assert!(files["prompt.md"].contains("`context/siblings/*.md`"));
+        assert!(!files["prompt.md"].contains("base-changes"));
+    }
+
+    #[test]
+    fn a_failed_search_leaves_the_siblings_out_and_the_review_starts() {
+        let h = harness();
+        with_ticket(&h);
+        h.git_host.fail_at.set("search");
+        let run = start(&h).expect("started");
+        assert_eq!(run.status, RunStatus::Running);
+        let files = written_files(&h, &run);
+        assert!(!files
+            .keys()
+            .any(|path| path.starts_with("context/siblings")));
+        assert!(!files["prompt.md"].contains("# Context outside"));
+    }
+
+    #[test]
+    fn base_changes_to_the_same_files_reach_the_run_folder() {
+        let h = harness();
+        *h.vcs.base_patch.lock().expect("lock") =
+            "diff --git a/src/users/service.ts b/src/users/service.ts
+--- a/src/users/service.ts
++++ b/src/users/service.ts
+@@ -1,1 +1,1 @@
+-old
++base fix
+diff --git a/src/elsewhere.ts b/src/elsewhere.ts
+--- a/src/elsewhere.ts
++++ b/src/elsewhere.ts
+@@ -1,1 +1,1 @@
+-a
++b
+"
+            .into();
+        let run = start(&h).expect("started");
+        let files = written_files(&h, &run);
+        let base = &files["context/base-changes.md"];
+        assert!(base.contains("- src/users/service.ts\n"), "{base}");
+        assert!(base.contains("+base fix") && !base.contains("elsewhere"));
+        assert!(files["prompt.md"].contains("`context/base-changes.md`"));
+    }
+
+    #[test]
+    fn unreadable_base_changes_are_said_to_be_unknown() {
+        let h = harness();
+        h.vcs.fail_at.set("base-diff");
+        let run = start(&h).expect("started");
+        assert_eq!(run.status, RunStatus::Running);
+        let files = written_files(&h, &run);
+        assert!(files["context/base-changes.md"].contains("is unknown"));
+        assert!(files["prompt.md"].contains("`context/base-changes.md`"));
     }
 }

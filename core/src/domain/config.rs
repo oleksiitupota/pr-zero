@@ -59,6 +59,11 @@ pub struct Config {
     pub max_severity_levels: usize,
     pub max_severity_name_chars: usize,
     pub max_severity_description_chars: usize,
+    /// How much of the base branch's own changes to the pull request's files the agent gets.
+    pub max_base_changes_chars: usize,
+    /// Pull requests of the same ticket given as context, and how much of each one's diff.
+    pub max_sibling_prs: usize,
+    pub max_sibling_patch_chars: usize,
 }
 
 impl Default for Config {
@@ -96,6 +101,9 @@ impl Default for Config {
             max_severity_levels: 8,
             max_severity_name_chars: 40,
             max_severity_description_chars: 400,
+            max_base_changes_chars: 30_000,
+            max_sibling_prs: 3,
+            max_sibling_patch_chars: 20_000,
         }
     }
 }
