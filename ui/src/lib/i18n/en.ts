@@ -222,6 +222,7 @@ export const en = {
   levelsTitle: 'Severity levels',
   levelsHint: 'How findings are graded, from the most severe. New reviews use this list; a review that has already started keeps the one it began with.',
   levelsName: 'Name',
+  levelsNew: 'New level',
   levelsNameHint: 'Empty shows the usual label for the id',
   levelsId: 'Id',
   levelsIdHint: 'What the agent writes: lowercase letters, digits and dashes',

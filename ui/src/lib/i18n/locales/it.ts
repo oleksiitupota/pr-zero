@@ -224,6 +224,7 @@ export const messages: Messages = {
   levelsTitle: 'Livelli di gravità',
   levelsHint: 'Come vengono classificati i rilievi, dal più grave. Le nuove review usano questa lista; una review già avviata tiene la sua.',
   levelsName: 'Nome',
+  levelsNew: 'Nuovo livello',
   levelsNameHint: 'Vuoto mostra l’etichetta abituale dell’id',
   levelsId: 'Id',
   levelsIdHint: 'Ciò che scrive l’agente: lettere minuscole, cifre e trattini',

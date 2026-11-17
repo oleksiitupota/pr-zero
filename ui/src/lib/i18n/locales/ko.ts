@@ -224,6 +224,7 @@ export const messages: Messages = {
   levelsTitle: '심각도 레벨',
   levelsHint: '지적 사항을 가장 심각한 것부터 분류합니다. 새 리뷰는 이 목록을 쓰고, 이미 시작된 리뷰는 시작할 때의 목록을 유지합니다.',
   levelsName: '이름',
+  levelsNew: '새 등급',
   levelsNameHint: '비워 두면 id의 기본 이름을 표시',
   levelsId: 'ID',
   levelsIdHint: '에이전트가 쓰는 값: 영문 소문자, 숫자, 하이픈',

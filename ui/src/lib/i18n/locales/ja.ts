@@ -224,6 +224,7 @@ export const messages: Messages = {
   levelsTitle: '重大度レベル',
   levelsHint: '指摘の格付けを重い順に並べます。新しいレビューはこのリストを使い、開始済みのレビューは開始時のリストを使い続けます。',
   levelsName: '名前',
+  levelsNew: '新しいレベル',
   levelsNameHint: '空欄なら id の標準ラベルを表示',
   levelsId: 'ID',
   levelsIdHint: 'エージェントが書く値：英小文字・数字・ハイフン',

@@ -226,6 +226,7 @@ export const messages: Messages = {
   levelsTitle: 'Poziomy wagi',
   levelsHint: 'Jak oceniane są uwagi, od najpoważniejszych. Nowe review używają tej listy; review, które już się zaczęło, zachowuje swoją.',
   levelsName: 'Nazwa',
+  levelsNew: 'Nowy poziom',
   levelsNameHint: 'Pusta pokazuje zwykłą nazwę dla id',
   levelsId: 'Id',
   levelsIdHint: 'To, co pisze agent: małe litery, cyfry i myślniki',

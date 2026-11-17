@@ -224,6 +224,7 @@ export const messages: Messages = {
   levelsTitle: 'Önem seviyeleri',
   levelsHint: 'Bulguların en ciddiden başlayarak nasıl derecelendirildiği. Yeni incelemeler bu listeyi kullanır; başlamış bir inceleme kendi listesini korur.',
   levelsName: 'Ad',
+  levelsNew: 'Yeni seviye',
   levelsNameHint: 'Boş bırakılırsa id’nin olağan etiketi gösterilir',
   levelsId: 'Id',
   levelsIdHint: 'Ajanın yazdığı değer: küçük harfler, rakamlar ve tireler',

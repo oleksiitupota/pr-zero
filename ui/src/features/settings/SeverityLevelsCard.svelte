@@ -65,7 +65,7 @@
     {#each drafts as draft, index (index)}
       <li class="level">
         <div class="head">
-          <strong>{levelName({ ...draft, name: draft.name.trim() || null })}</strong>
+          <strong>{levelName({ ...draft, name: draft.name.trim() || null }) || t('levelsNew')}</strong>
           <span class="moves">
             <button type="button" class="ghost" disabled={index === 0} onclick={() => move(index, -1)}>
               ↑ {t('levelsMoveUp')}
@@ -162,11 +162,13 @@
   .pair {
     display: grid;
     grid-template-columns: 1fr 1fr;
+    align-items: start;
     gap: 8px;
   }
 
   .field {
     display: grid;
+    align-content: start;
     gap: 4px;
   }
 

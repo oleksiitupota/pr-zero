@@ -224,6 +224,7 @@ export const messages: Messages = {
   levelsTitle: 'Ernstniveaus',
   levelsHint: 'Hoe bevindingen worden ingedeeld, van ernstigst naar minst ernstig. Nieuwe reviews gebruiken deze lijst; een review die al loopt houdt de zijne.',
   levelsName: 'Naam',
+  levelsNew: 'Nieuw niveau',
   levelsNameHint: 'Leeg toont het gewone label van de id',
   levelsId: 'Id',
   levelsIdHint: 'Wat de agent schrijft: kleine letters, cijfers en streepjes',

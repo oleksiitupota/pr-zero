@@ -51,7 +51,7 @@
       <span class="pill">{finding.severity}</span>
     {/if}
     {#if written !== null}
-      <span class="pill warn">{written === '' ? t('severityWrittenNone') : tv('severityWritten', written)}</span>
+      <span class="pill">{written === '' ? t('severityWrittenNone') : tv('severityWritten', written)}</span>
     {/if}
     <span class="location">{finding.file}:{lines}</span>
     <span class="roles" use:tip={t('foundByHint')}>{finding.roles.join(', ')}</span>

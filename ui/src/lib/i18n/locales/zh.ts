@@ -221,6 +221,7 @@ export const messages: Messages = {
   levelsTitle: '严重级别',
   levelsHint: '发现项按从最严重到最轻的顺序分级。新的评审使用此列表；已开始的评审保留开始时的列表。',
   levelsName: '名称',
+  levelsNew: '新级别',
   levelsNameHint: '留空则显示该 id 的常用名称',
   levelsId: 'ID',
   levelsIdHint: '代理写入的值：小写字母、数字和连字符',

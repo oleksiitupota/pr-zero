@@ -224,6 +224,7 @@ export const messages: Messages = {
   levelsTitle: 'Níveis de gravidade',
   levelsHint: 'Como os apontamentos são classificados, do mais grave ao menos grave. Revisões novas usam esta lista; uma revisão já iniciada mantém a dela.',
   levelsName: 'Nome',
+  levelsNew: 'Novo nível',
   levelsNameHint: 'Vazio mostra o rótulo usual do id',
   levelsId: 'Id',
   levelsIdHint: 'O que o agente escreve: letras minúsculas, dígitos e hifens',

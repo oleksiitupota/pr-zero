@@ -224,6 +224,7 @@ export const messages: Messages = {
   levelsTitle: 'Schweregrade',
   levelsHint: 'Wie Findings eingestuft werden, vom schwersten an. Neue Reviews nutzen diese Liste; ein bereits gestartetes Review behält seine.',
   levelsName: 'Name',
+  levelsNew: 'Neue Stufe',
   levelsNameHint: 'Leer zeigt die übliche Bezeichnung der ID',
   levelsId: 'ID',
   levelsIdHint: 'Was der Agent schreibt: Kleinbuchstaben, Ziffern und Bindestriche',
