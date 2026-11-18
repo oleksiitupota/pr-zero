@@ -8,7 +8,7 @@ use super::config::Config;
 use super::related::TicketKey;
 
 const DEFAULT_SERVER_NAME: &str = "atlassian";
-const DEFAULT_SERVER_URL: &str = "https://mcp.atlassian.com/v1/mcp";
+const DEFAULT_SERVER_URL: &str = "https://mcp.atlassian.com/v2/mcp";
 const HTTPS: &str = "https://";
 const READ_TOOL: &str = "getJiraIssue";
 /// The longest host name DNS allows.

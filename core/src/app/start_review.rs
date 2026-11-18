@@ -956,7 +956,7 @@ pub(crate) mod tests {
         let files = written_files(&h, &run);
         assert_eq!(
             files["mcp.json"],
-            "{\n  \"mcpServers\": {\n    \"atlassian\": {\n      \"type\": \"http\",\n      \"url\": \"https://mcp.atlassian.com/v1/mcp\"\n    }\n  }\n}\n"
+            "{\n  \"mcpServers\": {\n    \"atlassian\": {\n      \"type\": \"http\",\n      \"url\": \"https://mcp.atlassian.com/v2/mcp\"\n    }\n  }\n}\n"
         );
         let args = launched_args(&h);
         let at = args
