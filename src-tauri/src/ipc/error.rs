@@ -48,6 +48,8 @@ pub enum ErrorKind {
     BadRepository,
     /// The severity levels cannot be saved; the message says why.
     BadSeverityLevels,
+    /// The Jira values cannot be saved; the message says which one.
+    BadJiraSettings,
     InvalidInput,
     Internal,
 }
@@ -124,6 +126,7 @@ impl From<UpdateSettingsError> for AppError {
             UpdateSettingsError::SeverityLevels(levels) => {
                 Self::new(ErrorKind::BadSeverityLevels, levels)
             }
+            UpdateSettingsError::Jira(jira) => Self::new(ErrorKind::BadJiraSettings, jira),
         }
     }
 }

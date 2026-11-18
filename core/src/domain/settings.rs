@@ -5,13 +5,14 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use super::config::Config;
+use super::jira::{self, JiraSettings, JiraSettingsError};
 use super::run::{self, AgentSpec, Effort};
 use super::severity::{SeverityLevel, SeverityLevels, SeverityLevelsError};
 
 /// Version 2 added the inbox options, 3 tool paths, the clone folder and the repository filter, 4 muted
 /// repositories, 5 approved updates, 6 the model, 7 effort, instructions, presets and the reading
-/// language, 8 the editor, 9 the severity levels; older documents get the defaults.
-pub const SETTINGS_SCHEMA_VERSION: u32 = 9;
+/// language, 8 the editor, 9 the severity levels, 10 the Jira ticket; older documents get the defaults.
+pub const SETTINGS_SCHEMA_VERSION: u32 = 10;
 pub const OLDEST_READABLE_SETTINGS_VERSION: u32 = 1;
 const DEFAULT_POLL_INTERVAL_SECS: u64 = 120;
 
@@ -70,6 +71,18 @@ pub struct Settings {
     /// The levels new reviews start with, from the most severe.
     #[serde(default)]
     pub severity_levels: SeverityLevels,
+    /// Whether and how the review session may read the pull request's ticket; off when absent.
+    #[serde(default)]
+    pub jira: JiraSettings,
+}
+
+/// Why a change from the settings screen was refused as a whole.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum SettingsError {
+    #[error(transparent)]
+    SeverityLevels(#[from] SeverityLevelsError),
+    #[error(transparent)]
+    Jira(#[from] JiraSettingsError),
 }
 
 /// An editor found on this machine: the name for the list, and what starts it.
@@ -189,6 +202,7 @@ impl Default for Settings {
             reading_language: None,
             editor: None,
             severity_levels: SeverityLevels::default(),
+            jira: JiraSettings::default(),
         }
     }
 }
@@ -223,6 +237,8 @@ pub struct SettingsPatch {
     pub severity_levels: Option<Vec<SeverityLevel>>,
     /// Back to the built-in severity levels.
     pub reset_severity_levels: Option<bool>,
+    /// The whole Jira block, replacing the stored one; refused when a value is unusable.
+    pub jira: Option<JiraSettings>,
 }
 
 /// A text field where empty means "not set".
@@ -330,20 +346,23 @@ impl Settings {
         }
     }
 
-    /// Applies a change, keeping values inside what the app can work with; an unusable set of
-    /// levels refuses the whole change.
-    pub fn apply(
-        &mut self,
-        patch: SettingsPatch,
-        config: &Config,
-    ) -> Result<(), SeverityLevelsError> {
+    /// Applies a change, keeping values inside what the app can work with; unusable levels or
+    /// Jira values refuse the whole change.
+    pub fn apply(&mut self, patch: SettingsPatch, config: &Config) -> Result<(), SettingsError> {
         let levels = match (patch.reset_severity_levels, patch.severity_levels) {
             (Some(true), _) => Some(SeverityLevels::default()),
             (_, Some(levels)) => Some(SeverityLevels::new(levels, config)?),
             _ => None,
         };
+        let jira = match patch.jira {
+            Some(typed) => Some(jira::validate(typed, config)?),
+            None => None,
+        };
         if let Some(levels) = levels {
             self.severity_levels = levels;
+        }
+        if let Some(jira) = jira {
+            self.jira = jira;
         }
         if let Some(show_drafts) = patch.show_drafts {
             self.show_drafts = show_drafts;
@@ -586,6 +605,7 @@ mod tests {
                     editor: None,
                     severity_levels: None,
                     reset_severity_levels: None,
+                    jira: None,
                 },
                 &config,
             )
@@ -664,6 +684,46 @@ mod tests {
     }
 
     #[test]
+    fn the_jira_block_is_off_by_default_replaced_whole_and_refused_when_unusable() {
+        let config = Config::default();
+        let mut settings = Settings::default();
+        assert!(!settings.jira.enabled);
+        let old: Settings = serde_json::from_str(
+            r#"{"schemaVersion":9,"clones":{},"agents":[],"reviewLanguage":"English"}"#,
+        )
+        .expect("reads");
+        assert_eq!(old.jira, JiraSettings::default(), "absent means off");
+
+        let on = JiraSettings {
+            enabled: true,
+            site: " acme.atlassian.net ".into(),
+            ..JiraSettings::default()
+        };
+        let patch = |jira: JiraSettings| SettingsPatch {
+            jira: Some(jira),
+            show_drafts: Some(true),
+            ..SettingsPatch::default()
+        };
+        settings.apply(patch(on.clone()), &config).expect("applied");
+        assert!(settings.jira.enabled);
+        assert_eq!(settings.jira.site, "acme.atlassian.net");
+
+        let before = settings.clone();
+        let mut changed = settings.clone();
+        let no_site = JiraSettings {
+            site: String::new(),
+            ..on
+        };
+        changed.show_drafts = false;
+        assert_eq!(
+            changed.apply(patch(no_site), &config),
+            Err(JiraSettingsError::NoSite.into())
+        );
+        assert!(!changed.show_drafts, "a refused change applies nothing");
+        assert_eq!(changed.jira, before.jira);
+    }
+
+    #[test]
     fn severity_levels_are_replaced_whole_refused_when_unusable_or_reset() {
         use crate::domain::severity::{PostedAs, SeverityId};
         let config = Config::default();
@@ -691,7 +751,7 @@ mod tests {
             (
                 Some(vec![level("a", true), level("b", true)]),
                 None,
-                Err(SeverityLevelsError::AllBlocking),
+                Err(SeverityLevelsError::AllBlocking.into()),
                 vec!["blocker", "note"],
             ),
             (

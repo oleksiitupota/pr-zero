@@ -4,9 +4,11 @@ use std::sync::PoisonError;
 
 use super::runs::StateError;
 use super::Deps;
+use crate::domain::jira::JiraSettingsError;
 use crate::domain::pr::PrRef;
 use crate::domain::settings::{
-    Settings, SettingsPatch, OLDEST_READABLE_SETTINGS_VERSION, SETTINGS_SCHEMA_VERSION,
+    Settings, SettingsError, SettingsPatch, OLDEST_READABLE_SETTINGS_VERSION,
+    SETTINGS_SCHEMA_VERSION,
 };
 use crate::domain::severity::SeverityLevelsError;
 use crate::ports::store::Store;
@@ -38,6 +40,17 @@ pub enum UpdateSettingsError {
     State(#[from] StateError),
     #[error(transparent)]
     SeverityLevels(#[from] SeverityLevelsError),
+    #[error(transparent)]
+    Jira(#[from] JiraSettingsError),
+}
+
+impl From<SettingsError> for UpdateSettingsError {
+    fn from(error: SettingsError) -> Self {
+        match error {
+            SettingsError::SeverityLevels(levels) => levels.into(),
+            SettingsError::Jira(jira) => jira.into(),
+        }
+    }
 }
 
 /// Saves a change from the settings screen; a refused change saves nothing.

@@ -16,6 +16,11 @@ or rendering of agent/PR text is checked against these.
   step-by-step review, the agent's notes under `steps/` in the run folder (`SPEC.md §9.2a`); the deny list
   blocks `Bash`, `WebFetch` and `WebSearch` entirely; auto memory is off. Changing any of this needs a `SPEC.md`
   change first.
+- **One MCP exception** (opt-in Jira ticket, 2026-11-18, `SPEC.md §11.2a`, `§11.5`): only when the user turned it on
+  and the PR has a ticket key, `--mcp-config <run>/mcp.json` follows `--strict-mcp-config` (which stays); the file
+  holds exactly the one server the user typed in settings; the allow list adds only `mcp__<name>__getJiraIssue` and
+  the deny list names every write tool of that server. Off or no key: args, settings and run folder are unchanged.
+  The app never reads `~/.claude.json` or other Claude config to find the server.
 - **Roles and rules come from the base branch** (read at the fetched base ref), never from the PR head or the worktree.
 - **Untrusted text** (PR title, branch names, description, file contents) is always wrapped in `<untrusted>` in
   prompts; the injection guard is in every prompt.
@@ -27,7 +32,7 @@ or rendering of agent/PR text is checked against these.
   the launch script, with tests for spaces, quotes, `$`, `;`, and non-ASCII paths. Never build a command by string
   concatenation elsewhere.
 - **GitHub token**: obtained from `gh auth token`, held in memory only, never written to disk or logs.
-- **Logs** contain no tokens, diffs, finding texts, or PR descriptions.
+- **Logs** contain no tokens, diffs, finding texts, PR descriptions, or ticket texts.
 - **No telemetry**: the app talks only to GitHub.
 
 ## Webview

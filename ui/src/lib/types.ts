@@ -37,6 +37,7 @@ export type {
   OutgoingReview_Serialize as OutgoingReview,
   Finding_Serialize as Finding,
   InvalidReason,
+  JiraSettings,
   PrLookup_Serialize as PrLookup,
   PullRequest,
   RejectReason,

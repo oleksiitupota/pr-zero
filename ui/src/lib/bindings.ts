@@ -250,7 +250,9 @@ export type ErrorKind = "invalidUrl" | "notFound" | "unauthorized" | "ssoRequire
 /**  What was typed is not a repository or an owner. */
 "badRepository" | 
 /**  The severity levels cannot be saved; the message says why. */
-"badSeverityLevels" | "invalidInput" | "internal";
+"badSeverityLevels" | 
+/**  The Jira values cannot be saved; the message says which one. */
+"badJiraSettings" | "invalidInput" | "internal";
 
 /**  A finding that passed validation. */
 export type Finding = Finding_Serialize | Finding_Deserialize;
@@ -445,6 +447,16 @@ export type Inbox_Serialize = {
 };
 
 export type InvalidReason = "notJson" | "notAnObject" | "findingsNotArray" | "runIdMismatch" | "headShaMismatch";
+
+/**  What the user typed; off by default, and the values are kept while it is off. */
+export type JiraSettings = {
+	enabled: boolean,
+	/**  The server's name in the user's own agent config; tool names are built from it. */
+	serverName: string,
+	serverUrl: string,
+	/**  The Jira site host, such as `acme.atlassian.net`; the read tool takes it as the cloud id. */
+	site: string,
+};
 
 /**  A level of the run, with how many findings it has. */
 export type LevelView = LevelView_Serialize | LevelView_Deserialize;
@@ -1030,6 +1042,8 @@ export type SettingsPatch_Deserialize = {
 	severityLevels?: SeverityLevel_Deserialize[] | null,
 	/**  Back to the built-in severity levels. */
 	resetSeverityLevels?: boolean | null,
+	/**  The whole Jira block, replacing the stored one; refused when a value is unusable. */
+	jira?: JiraSettings | null,
 };
 
 /**  Changes from the settings screen; an absent field stays as it is. */
@@ -1060,6 +1074,8 @@ export type SettingsPatch_Serialize = {
 	severityLevels: SeverityLevel_Serialize[] | null,
 	/**  Back to the built-in severity levels. */
 	resetSeverityLevels: boolean | null,
+	/**  The whole Jira block, replacing the stored one; refused when a value is unusable. */
+	jira: JiraSettings | null,
 };
 
 export type Settings_Deserialize = {
@@ -1098,6 +1114,8 @@ export type Settings_Deserialize = {
 	editor?: string | null,
 	/**  The levels new reviews start with, from the most severe. */
 	severityLevels?: SeverityLevels_Deserialize,
+	/**  Whether and how the review session may read the pull request's ticket; off when absent. */
+	jira?: JiraSettings,
 };
 
 export type Settings_Serialize = {
@@ -1136,6 +1154,8 @@ export type Settings_Serialize = {
 	editor: string | null,
 	/**  The levels new reviews start with, from the most severe. */
 	severityLevels: SeverityLevels_Serialize,
+	/**  Whether and how the review session may read the pull request's ticket; off when absent. */
+	jira: JiraSettings,
 };
 
 /**  What the agent writes in a finding: lowercase letters, digits and dashes. */

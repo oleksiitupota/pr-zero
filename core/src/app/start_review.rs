@@ -5,8 +5,10 @@ use std::path::Path;
 use super::review_context::{gather, gather_outside, gather_re_review, ReviewContext};
 use super::runs::{self, StateError};
 use super::{settings, Deps};
+use crate::domain::jira;
 use crate::domain::pr::{PrRef, PullRequest, RunId, Sha, Timestamp};
 use crate::domain::prompt::{Conventions, OutsideContext, PromptInput, ReReviewPrompt};
+use crate::domain::related;
 use crate::domain::review::Mode;
 use crate::domain::roles::{Role, RULES_COMPLIANCE};
 use crate::domain::run::{self, Effort, Run};
@@ -182,6 +184,8 @@ struct Prepared {
 pub(crate) struct Planned {
     pub files: Vec<RunFile>,
     context: ReviewContext,
+    /// The folder has the MCP file, so the session is started with it.
+    mcp_file: bool,
 }
 
 /// Decides what the agent will be given; fetches, but writes nothing and starts nothing.
@@ -210,6 +214,8 @@ pub(crate) async fn plan(
         _ => None,
     };
     let outside = gather_outside(deps, pull_request, clone, &context).await;
+    let key = related::ticket_key(&pull_request.title, &pull_request.head_ref);
+    let ticket = jira::ticket_access(&settings.jira, key, &deps.config);
     let template = deps
         .roles
         .session_settings_template()
@@ -251,6 +257,7 @@ pub(crate) async fn plan(
                 outside: OutsideContext {
                     base_changes: outside.base_changes.is_some(),
                     siblings: !outside.siblings.is_empty(),
+                    ticket: ticket.as_ref(),
                 },
             },
             roles: &roles,
@@ -272,7 +279,11 @@ pub(crate) async fn plan(
         &deps.config,
     )
     .map_err(|error| error.to_string())?;
-    Ok(Planned { files, context })
+    Ok(Planned {
+        files,
+        context,
+        mcp_file: ticket.is_some(),
+    })
 }
 
 /// Everything between a registered run and an open terminal; any failure abandons the run.
@@ -284,7 +295,11 @@ async fn prepare(
     clone: &Path,
 ) -> Result<Prepared, String> {
     let agent = settings.agents.first().ok_or("no agent is configured")?;
-    let Planned { files, context } = plan(deps, run, pull_request, settings, clone).await?;
+    let Planned {
+        files,
+        context,
+        mcp_file,
+    } = plan(deps, run, pull_request, settings, clone).await?;
     deps.vcs
         .add_worktree(clone, &context.fetched.head, &deps.layout.worktree(&run.id))
         .await
@@ -293,7 +308,7 @@ async fn prepare(
         .write(&run.id, &files)
         .map_err(|error| error.to_string())?;
     deps.terminal
-        .open(&run::launch(agent, &deps.layout, &run.id))
+        .open(&run::launch(agent, &deps.layout, &run.id, mcp_file))
         .map_err(|error| error.to_string())?;
     Ok(Prepared {
         head_sha: context.fetched.head,
@@ -315,7 +330,7 @@ fn select_roles(available: &[Role], role_ids: &[String]) -> Result<Vec<Role>, St
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::app::abandon_run::abandon_run;
     use crate::fakes::{harness, sample_pr, Harness, FETCHED_HEAD, MERGE_BASE};
@@ -915,6 +930,81 @@ mod tests {
         assert!(!files["prompt.md"].contains("base-changes"));
     }
 
+    pub(crate) fn turn_jira_on(h: &Harness) {
+        use crate::domain::jira::JiraSettings;
+        settings::update(&h.deps, |stored| {
+            stored.jira = JiraSettings {
+                enabled: true,
+                site: "acme.atlassian.net".into(),
+                ..JiraSettings::default()
+            };
+        })
+        .expect("saved");
+    }
+
+    fn launched_args(h: &Harness) -> Vec<String> {
+        let launches = h.terminal.launches.lock().expect("lock");
+        launches.last().expect("launched").args.clone()
+    }
+
+    #[test]
+    fn with_jira_on_and_a_ticket_the_session_may_read_that_ticket() {
+        let h = harness();
+        with_ticket(&h);
+        turn_jira_on(&h);
+        let run = start(&h).expect("started");
+        let files = written_files(&h, &run);
+        assert_eq!(
+            files["mcp.json"],
+            "{\n  \"mcpServers\": {\n    \"atlassian\": {\n      \"type\": \"http\",\n      \"url\": \"https://mcp.atlassian.com/v1/mcp\"\n    }\n  }\n}\n"
+        );
+        let args = launched_args(&h);
+        let at = args
+            .iter()
+            .position(|arg| arg == "--mcp-config")
+            .expect("flag");
+        assert_eq!(args[at - 1], "--strict-mcp-config", "the strict flag stays");
+        assert_eq!(args[at + 1], "/data/.pr-zero/runs/run00001/mcp.json");
+        let session = &files["session-settings.json"];
+        assert!(
+            session.contains("\"mcp__atlassian__getJiraIssue\""),
+            "{session}"
+        );
+        assert!(
+            session.contains("\"mcp__atlassian__createJiraIssue\""),
+            "{session}"
+        );
+        assert!(files["prompt.md"].contains("The ticket of this pull request is PROJ-12."));
+    }
+
+    #[test]
+    fn without_jira_or_without_a_key_nothing_changes() {
+        let started = |jira_on: bool, key: bool| {
+            let h = harness();
+            if key {
+                with_ticket(&h);
+            }
+            if jira_on {
+                turn_jira_on(&h);
+            }
+            let run = start(&h).expect("started");
+            (written_files(&h, &run), launched_args(&h))
+        };
+        let (plain, plain_args) = started(false, false);
+        assert!(!plain.contains_key("mcp.json"));
+        assert!(!plain_args.iter().any(|arg| arg == "--mcp-config"));
+        assert_eq!(
+            started(true, false),
+            (plain, plain_args.clone()),
+            "on, no key"
+        );
+        let (keyed, keyed_args) = started(false, true);
+        assert!(!keyed.contains_key("mcp.json"));
+        assert!(!keyed["session-settings.json"].contains("mcp__"));
+        assert!(!keyed["prompt.md"].contains("mcp__"));
+        assert_eq!(keyed_args, plain_args, "off, with a key");
+    }
+
     #[test]
     fn a_failed_search_leaves_the_siblings_out_and_the_review_starts() {
         let h = harness();
@@ -927,6 +1017,17 @@ mod tests {
             .keys()
             .any(|path| path.starts_with("context/siblings")));
         assert!(!files["prompt.md"].contains("# Context outside"));
+
+        let h = harness();
+        with_ticket(&h);
+        turn_jira_on(&h);
+        h.git_host.fail_at.set("search");
+        let run = start(&h).expect("started");
+        let files = written_files(&h, &run);
+        assert!(
+            files.contains_key("mcp.json"),
+            "the ticket does not need the search"
+        );
     }
 
     #[test]

@@ -67,4 +67,37 @@ mod tests {
         let third = block_on(restart_run(&h.deps, &abandoned.id)).expect("restarted");
         assert_eq!(third.status, RunStatus::Running);
     }
+
+    #[test]
+    fn a_restart_follows_the_current_jira_setting() {
+        use crate::app::start_review::tests::turn_jira_on;
+        let h = harness();
+        let mut pull_request = crate::fakes::sample_pull_request();
+        pull_request.title = "PROJ-12 Add user delete".into();
+        *h.git_host.response.lock().expect("lock") = Ok(pull_request);
+        let input = StartReviewInput {
+            pr: sample_pr(),
+            mode: Mode::Standard,
+            role_ids: vec!["general".into()],
+            clone_path: Some("/code/web".into()),
+            model: None,
+            effort: Effort::Auto,
+            preset: None,
+        };
+        let first = block_on(start_review(&h.deps, input)).expect("started");
+        turn_jira_on(&h);
+        let second = block_on(restart_run(&h.deps, &first.id)).expect("restarted");
+
+        let written = h.run_files.written.lock().expect("lock");
+        let has_mcp = |run: &Run| {
+            written[run.id.as_str()]
+                .iter()
+                .any(|f| f.path == "mcp.json")
+        };
+        assert!(!has_mcp(&first));
+        assert!(has_mcp(&second), "the restart reads the settings again");
+        let launches = h.terminal.launches.lock().expect("lock");
+        let mcp_flag = |index: usize| launches[index].args.iter().any(|a| a == "--mcp-config");
+        assert_eq!((mcp_flag(0), mcp_flag(1)), (false, true));
+    }
 }

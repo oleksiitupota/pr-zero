@@ -8,6 +8,7 @@ pub mod glob;
 pub mod grounding;
 pub mod inbox;
 pub mod ingest;
+pub mod jira;
 pub mod modes;
 pub mod notify_diff;
 pub mod pr;

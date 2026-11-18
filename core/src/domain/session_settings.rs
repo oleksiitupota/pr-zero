@@ -2,6 +2,7 @@
 
 use serde_json::Value;
 
+use super::jira::TicketAccess;
 use super::run::Effort;
 
 const RUN_DIR: &str = "{runDir}";
@@ -26,6 +27,7 @@ pub fn render(
     model: Option<&str>,
     effort: Effort,
     step_notes: bool,
+    ticket: Option<&TicketAccess>,
 ) -> Result<String, TemplateError> {
     let mut value: Value = serde_json::from_str(template).map_err(|_| TemplateError::NotJson)?;
     let worktree_rule = permission_rule_path(worktree);
@@ -45,12 +47,32 @@ pub fn render(
         fields.insert(EFFORT_KEY.to_owned(), Value::String(level.to_owned()));
     }
     if step_notes {
-        let allow = value.pointer_mut("/permissions/allow");
-        if let Some(Value::Array(rules)) = allow {
-            rules.push(Value::String(STEP_NOTES_RULE.to_owned()));
-        }
+        push_rules(&mut value, "allow", [STEP_NOTES_RULE.to_owned()]);
+    }
+    if let Some(ticket) = ticket {
+        push_rules(&mut value, "allow", [ticket.read_tool()]);
+        push_rules(&mut value, "deny", ticket.denied_tools());
     }
     serde_json::to_string_pretty(&value).map_err(|_| TemplateError::NotJson)
+}
+
+/// A personal template may leave a list out; it is created, so no deny rule is ever dropped.
+fn push_rules(value: &mut Value, list: &str, rules: impl IntoIterator<Item = String>) {
+    let Value::Object(fields) = value else {
+        return;
+    };
+    let permissions = fields
+        .entry("permissions")
+        .or_insert_with(|| Value::Object(Default::default()));
+    let Value::Object(permissions) = permissions else {
+        return;
+    };
+    let existing = permissions
+        .entry(list)
+        .or_insert_with(|| Value::Array(Vec::new()));
+    if let Value::Array(existing) = existing {
+        existing.extend(rules.into_iter().map(Value::String));
+    }
 }
 
 fn fill(value: &mut Value, replacements: &[(&str, &str)]) {
@@ -91,7 +113,8 @@ mod tests {
     const TEMPLATE: &str = include_str!("../../../assets/session-settings.template.json");
 
     fn rendered(run_dir: &str, worktree: &str) -> Value {
-        let text = render(TEMPLATE, run_dir, worktree, None, Effort::Auto, false).expect("renders");
+        let text =
+            render(TEMPLATE, run_dir, worktree, None, Effort::Auto, false, None).expect("renders");
         serde_json::from_str(&text).expect("output is JSON")
     }
 
@@ -132,8 +155,16 @@ mod tests {
 
     #[test]
     fn sets_the_chosen_model() {
-        let text =
-            render(TEMPLATE, "/r", "/w", Some("{runDir}"), Effort::High, true).expect("renders");
+        let text = render(
+            TEMPLATE,
+            "/r",
+            "/w",
+            Some("{runDir}"),
+            Effort::High,
+            true,
+            None,
+        )
+        .expect("renders");
         let value: Value = serde_json::from_str(&text).expect("output is JSON");
         assert_eq!(value["model"], "{runDir}");
         assert_eq!(value["effortLevel"], "high");
@@ -177,9 +208,69 @@ mod tests {
     }
 
     #[test]
+    fn the_ticket_adds_one_read_tool_and_denies_the_servers_write_tools() {
+        use crate::domain::config::Config;
+        use crate::domain::jira::{ticket_access, JiraSettings, WRITE_TOOLS};
+        use crate::domain::related::ticket_key;
+        let jira = JiraSettings {
+            enabled: true,
+            site: "acme.atlassian.net".into(),
+            ..JiraSettings::default()
+        };
+        let access = ticket_access(&jira, ticket_key("PROJ-45", ""), &Config::default());
+        let text = render(
+            TEMPLATE,
+            "/r",
+            "/w",
+            None,
+            Effort::Auto,
+            true,
+            access.as_ref(),
+        )
+        .expect("renders");
+        let value: Value = serde_json::from_str(&text).expect("output is JSON");
+        let permissions = &value["permissions"];
+        assert_eq!(
+            permissions["allow"],
+            serde_json::json!([
+                "Edit(/review.json)",
+                "Edit(/progress.json)",
+                "Edit(/DONE)",
+                "Edit(/steps/**)",
+                "mcp__atlassian__getJiraIssue"
+            ])
+        );
+        let deny = permissions["deny"].as_array().expect("a list");
+        assert_eq!(deny.len(), 4 + WRITE_TOOLS.len());
+        assert_eq!(
+            deny[1..4],
+            ["Bash", "WebFetch", "WebSearch"],
+            "still denied"
+        );
+        assert_eq!(deny[4], "mcp__atlassian__addCommentToJiraIssue");
+        assert_eq!(deny[13], "mcp__atlassian__updateConfluencePage");
+
+        let off = render(TEMPLATE, "/r", "/w", None, Effort::Auto, true, None).expect("renders");
+        assert!(
+            !off.contains("mcp__"),
+            "nothing of the server without the ticket"
+        );
+
+        let bare =
+            render("{}", "/r", "/w", None, Effort::Auto, false, access.as_ref()).expect("renders");
+        let value: Value = serde_json::from_str(&bare).expect("output is JSON");
+        let deny = value["permissions"]["deny"].as_array().expect("created");
+        assert_eq!(deny.len(), WRITE_TOOLS.len(), "a template without lists");
+        assert_eq!(
+            value["permissions"]["allow"][0],
+            "mcp__atlassian__getJiraIssue"
+        );
+    }
+
+    #[test]
     fn rejects_a_broken_template() {
         assert_eq!(
-            render("{ not json", "/r", "/w", None, Effort::Auto, false),
+            render("{ not json", "/r", "/w", None, Effort::Auto, false, None),
             Err(TemplateError::NotJson)
         );
     }

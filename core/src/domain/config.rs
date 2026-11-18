@@ -64,6 +64,9 @@ pub struct Config {
     /// Pull requests of the same ticket given as context, and how much of each one's diff.
     pub max_sibling_prs: usize,
     pub max_sibling_patch_chars: usize,
+    /// The longest MCP server name and address the Jira settings accept.
+    pub max_mcp_server_name_chars: usize,
+    pub max_mcp_server_url_chars: usize,
 }
 
 impl Default for Config {
@@ -104,6 +107,8 @@ impl Default for Config {
             max_base_changes_chars: 30_000,
             max_sibling_prs: 3,
             max_sibling_patch_chars: 20_000,
+            max_mcp_server_name_chars: 64,
+            max_mcp_server_url_chars: 2048,
         }
     }
 }

@@ -91,6 +91,7 @@ export const errorKey: Record<ErrorKind, MessageKey> = {
   emptySummary: 'errorEmptySummary',
   badRepository: 'errorBadRepository',
   badSeverityLevels: 'errorBadSeverityLevels',
+  badJiraSettings: 'errorBadJiraSettings',
   invalidInput: 'errorInvalidInput',
   internal: 'errorInternal',
 };

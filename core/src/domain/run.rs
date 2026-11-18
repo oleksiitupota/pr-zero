@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use super::compose::ComposeState;
 use super::pr::{PrRef, RunId, Sha, Timestamp};
 use super::review::Mode;
-use super::run_folder::{PROMPT_FILE, SETTINGS_FILE};
+use super::run_folder::{MCP_FILE, PROMPT_FILE, SETTINGS_FILE};
 use super::run_state::RunStatus;
 use super::severity::SeverityLevels;
 
@@ -86,13 +86,15 @@ pub struct AgentSpec {
 
 const SETTINGS_PLACEHOLDER: &str = "{settings}";
 const BOOTSTRAP_PLACEHOLDER: &str = "{bootstrap}";
+const STRICT_MCP_FLAG: &str = "--strict-mcp-config";
+const MCP_CONFIG_FLAG: &str = "--mcp-config";
 
 impl AgentSpec {
     pub fn claude() -> Self {
         let args = [
             "--setting-sources",
             "user",
-            "--strict-mcp-config",
+            STRICT_MCP_FLAG,
             "--permission-mode",
             "dontAsk",
             "--settings",
@@ -166,12 +168,13 @@ pub struct Launch {
     pub run_dir: PathBuf,
 }
 
-pub fn launch(spec: &AgentSpec, layout: &DataLayout, run: &RunId) -> Launch {
+/// With the run's MCP file, the session also gets the one server the user configured for tickets.
+pub fn launch(spec: &AgentSpec, layout: &DataLayout, run: &RunId, mcp_file: bool) -> Launch {
     let run_dir = layout.run_dir(run);
     let settings = run_dir.join(SETTINGS_FILE).to_string_lossy().into_owned();
     let prompt = run_dir.join(PROMPT_FILE).to_string_lossy().into_owned();
     let bootstrap = format!("Read {prompt} and follow it exactly.");
-    let args = spec
+    let mut args: Vec<String> = spec
         .args
         .iter()
         .map(|arg| {
@@ -179,6 +182,15 @@ pub fn launch(spec: &AgentSpec, layout: &DataLayout, run: &RunId) -> Launch {
                 .replace(BOOTSTRAP_PLACEHOLDER, &bootstrap)
         })
         .collect();
+    if mcp_file {
+        // The flag takes several values, so another flag must follow it, never the prompt.
+        let at = args
+            .iter()
+            .position(|arg| arg == STRICT_MCP_FLAG)
+            .map_or(0, |index| index + 1);
+        let path = run_dir.join(MCP_FILE).to_string_lossy().into_owned();
+        args.splice(at..at, [MCP_CONFIG_FLAG.to_owned(), path]);
+    }
     Launch {
         cwd: layout.workspace(),
         program: spec.bin.clone(),
@@ -290,7 +302,12 @@ mod tests {
     #[test]
     fn builds_the_interactive_launch_command() {
         let layout = DataLayout::new("/data/my dir/.pr-zero");
-        let command = launch(&AgentSpec::claude(), &layout, &RunId::new("ab12cd34"));
+        let command = launch(
+            &AgentSpec::claude(),
+            &layout,
+            &RunId::new("ab12cd34"),
+            false,
+        );
         assert_eq!(
             command.cwd,
             PathBuf::from("/data/my dir/.pr-zero/workspace")
@@ -308,6 +325,35 @@ mod tests {
                 "/data/my dir/.pr-zero/runs/ab12cd34/session-settings.json",
                 "Read /data/my dir/.pr-zero/runs/ab12cd34/prompt.md and follow it exactly.",
             ]
+        );
+    }
+
+    #[test]
+    fn the_ticket_server_comes_right_after_the_strict_flag_which_stays() {
+        let layout = DataLayout::new("/data/my dir/.pr-zero");
+        let run = RunId::new("ab12cd34");
+        let command = launch(&AgentSpec::claude(), &layout, &run, true);
+        assert_eq!(
+            command.args,
+            vec![
+                "--setting-sources",
+                "user",
+                "--strict-mcp-config",
+                "--mcp-config",
+                "/data/my dir/.pr-zero/runs/ab12cd34/mcp.json",
+                "--permission-mode",
+                "dontAsk",
+                "--settings",
+                "/data/my dir/.pr-zero/runs/ab12cd34/session-settings.json",
+                "Read /data/my dir/.pr-zero/runs/ab12cd34/prompt.md and follow it exactly.",
+            ]
+        );
+        let mut without_strict = AgentSpec::claude();
+        without_strict.args.retain(|arg| arg != STRICT_MCP_FLAG);
+        let command = launch(&without_strict, &layout, &run, true);
+        assert_eq!(
+            command.args[0], "--mcp-config",
+            "never just before the prompt"
         );
     }
 

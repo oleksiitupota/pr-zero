@@ -8,6 +8,7 @@
   import PresetsCard from '../roles/PresetsCard.svelte';
   import RolesCard from '../roles/RolesCard.svelte';
   import SeverityLevelsCard from './SeverityLevelsCard.svelte';
+  import JiraCard from './JiraCard.svelte';
   import LanguagePicker from '../../shared/components/LanguagePicker.svelte';
   import { LOCALES, locale } from '../../lib/i18n/locale.svelte';
   import EditorPicker from '../../shared/components/EditorPicker.svelte';
@@ -89,6 +90,7 @@
       editor: null,
       severityLevels: null,
       resetSeverityLevels: null,
+      jira: null,
     };
     accept(await commands.updateSettings({ ...empty, ...patch }));
     saved = error === null;
@@ -255,6 +257,10 @@
       onsave={(severityLevels) => save({ severityLevels })}
       onreset={() => save({ resetSeverityLevels: true })}
     />
+
+    {#if settings.jira}
+      <JiraCard jira={settings.jira} onsave={(jira) => save({ jira })} />
+    {/if}
 
     <div class="card group">
       <p class="section-title">{t('settingsGroupCode')}</p>

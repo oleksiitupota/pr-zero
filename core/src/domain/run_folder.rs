@@ -2,6 +2,7 @@
 
 use super::config::Config;
 use super::diff_parser::{ChangeKind, FileDiff, ParsedDiff};
+use super::jira;
 use super::prompt::{self, PromptInput};
 use super::rereview::{self, ChangedRange, PreviousThread};
 use super::review;
@@ -24,6 +25,8 @@ pub const INSTRUCTIONS_FILE: &str = "context/instructions.md";
 pub const PREVIOUS_FILE: &str = "previous.json";
 pub const BASE_CHANGES_FILE: &str = "context/base-changes.md";
 pub const SIBLINGS_DIR: &str = "context/siblings";
+/// Only there when the session may read the ticket: the one MCP server it is started with.
+pub const MCP_FILE: &str = "mcp.json";
 
 /// What a re-review adds to the run folder.
 #[derive(Debug, Clone, Copy)]
@@ -84,10 +87,14 @@ pub fn plan(input: &RunFolderInput<'_>, config: &Config) -> Result<Vec<RunFile>,
                 input.model,
                 input.effort,
                 input.prompt.sequential,
+                input.prompt.outside.ticket,
             )?,
         ),
         file(SCHEMA_FILE, review::schema_json()),
     ];
+    if let Some(ticket) = input.prompt.outside.ticket {
+        files.push(file(MCP_FILE, jira::mcp_config(ticket)));
+    }
     for role in input.roles {
         files.push(file(&format!("roles/{}.md", role.id), role.body.clone()));
         for reference in &role.references {
@@ -227,6 +234,10 @@ mod tests {
     const TEMPLATE: &str = include_str!("../../../assets/session-settings.template.json");
 
     fn planned() -> Vec<RunFile> {
+        planned_with(None)
+    }
+
+    fn planned_with(ticket: Option<&jira::TicketAccess>) -> Vec<RunFile> {
         let (pr, head_sha, run_id) = (sample_pr(), Sha::new("a7a304b0c1"), RunId::new("ab12cd34"));
         let role = roles::parse(
             roles::RoleLayer::BuiltIn,
@@ -235,8 +246,10 @@ mod tests {
         .expect("role");
         let role_ids = vec![role.id.clone()];
         let diff = parse(PATCH);
+        let mut prompt = sample_input(&pr, &head_sha, &run_id, &role_ids);
+        prompt.outside.ticket = ticket;
         let input = RunFolderInput {
-            prompt: sample_input(&pr, &head_sha, &run_id, &role_ids),
+            prompt,
             roles: std::slice::from_ref(&role),
             rules: &[],
             re_review: None,
@@ -281,6 +294,23 @@ mod tests {
                 "diff/007.patch",
             ]
         );
+    }
+
+    #[test]
+    fn the_mcp_file_is_there_only_with_the_ticket() {
+        use crate::domain::jira::{mcp_config, ticket_access, JiraSettings};
+        use crate::domain::related::ticket_key;
+        let jira = JiraSettings {
+            enabled: true,
+            site: "acme.atlassian.net".into(),
+            ..JiraSettings::default()
+        };
+        let access = ticket_access(&jira, ticket_key("PROJ-45", ""), &Config::default());
+        let access = access.expect("on");
+        let files = planned_with(Some(&access));
+        assert_eq!(content(&files, MCP_FILE), mcp_config(&access));
+        assert!(content(&files, SETTINGS_FILE).contains("mcp__atlassian__getJiraIssue"));
+        assert!(!planned().iter().any(|file| file.path == MCP_FILE));
     }
 
     #[test]
