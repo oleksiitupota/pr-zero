@@ -149,22 +149,28 @@ pub fn base_changes_file(
     if overlap.is_empty() {
         return None;
     }
+    // A rename on the base branch is how a moved file shows; the new name alone hides the link.
     let list: Vec<String> = overlap
         .iter()
-        .map(|file| format!("- {}", file.path))
+        .map(|file| match &file.old_path {
+            Some(old) if *old != file.path => {
+                format!("- {old} → {} (renamed on the base branch)", file.path)
+            }
+            _ => format!("- {}", file.path),
+        })
         .collect();
-    let patches = patches_without_boilerplate(overlap.into_iter());
+    let patches = fair_cut(&stubbed_patches(overlap.into_iter()), max_chars);
     Some(format!(
         "# Base branch changes\n\nAfter this pull request branched off, the base branch changed \
          files that the pull request changes too. The patches go from the common ancestor to the \
          base branch tip, not to the pull request.\n\n{}\n\n{}\n",
         wrap_untrusted("base-changes-files", &list.join("\n")),
-        wrap_untrusted("base-changes-diff", &truncate(&patches, max_chars)),
+        wrap_untrusted("base-changes-diff", &patches),
     ))
 }
 
 /// A lock file would use up the budget and says nothing about the logic.
-fn patches_without_boilerplate<'a>(files: impl Iterator<Item = &'a FileDiff>) -> String {
+fn stubbed_patches<'a>(files: impl Iterator<Item = &'a FileDiff>) -> Vec<String> {
     files
         .map(|file| match classify(&file.path) {
             FileClass::Boilerplate => format!(
@@ -174,6 +180,50 @@ fn patches_without_boilerplate<'a>(files: impl Iterator<Item = &'a FileDiff>) ->
             _ => file.patch.clone(),
         })
         .collect()
+}
+
+fn patches_without_boilerplate<'a>(files: impl Iterator<Item = &'a FileDiff>) -> String {
+    stubbed_patches(files).concat()
+}
+
+/// Every file keeps a part, so one large file cannot push the others out; each cut is marked.
+fn fair_cut(patches: &[String], budget: usize) -> String {
+    let shares = fair_shares(
+        &patches
+            .iter()
+            .map(|p| p.chars().count())
+            .collect::<Vec<_>>(),
+        budget,
+    );
+    patches
+        .iter()
+        .zip(shares)
+        .map(|(patch, share)| {
+            let total = patch.chars().count();
+            match patch.char_indices().nth(share) {
+                Some((cut, _)) => format!(
+                    "{}\n[cut: {} more characters of this file's patch]\n",
+                    &patch[..cut],
+                    total - share
+                ),
+                None => patch.clone(),
+            }
+        })
+        .collect()
+}
+
+/// Small items get all they need; what is left is split evenly among the larger ones.
+fn fair_shares(lengths: &[usize], budget: usize) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..lengths.len()).collect();
+    order.sort_by_key(|&index| lengths[index]);
+    let mut shares = vec![0; lengths.len()];
+    let mut left = budget;
+    for (done, &index) in order.iter().enumerate() {
+        let share = left / (order.len() - done);
+        shares[index] = lengths[index].min(share);
+        left -= shares[index];
+    }
+    shares
 }
 
 /// One pull request of the same ticket; a diff that could not be read is said to be missing.
@@ -379,12 +429,40 @@ diff --git a/pnpm-lock.yaml b/pnpm-lock.yaml
     }
 
     #[test]
-    fn long_base_patches_are_cut_inside_their_wrapper() {
+    fn long_base_patches_are_each_cut_inside_their_wrapper() {
         let pr = parse(PR_DIFF);
         let base = parse(BASE_DIFF);
-        let file = base_changes_file(&pr, BaseChanges::Read(&base), 20).expect("overlap");
-        assert!(file.contains("[truncated]\n</untrusted>"), "{file}");
+        let file = base_changes_file(&pr, BaseChanges::Read(&base), 60).expect("overlap");
+        assert_eq!(file.matches("[cut: ").count(), 2, "{file}");
+        assert!(file.contains("diff --git a/src/a.ts") && file.contains("diff --git a/src/old.ts"));
         assert_eq!(file.matches("</untrusted>").count(), 2);
+    }
+
+    #[test]
+    fn a_file_the_base_branch_renamed_shows_both_names() {
+        let pr = parse("diff --git a/t/old.test.js b/t/old.test.js\n--- a/t/old.test.js\n+++ b/t/old.test.js\n@@ -1 +1 @@\n-a\n+b\n");
+        let base = parse("diff --git a/t/old.test.js b/t/new.test.js\nsimilarity index 80%\nrename from t/old.test.js\nrename to t/new.test.js\n");
+        let file = base_changes_file(&pr, BaseChanges::Read(&base), 1000).expect("overlap");
+        assert!(
+            file.contains("- t/old.test.js → t/new.test.js (renamed on the base branch)"),
+            "{file}"
+        );
+    }
+
+    #[test]
+    fn fair_shares_cases() {
+        let cases: [(&[usize], usize, &[usize]); 5] = [
+            (&[10, 10], 100, &[10, 10]),
+            (&[10, 1000, 1000], 210, &[10, 100, 100]),
+            (&[1000, 5, 1000], 105, &[50, 5, 50]),
+            (&[7, 7, 7], 9, &[3, 3, 3]),
+            (&[], 50, &[]),
+        ];
+        for (lengths, budget, expected) in cases {
+            let shares = fair_shares(lengths, budget);
+            assert_eq!(shares, expected, "{lengths:?} in {budget}");
+            assert!(shares.iter().sum::<usize>() <= budget);
+        }
     }
 
     #[test]
