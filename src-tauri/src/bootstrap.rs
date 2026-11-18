@@ -17,7 +17,6 @@ use crate::adapters::clock::SystemClock;
 use crate::adapters::editor::SystemEditors;
 use crate::adapters::git_cli::GitCli;
 use crate::adapters::github::GitHubHost;
-use crate::adapters::jira_cli::JiraCli;
 use crate::adapters::json_store::JsonStore;
 use crate::adapters::notifier::SystemNotifier;
 use crate::adapters::role_catalog::FileCatalog;
@@ -122,7 +121,6 @@ async fn build_deps(
     let git_host = GitHubHost::new(gh.clone(), path_env.clone()).map_err(AppError::internal)?;
     Ok(Arc::new(Deps {
         git_host: Arc::new(git_host),
-        tickets: Arc::new(JiraCli::new(path_env.clone(), &config)),
         vcs: Arc::new(GitCli::new(git, gh, path_env, &config)),
         terminal: Arc::new(PlatformTerminal),
         editor: Arc::new(SystemEditors),

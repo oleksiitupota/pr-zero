@@ -24,7 +24,6 @@ pub const INSTRUCTIONS_FILE: &str = "context/instructions.md";
 pub const PREVIOUS_FILE: &str = "previous.json";
 pub const BASE_CHANGES_FILE: &str = "context/base-changes.md";
 pub const SIBLINGS_DIR: &str = "context/siblings";
-pub const TICKET_FILE: &str = "context/ticket.md";
 
 /// What a re-review adds to the run folder.
 #[derive(Debug, Clone, Copy)]
@@ -67,8 +66,6 @@ pub struct RunFolderInput<'a> {
     pub base_changes: Option<&'a str>,
     /// Rendered files of pull requests for the same ticket.
     pub siblings: &'a [String],
-    /// The rendered ticket, only when it was read.
-    pub ticket: Option<&'a str>,
 }
 
 pub fn plan(input: &RunFolderInput<'_>, config: &Config) -> Result<Vec<RunFile>, TemplateError> {
@@ -110,9 +107,6 @@ pub fn plan(input: &RunFolderInput<'_>, config: &Config) -> Result<Vec<RunFile>,
     for (index, sibling) in input.siblings.iter().enumerate() {
         let path = format!("{SIBLINGS_DIR}/{:02}.md", index + 1);
         files.push(file(&path, sibling.clone()));
-    }
-    if let Some(ticket) = input.ticket {
-        files.push(file(TICKET_FILE, ticket.to_owned()));
     }
     for rule in input.rules {
         files.push(file(&format!("rules/{}", rule.path), rule.text.clone()));
@@ -254,7 +248,6 @@ mod tests {
             instructions: None,
             base_changes: None,
             siblings: &[],
-            ticket: None,
         };
         plan(&input, &Config::default()).expect("plan")
     }
@@ -344,7 +337,6 @@ mod tests {
             instructions: None,
             base_changes: None,
             siblings: &[],
-            ticket: None,
         };
         let files = plan(&input, &Config::default()).expect("plan");
         assert_eq!(
@@ -373,13 +365,11 @@ mod tests {
             instructions: None,
             base_changes: Some("base"),
             siblings: &siblings,
-            ticket: Some("ticket"),
         };
         let files = plan(&input, &Config::default()).expect("plan");
         assert_eq!(content(&files, "context/base-changes.md"), "base");
         assert_eq!(content(&files, "context/siblings/01.md"), "first");
         assert_eq!(content(&files, "context/siblings/02.md"), "second");
-        assert_eq!(content(&files, "context/ticket.md"), "ticket");
     }
 
     #[test]

@@ -27,9 +27,8 @@ or rendering of agent/PR text is checked against these.
   the launch script, with tests for spaces, quotes, `$`, `;`, and non-ASCII paths. Never build a command by string
   concatenation elsewhere.
 - **GitHub token**: obtained from `gh auth token`, held in memory only, never written to disk or logs.
-- **Logs** contain no tokens, diffs, finding texts, PR descriptions, or ticket texts.
-- **No telemetry**: the app talks only to GitHub; Jira tickets are read only through the user's own `acli`
-  (one read-only view command, the app never handles the Jira token) — 2026-11-18, `SPEC.md §11.2a`, `§15`.
+- **Logs** contain no tokens, diffs, finding texts, or PR descriptions.
+- **No telemetry**: the app talks only to GitHub.
 
 ## Webview
 - Agent output and PR text are untrusted in the UI too. Render them only through the safe markdown component:

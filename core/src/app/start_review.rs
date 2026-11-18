@@ -251,7 +251,6 @@ pub(crate) async fn plan(
                 outside: OutsideContext {
                     base_changes: outside.base_changes.is_some(),
                     siblings: !outside.siblings.is_empty(),
-                    ticket: outside.ticket.is_some(),
                 },
             },
             roles: &roles,
@@ -269,7 +268,6 @@ pub(crate) async fn plan(
             instructions,
             base_changes: outside.base_changes.as_deref(),
             siblings: &outside.siblings,
-            ticket: outside.ticket.as_deref(),
         },
         &deps.config,
     )
@@ -321,7 +319,6 @@ mod tests {
     use super::*;
     use crate::app::abandon_run::abandon_run;
     use crate::fakes::{harness, sample_pr, Harness, FETCHED_HEAD, MERGE_BASE};
-    use crate::ports::ticket_source::TicketError;
     use pollster::block_on;
     use std::collections::BTreeMap;
 
@@ -391,10 +388,6 @@ mod tests {
             "no base overlap and no ticket key: no outside context"
         );
         assert!(!prompt.contains("# Context outside"));
-        assert!(
-            h.tickets.asked.lock().expect("lock").is_empty(),
-            "no key, no ticket asked for"
-        );
         assert!(
             h.git_host.searches.lock().expect("lock").is_empty(),
             "no key, no search"
@@ -971,52 +964,5 @@ diff --git a/src/elsewhere.ts b/src/elsewhere.ts
         let files = written_files(&h, &run);
         assert!(files["context/base-changes.md"].contains("is unknown"));
         assert!(files["prompt.md"].contains("`context/base-changes.md`"));
-    }
-
-    #[test]
-    fn the_ticket_reaches_the_run_folder_when_it_was_read() {
-        let h = harness();
-        with_ticket(&h);
-        h.tickets.tickets.lock().expect("lock").insert(
-            "PROJ-12".into(),
-            "Delete users\nAC1: a deleted user cannot sign in".into(),
-        );
-        let run = start(&h).expect("started");
-        assert_eq!(*h.tickets.asked.lock().expect("lock"), vec!["PROJ-12"]);
-        let files = written_files(&h, &run);
-        let ticket = &files["context/ticket.md"];
-        assert!(ticket.starts_with("# Ticket PROJ-12\n"), "{ticket}");
-        assert!(ticket.contains("<untrusted source=\"ticket\">\nDelete users\nAC1:"));
-        assert!(files["prompt.md"].contains("`context/ticket.md`"));
-    }
-
-    #[test]
-    fn an_unread_ticket_leaves_no_trace_and_the_review_starts() {
-        let failed = TicketError::Failed("exit status 1".into());
-        for fail in [None, Some(failed), Some(TicketError::TimedOut)] {
-            let h = harness();
-            with_ticket(&h);
-            *h.tickets.fail.lock().expect("lock") = fail;
-            // Without a failure the fake has no such ticket.
-            let run = start(&h).expect("started");
-            assert_eq!(run.status, RunStatus::Running);
-            let files = written_files(&h, &run);
-            assert!(!files.contains_key("context/ticket.md"));
-            assert!(!files["prompt.md"].contains("ticket.md"));
-        }
-    }
-
-    #[test]
-    fn a_failed_search_still_reads_the_ticket() {
-        let h = harness();
-        with_ticket(&h);
-        h.git_host.fail_at.set("search");
-        h.tickets
-            .tickets
-            .lock()
-            .expect("lock")
-            .insert("PROJ-12".into(), "AC1".into());
-        let run = start(&h).expect("started");
-        assert!(written_files(&h, &run).contains_key("context/ticket.md"));
     }
 }

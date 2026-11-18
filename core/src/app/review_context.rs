@@ -174,8 +174,6 @@ pub(crate) async fn gather(
 pub(crate) struct Outside {
     pub base_changes: Option<String>,
     pub siblings: Vec<String>,
-    /// Only when the ticket was read; a failure leaves no trace in the run folder.
-    pub ticket: Option<String>,
 }
 
 /// Read-only and best effort: whatever fails here is left out and never stops the review.
@@ -216,17 +214,9 @@ pub(crate) async fn gather_outside(
             ));
         }
     }
-    let ticket = match &key {
-        Some(key) => match deps.tickets.ticket(key).await {
-            Ok(Some(text)) => related::ticket_file(key, &text, deps.config.max_ticket_chars),
-            _ => None,
-        },
-        None => None,
-    };
     Outside {
         base_changes,
         siblings,
-        ticket,
     }
 }
 
