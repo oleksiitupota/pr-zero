@@ -28,6 +28,7 @@ use crate::ports::run_files::{AgentOutput, RunFiles, RunFilesError};
 use crate::ports::run_ids::RunIds;
 use crate::ports::store::{Store, StoreError};
 use crate::ports::terminal::{TerminalError, TerminalLauncher};
+use crate::ports::ticket_source::{TicketError, TicketSource};
 use crate::ports::vcs::{FetchedPr, FoundClone, RepoFile, Vcs, VcsError};
 
 pub const PATCH: &str = include_str!("../../tests/fixtures/pr-basic.patch");
@@ -627,6 +628,34 @@ impl RunIds for SeqRunIds {
     }
 }
 
+/// Tickets by key; a key that is missing reads as no ticket.
+#[derive(Default)]
+pub struct FakeTickets {
+    pub tickets: Mutex<BTreeMap<String, String>>,
+    /// Every key asked for, in order.
+    pub asked: Mutex<Vec<String>>,
+    pub fail: Mutex<Option<TicketError>>,
+}
+
+#[async_trait]
+impl TicketSource for FakeTickets {
+    async fn ticket(&self, key: &TicketKey) -> Result<Option<String>, TicketError> {
+        self.asked
+            .lock()
+            .expect("lock")
+            .push(key.as_str().to_owned());
+        if let Some(error) = self.fail.lock().expect("lock").clone() {
+            return Err(error);
+        }
+        Ok(self
+            .tickets
+            .lock()
+            .expect("lock")
+            .get(key.as_str())
+            .cloned())
+    }
+}
+
 /// The use case dependencies plus handles to the fakes behind them.
 pub struct Harness {
     pub deps: Deps,
@@ -637,6 +666,7 @@ pub struct Harness {
     pub run_files: Arc<FakeRunFiles>,
     pub notifier: Arc<FakeNotifier>,
     pub roles: Arc<FakeCatalog>,
+    pub tickets: Arc<FakeTickets>,
     /// The current time of the fake clock, in milliseconds.
     pub now: Arc<AtomicI64>,
 }
@@ -668,6 +698,7 @@ pub fn harness_at(start: i64) -> Harness {
     let run_files = Arc::new(FakeRunFiles::default());
     let store = Arc::new(FakeStore::default());
     let roles = Arc::new(FakeCatalog::default());
+    let tickets = Arc::new(FakeTickets::default());
     let deps = Deps {
         git_host: git_host.clone(),
         vcs: vcs.clone(),
@@ -679,6 +710,7 @@ pub fn harness_at(start: i64) -> Harness {
         clock: Arc::new(ManualClock(now.clone())),
         run_ids: Arc::new(SeqRunIds::default()),
         notifier: notifier.clone(),
+        tickets: tickets.clone(),
         layout: DataLayout::new("/data/.pr-zero"),
         config: Config::default(),
         state_lock: Mutex::new(()),
@@ -688,6 +720,7 @@ pub fn harness_at(start: i64) -> Harness {
     };
     Harness {
         roles,
+        tickets,
         deps,
         git_host,
         vcs,

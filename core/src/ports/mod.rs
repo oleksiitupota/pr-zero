@@ -9,4 +9,5 @@ pub mod run_files;
 pub mod run_ids;
 pub mod store;
 pub mod terminal;
+pub mod ticket_source;
 pub mod vcs;

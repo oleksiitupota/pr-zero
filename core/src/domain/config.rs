@@ -64,6 +64,11 @@ pub struct Config {
     /// Pull requests of the same ticket given as context, and how much of each one's diff.
     pub max_sibling_prs: usize,
     pub max_sibling_patch_chars: usize,
+    /// How much of the ticket's text the agent gets.
+    pub max_ticket_chars: usize,
+    /// Reading the ticket is stopped after this long, so a tracker tool waiting for a login never
+    /// holds up the start of a review.
+    pub ticket_timeout_secs: u64,
 }
 
 impl Default for Config {
@@ -104,6 +109,8 @@ impl Default for Config {
             max_base_changes_chars: 30_000,
             max_sibling_prs: 3,
             max_sibling_patch_chars: 20_000,
+            max_ticket_chars: 20_000,
+            ticket_timeout_secs: 20,
         }
     }
 }

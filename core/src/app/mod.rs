@@ -41,6 +41,7 @@ use crate::ports::run_files::RunFiles;
 use crate::ports::run_ids::RunIds;
 use crate::ports::store::Store;
 use crate::ports::terminal::TerminalLauncher;
+use crate::ports::ticket_source::TicketSource;
 use crate::ports::vcs::Vcs;
 
 /// Everything a use case may touch; assembled once in the composition root.
@@ -55,6 +56,7 @@ pub struct Deps {
     pub clock: Arc<dyn Clock>,
     pub run_ids: Arc<dyn RunIds>,
     pub notifier: Arc<dyn Notifier>,
+    pub tickets: Arc<dyn TicketSource>,
     pub layout: DataLayout,
     pub config: Config,
     /// Serializes read-modify-write cycles on stored documents.
