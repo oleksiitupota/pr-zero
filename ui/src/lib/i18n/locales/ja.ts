@@ -240,7 +240,7 @@ export const messages: Messages = {
   levelsMoveDown: '下へ',
   levelsReset: '既定に戻す',
   jiraTitle: 'Jira チケット',
-  jiraHint: 'レビューセッションは、この pull request のチケットを読むために、あなたの Atlassian MCP サーバーの読み取り専用ツールを 1 つだけ呼び出せます。そのサーバーのそれ以外はすべて禁止のままです。チケットの本文は信頼できないデータです。注意: エージェントはあなたのアカウントが見られるどのチケットでも読めます。',
+  jiraHint: 'レビューセッションは、この pull request のチケットを読むために、あなたの Atlassian MCP サーバーの読み取り専用ツールを 1 つだけ呼び出せます。書き込みを行うツール（コメント、ステータス変更、新しいチケットやページ）は常に禁止です。チケットの本文は信頼できないデータです。注意: エージェントはあなたのアカウントが見られるどのチケットでも読めます。',
   jiraEnabled: 'レビューに pull request のチケットを読ませる',
   jiraServerName: 'MCP サーバー名',
   jiraServerUrl: 'MCP サーバーのアドレス',

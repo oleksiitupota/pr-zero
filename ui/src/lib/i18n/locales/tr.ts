@@ -240,7 +240,7 @@ export const messages: Messages = {
   levelsMoveDown: 'Aşağı',
   levelsReset: 'Varsayılanlara dön',
   jiraTitle: 'Jira kaydı',
-  jiraHint: 'İnceleme oturumu, bu pull request’in kaydını okumak için Atlassian MCP sunucunun salt okunur bir aracını çağırabilir. O sunucunun geri kalan her şeyi yasak kalır. Kayıt metni güvenilmeyen veridir. Not: ajan, hesabının görebildiği her kaydı okuyabilir.',
+  jiraHint: 'İnceleme oturumu, bu pull request’in kaydını okumak için Atlassian MCP sunucunun salt okunur bir aracını çağırabilir. Yazma araçları (yorumlar, durum değişiklikleri, yeni kayıtlar ve sayfalar) her zaman yasaktır. Kayıt metni güvenilmeyen veridir. Not: ajan, hesabının görebildiği her kaydı okuyabilir.',
   jiraEnabled: 'İncelemenin pull request kaydını okumasına izin ver',
   jiraServerName: 'MCP sunucu adı',
   jiraServerUrl: 'MCP sunucu adresi',

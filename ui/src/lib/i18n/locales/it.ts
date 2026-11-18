@@ -240,7 +240,7 @@ export const messages: Messages = {
   levelsMoveDown: 'Giù',
   levelsReset: 'Ripristina predefiniti',
   jiraTitle: 'Ticket Jira',
-  jiraHint: 'La sessione di revisione può chiamare uno strumento in sola lettura del tuo server MCP Atlassian per leggere il ticket di questa pull request. Tutto il resto di quel server resta vietato. Il testo del ticket non è affidabile. Nota: l’agente può leggere qualsiasi ticket visibile al tuo account.',
+  jiraHint: 'La sessione di revisione può chiamare uno strumento in sola lettura del tuo server MCP Atlassian per leggere il ticket di questa pull request. I suoi strumenti di scrittura (commenti, cambi di stato, nuovi ticket e pagine) sono sempre vietati. Il testo del ticket non è affidabile. Nota: l’agente può leggere qualsiasi ticket visibile al tuo account.',
   jiraEnabled: 'Consenti alla revisione di leggere il ticket della pull request',
   jiraServerName: 'Nome del server MCP',
   jiraServerUrl: 'Indirizzo del server MCP',

@@ -238,7 +238,7 @@ export const en = {
   levelsMoveDown: 'Down',
   levelsReset: 'Reset to defaults',
   jiraTitle: 'Jira ticket',
-  jiraHint: 'The review session may call one read-only tool of your Atlassian MCP server to read this pull request’s ticket. Everything else of that server stays forbidden. The ticket text is untrusted. Note: the agent can read any ticket your account can.',
+  jiraHint: 'The review session may call one read-only tool of your Atlassian MCP server to read this pull request’s ticket. Its tools that write (comments, status changes, new issues and pages) are always forbidden. The ticket text is untrusted. Note: the agent can read any ticket your account can.',
   jiraEnabled: 'Let the review read the pull request’s ticket',
   jiraServerName: 'MCP server name',
   jiraServerUrl: 'MCP server address',

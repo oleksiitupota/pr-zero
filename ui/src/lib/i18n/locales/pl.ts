@@ -242,7 +242,7 @@ export const messages: Messages = {
   levelsMoveDown: 'W dół',
   levelsReset: 'Przywróć domyślne',
   jiraTitle: 'Zgłoszenie Jira',
-  jiraHint: 'Sesja przeglądu może wywołać jedno narzędzie tylko do odczytu z twojego serwera MCP Atlassian, aby przeczytać zgłoszenie tego pull requesta. Wszystko inne na tym serwerze pozostaje zabronione. Tekst zgłoszenia to niezaufane dane. Uwaga: agent może przeczytać każde zgłoszenie, które widzi twoje konto.',
+  jiraHint: 'Sesja przeglądu może wywołać jedno narzędzie tylko do odczytu z twojego serwera MCP Atlassian, aby przeczytać zgłoszenie tego pull requesta. Jego narzędzia zapisu (komentarze, zmiany statusu, nowe zgłoszenia i strony) są zawsze zabronione. Tekst zgłoszenia to niezaufane dane. Uwaga: agent może przeczytać każde zgłoszenie, które widzi twoje konto.',
   jiraEnabled: 'Pozwól przeglądowi czytać zgłoszenie pull requesta',
   jiraServerName: 'Nazwa serwera MCP',
   jiraServerUrl: 'Adres serwera MCP',

@@ -240,7 +240,7 @@ export const messages: Messages = {
   levelsMoveDown: 'Omlaag',
   levelsReset: 'Standaard herstellen',
   jiraTitle: 'Jira-ticket',
-  jiraHint: 'De reviewsessie mag één alleen-lezen tool van je Atlassian MCP-server aanroepen om het ticket van deze pull request te lezen. Al het andere van die server blijft verboden. De tickettekst is onbetrouwbaar. Let op: de agent kan elk ticket lezen dat je account kan zien.',
+  jiraHint: 'De reviewsessie mag één alleen-lezen tool van je Atlassian MCP-server aanroepen om het ticket van deze pull request te lezen. De schrijvende tools (opmerkingen, statuswijzigingen, nieuwe tickets en pagina’s) zijn altijd verboden. De tickettekst is onbetrouwbaar. Let op: de agent kan elk ticket lezen dat je account kan zien.',
   jiraEnabled: 'Laat de review het ticket van de pull request lezen',
   jiraServerName: 'Naam van de MCP-server',
   jiraServerUrl: 'Adres van de MCP-server',

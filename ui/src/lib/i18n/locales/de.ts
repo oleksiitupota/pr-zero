@@ -240,7 +240,7 @@ export const messages: Messages = {
   levelsMoveDown: 'Runter',
   levelsReset: 'Auf Standard zurücksetzen',
   jiraTitle: 'Jira-Ticket',
-  jiraHint: 'Die Review-Sitzung darf ein schreibgeschütztes Tool deines Atlassian-MCP-Servers aufrufen, um das Ticket dieses Pull Requests zu lesen. Alles andere dieses Servers bleibt verboten. Der Tickettext ist nicht vertrauenswürdig. Hinweis: Der Agent kann jedes Ticket lesen, das dein Konto sehen kann.',
+  jiraHint: 'Die Review-Sitzung darf ein schreibgeschütztes Tool deines Atlassian-MCP-Servers aufrufen, um das Ticket dieses Pull Requests zu lesen. Seine schreibenden Tools (Kommentare, Statuswechsel, neue Tickets und Seiten) sind immer verboten. Der Tickettext ist nicht vertrauenswürdig. Hinweis: Der Agent kann jedes Ticket lesen, das dein Konto sehen kann.',
   jiraEnabled: 'Das Review darf das Ticket des Pull Requests lesen',
   jiraServerName: 'Name des MCP-Servers',
   jiraServerUrl: 'Adresse des MCP-Servers',

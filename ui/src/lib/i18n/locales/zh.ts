@@ -237,7 +237,7 @@ export const messages: Messages = {
   levelsMoveDown: '下移',
   levelsReset: '恢复默认',
   jiraTitle: 'Jira 工单',
-  jiraHint: '评审会话可以调用你的 Atlassian MCP 服务器中的一个只读工具，读取此 pull request 的工单。该服务器的其他一切仍被禁止。工单文本是不可信数据。注意：代理可以读取你的账号能看到的任何工单。',
+  jiraHint: '评审会话可以调用你的 Atlassian MCP 服务器中的一个只读工具，读取此 pull request 的工单。它的写入工具（评论、状态变更、新工单和页面）始终被禁止。工单文本是不可信数据。注意：代理可以读取你的账号能看到的任何工单。',
   jiraEnabled: '允许评审读取 pull request 的工单',
   jiraServerName: 'MCP 服务器名称',
   jiraServerUrl: 'MCP 服务器地址',

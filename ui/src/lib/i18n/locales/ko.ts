@@ -240,7 +240,7 @@ export const messages: Messages = {
   levelsMoveDown: '아래로',
   levelsReset: '기본값으로 되돌리기',
   jiraTitle: 'Jira 티켓',
-  jiraHint: '리뷰 세션은 이 pull request의 티켓을 읽기 위해 Atlassian MCP 서버의 읽기 전용 도구 하나만 호출할 수 있습니다. 그 서버의 나머지는 모두 계속 금지됩니다. 티켓 내용은 신뢰할 수 없는 데이터입니다. 참고: 에이전트는 내 계정이 볼 수 있는 모든 티켓을 읽을 수 있습니다.',
+  jiraHint: '리뷰 세션은 이 pull request의 티켓을 읽기 위해 Atlassian MCP 서버의 읽기 전용 도구 하나만 호출할 수 있습니다. 쓰기 도구(댓글, 상태 변경, 새 티켓과 페이지)는 항상 금지됩니다. 티켓 내용은 신뢰할 수 없는 데이터입니다. 참고: 에이전트는 내 계정이 볼 수 있는 모든 티켓을 읽을 수 있습니다.',
   jiraEnabled: '리뷰가 pull request의 티켓을 읽도록 허용',
   jiraServerName: 'MCP 서버 이름',
   jiraServerUrl: 'MCP 서버 주소',
