@@ -1,15 +1,18 @@
 // Maps backend enum values to message keys, so screens stay free of string switches.
 import type {
+  ChecksState,
   Effort,
   ErrorKind,
   InboxList,
   InvalidReason,
   Mode,
   PreviousStatusKind,
+  PrStage,
   RejectReason,
   ReviewState,
   RunStatus,
   SeverityLevel,
+  Turn,
   Verdict,
 } from '../types';
 import type { MessageKey } from './en';
@@ -20,6 +23,31 @@ export const listKey: Record<InboxList, MessageKey> = {
   updatedAfterMyReview: 'listUpdatedAfterMyReview',
   changesRequested: 'listChangesRequested',
   readyToMerge: 'listReadyToMerge',
+};
+
+export const stageKey: Record<PrStage, MessageKey> = {
+  open: 'stageOpen',
+  draft: 'stageDraft',
+  merged: 'stageMerged',
+  closed: 'stageClosed',
+};
+
+export const turnKey: Record<Turn, MessageKey> = {
+  mine: 'turnMine',
+  others: 'turnOthers',
+  approved: 'turnApproved',
+};
+
+export const turnHintKey: Record<Turn, MessageKey> = {
+  mine: 'turnMineHint',
+  others: 'turnOthersHint',
+  approved: 'turnApprovedHint',
+};
+
+export const checksKey: Record<ChecksState, MessageKey> = {
+  passing: 'checksPassing',
+  failing: 'checksFailing',
+  running: 'checksRunning',
 };
 
 export const effortKey: Record<Effort, MessageKey> = {

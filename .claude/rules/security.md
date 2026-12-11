@@ -18,7 +18,7 @@ or rendering of agent/PR text is checked against these.
   change first.
 - **One MCP exception** (opt-in Jira ticket, 2026-11-18, `SPEC.md §11.2a`, `§11.5`): only when the user turned it on
   and the PR has a ticket key, `--mcp-config <run>/mcp.json` follows `--strict-mcp-config` (which stays); the file
-  holds exactly the one server the user typed in settings; the allow list adds only `mcp__<name>__getJiraIssue` and
+  holds exactly the one server the user typed in settings; the allow list adds only `mcp__<name>__getJiraIssue` and (2026-11-26) `mcp__<name>__listJiraIssueComments`, and
   the deny list names every write tool of that server. Off or no key: args, settings and run folder are unchanged.
   The app never reads `~/.claude.json` or other Claude config to find the server.
 - **Roles and rules come from the base branch** (read at the fetched base ref), never from the PR head or the worktree.

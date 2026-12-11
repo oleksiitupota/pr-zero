@@ -1,4 +1,11 @@
-query Inbox($requested: String!, $reviewed: String!, $mine: String!, $login: String!) {
+query Inbox(
+  $requested: String!
+  $reviewed: String!
+  $mine: String!
+  $closedReviewed: String!
+  $closedMine: String!
+  $login: String!
+) {
   requested: search(query: $requested, type: ISSUE, first: 100) {
     issueCount
     nodes {
@@ -41,11 +48,22 @@ query Inbox($requested: String!, $reviewed: String!, $mine: String!, $login: Str
       }
     }
   }
+  closedReviewed: search(query: $closedReviewed, type: ISSUE, first: 100) {
+    nodes {
+      ...Core
+    }
+  }
+  closedMine: search(query: $closedMine, type: ISSUE, first: 100) {
+    nodes {
+      ...Core
+    }
+  }
 }
 
 fragment Core on PullRequest {
   id
   number
+  state
   title
   url
   isDraft
@@ -61,6 +79,11 @@ fragment Core on PullRequest {
   changedFiles
   updatedAt
   reviewDecision
+  labels(first: 10) {
+    nodes {
+      name
+    }
+  }
 }
 
 fragment MyReviews on PullRequest {

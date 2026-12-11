@@ -1,6 +1,7 @@
 //! GitHub over HTTPS. The token comes from the GitHub CLI and lives only in memory.
 
 mod details;
+mod discussion;
 mod graphql;
 mod inbox;
 mod related;
@@ -11,6 +12,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use pr_zero_core::domain::compose::OutgoingReview;
+use pr_zero_core::domain::discussion::Discussion;
 use pr_zero_core::domain::inbox::{InboxSnapshot, PrDetails, ReviewRecord};
 use pr_zero_core::domain::pr::{PrRef, PullRequest, Sha};
 use pr_zero_core::domain::related::{SiblingPr, TicketKey};
@@ -260,6 +262,20 @@ impl GitHost for GitHubHost {
         let result = self.get_diff(pr).await;
         if let Err(error) = &result {
             tracing::warn!("same-ticket diff not read: {}", error_kind(error));
+        }
+        result
+    }
+
+    async fn discussion(&self, pr: &PrRef) -> Result<Discussion, GitHostError> {
+        let result = match self
+            .graphql(discussion::DISCUSSION_QUERY, variables(pr))
+            .await
+        {
+            Ok(body) => discussion::parse(&body),
+            Err(error) => Err(error),
+        };
+        if let Err(error) = &result {
+            tracing::warn!("pull request discussion not read: {}", error_kind(error));
         }
         result
     }

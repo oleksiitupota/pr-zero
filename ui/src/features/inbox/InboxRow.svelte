@@ -1,8 +1,9 @@
 <script lang="ts">
   import { commands } from '../../lib/bindings';
   import { formatAge } from '../../lib/format';
-  import { t, tn } from '../../lib/i18n';
-  import { reviewStateKey } from '../../lib/i18n/labels';
+  import { t, tn, tv } from '../../lib/i18n';
+  import { listKey, reviewStateKey, turnHintKey } from '../../lib/i18n/labels';
+  import type { MessageKey } from '../../lib/i18n/en';
   import type { AppError, InboxItem, RunId } from '../../lib/types';
   import CopyLink from '../../shared/components/CopyLink.svelte';
   import ErrorNotice from '../../shared/components/ErrorNotice.svelte';
@@ -16,12 +17,17 @@
     index: number;
     /// The row a notification pointed at.
     highlighted: boolean;
+    /// In the overview each row says why it is there.
+    standing: boolean;
+    /// The row the keys act on.
+    current: boolean;
     onreview: (url: string) => void;
     onopen: (url: string) => void;
     onrun: (runId: RunId) => void;
     onhide: (prId: string, hidden: boolean) => void;
+    onqueue: (prId: string, queued: boolean) => void;
   };
-  const { item, now, index, highlighted, onreview, onopen, onrun, onhide }: Props = $props();
+  const { item, now, index, highlighted, standing, current, onreview, onopen, onrun, onhide, onqueue }: Props = $props();
 
   let row = $state<HTMLLIElement | null>(null);
   let editorError = $state<AppError | null>(null);
@@ -36,6 +42,24 @@
     }
   });
 
+  const standingKey = $derived.by((): MessageKey => {
+    if (item.list) {
+      return listKey[item.list];
+    }
+    if (item.stage === 'merged') {
+      return 'standingMerged';
+    }
+    if (item.stage === 'closed') {
+      return 'standingClosed';
+    }
+    return item.turn === 'approved' ? 'standingApproved' : 'standingOthers';
+  });
+  const standingHint = $derived.by(() => {
+    if (item.list || item.stage === 'merged' || item.stage === 'closed') {
+      return null;
+    }
+    return t(turnHintKey[item.turn]);
+  });
   const reviewText = $derived.by(() => {
     const status = item.myReview;
     if (status.kind === 'notReviewed') {
@@ -55,7 +79,7 @@
   });
 </script>
 
-<li class:hidden={item.hidden} class:highlighted class:compact={appearance.compact} bind:this={row}>
+<li class:hidden={item.hidden} class:current class:highlighted class:compact={appearance.compact} bind:this={row}>
   <div class="main">
     <p class="title">{item.title}</p>
     <p class="meta hint">
@@ -82,10 +106,39 @@
       {/if}
     </p>
     <p class="pills">
+      {#if standing && (item.list || item.turn !== 'mine')}
+        <span class="pill" class:accent={item.list} class:ok={standingKey === 'standingApproved' || standingKey === 'standingMerged'} use:tip={standingHint}>
+          {t(standingKey)}
+        </span>
+      {/if}
       {#if item.reviewable}
         <span class="pill" class:ok={item.myReview.kind === 'reviewed'} use:tip={t('reviewStateHint')}>{reviewText}</span>
       {/if}
-      {#if commitsText}<span class="pill accent" use:tip={t('commitsAfterHint')}>{commitsText}</span>{/if}
+      {#if item.stale}
+        <span class="pill warn" use:tip={t('rowIdleHint')}>{tv('rowIdle', String(item.idleDays))}</span>
+      {/if}
+      {#if commitsText}
+        <span class="pill accent" use:tip={t('commitsAfterHint')}>
+          {commitsText}
+          {#if item.linesAfter}
+            <span class="mono lines" use:tip={t('linesAfterHint')}>
+              +{item.linesAfter.additions} −{item.linesAfter.deletions}
+            </span>
+          {/if}
+        </span>
+      {/if}
+      {#if item.openThreads && item.openThreads.total > 0}
+        {@const threads = item.openThreads}
+        <span class="pill" use:tip={t('openThreadsHint')}>{tv('openThreads', String(threads.total))}</span>
+        {#each threads.levels as level (level.label)}
+          <span class="pill" class:danger={level.blocksMerge} use:tip={t('openThreadsLevelHint')}>
+            {level.label}: {level.count}
+          </span>
+        {/each}
+      {/if}
+      {#if item.repliesWaiting}
+        <span class="pill warn" use:tip={t('rowRepliesHint')}>{tv('rowReplies', String(item.repliesWaiting))}</span>
+      {/if}
       {#if item.reRequested}<span class="pill accent" use:tip={t('reRequestedHint')}>{t('rowReRequested')}</span>{/if}
       {#if item.health.checks === 'failing'}
         <span class="pill danger" use:tip={t('checksFailingHint')}>{t('checksFailing')}</span>
@@ -96,6 +149,9 @@
       {/if}
       {#if item.health.conflicts}
         <span class="pill danger" use:tip={t('conflictsHint')}>{t('conflicts')}</span>
+      {/if}
+      {#if item.queued}
+        <span class="pill accent" use:tip={t('queueHint')}>{tv('rowQueued', String(item.queued))}</span>
       {/if}
       {#if item.isDraft}<span class="pill" use:tip={t('draftHint')}>{t('rowDraft')}</span>{/if}
       {#if item.hidden}<span class="pill" use:tip={t('hiddenHint')}>{t('rowHidden')}</span>{/if}
@@ -113,7 +169,20 @@
           <Icon name="code" size={15} />
         </button>
       {/if}
-      {#if item.reviewable}
+      {#if item.queued || (item.reviewable && !item.agentRun)}
+        <button
+          type="button"
+          class="ghost icon"
+          class:on={item.queued !== null}
+          data-stand="queue-{index}"
+          use:tip={item.queued ? t('rowUnqueue') : `${t('rowQueue')}: ${t('queueHint')}`}
+          aria-label={item.queued ? t('rowUnqueue') : t('rowQueue')}
+          onclick={() => onqueue(item.id, item.queued === null)}
+        >
+          <Icon name="queue" size={15} />
+        </button>
+      {/if}
+      {#if item.hideable}
         <button
           type="button"
           class="ghost icon"
@@ -168,6 +237,16 @@
     opacity: 0.55;
   }
 
+  .lines {
+    font-size: 11px;
+    opacity: 0.85;
+  }
+
+  /* The row the keys act on. */
+  .current {
+    box-shadow: inset 3px 0 0 var(--border-strong);
+  }
+
   .highlighted {
     box-shadow: inset 3px 0 0 var(--accent);
     background: var(--accent-bg);
@@ -193,6 +272,11 @@
     align-items: baseline;
   }
 
+  /* A narrow row wraps between the details, never inside one. */
+  .meta > span {
+    white-space: nowrap;
+  }
+
   .repo {
     color: var(--fg);
     opacity: 0.85;
@@ -213,10 +297,18 @@
     display: none;
   }
 
+  /* The main button on top and the icons under it, so the title keeps the row's width. */
   .actions {
     display: flex;
-    gap: 8px;
+    flex-direction: column-reverse;
+    gap: 4px;
+    align-items: flex-end;
+  }
+
+  .compact .actions {
+    flex-direction: row;
     align-items: center;
+    gap: 8px;
   }
 
   .secondary {

@@ -1,9 +1,9 @@
-//! The inbox query: three searches in one request, read into plain inbox data.
+//! The inbox query: the open and the recently closed searches in one request, read into plain inbox data.
 
 use pr_zero_core::domain::inbox::{
     ChecksState, InboxPr, InboxSnapshot, PrHealth, ReviewRecord, ReviewState,
 };
-use pr_zero_core::domain::pr::{PrRef, Sha};
+use pr_zero_core::domain::pr::{PrRef, PrState, Sha};
 use pr_zero_core::ports::git_host::{GitHostError, InboxScope};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -12,6 +12,7 @@ pub const INBOX_QUERY: &str = include_str!("queries/inbox.graphql");
 pub const VIEWER_QUERY: &str = "query Viewer { viewer { login } }";
 
 const BASE: &str = "is:pr is:open archived:false";
+const CLOSED: &str = "is:pr is:closed archived:false";
 
 pub fn variables(login: &str, scope: &InboxScope) -> Value {
     // The personal qualifier leaves out requests that only went to one of my teams.
@@ -29,10 +30,13 @@ pub fn variables(login: &str, scope: &InboxScope) -> Value {
             false => format!(" user:{entry}"),
         })
         .collect();
+    let since = &scope.closed_since;
     json!({
         "requested": format!("{BASE} {requested}{only}"),
         "reviewed": format!("{BASE} reviewed-by:@me -author:@me{only}"),
         "mine": format!("{BASE} author:@me{only}"),
+        "closedReviewed": format!("{CLOSED} reviewed-by:@me -author:@me closed:>={since}{only}"),
+        "closedMine": format!("{CLOSED} author:@me closed:>={since}{only}"),
         "login": login,
     })
 }
@@ -63,11 +67,17 @@ struct Data {
     requested: Search,
     reviewed: Search,
     mine: Search,
+    #[serde(rename = "closedReviewed")]
+    closed_reviewed: Search,
+    #[serde(rename = "closedMine")]
+    closed_mine: Search,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Search {
+    /// The closed searches do not ask for it.
+    #[serde(default)]
     issue_count: u32,
     /// Search results may hold empty objects for things that are not pull requests.
     nodes: Vec<Option<Node>>,
@@ -82,6 +92,7 @@ struct Node {
     title: String,
     #[serde(default)]
     url: String,
+    state: Option<String>,
     #[serde(default)]
     is_draft: bool,
     author: Option<Actor>,
@@ -96,11 +107,22 @@ struct Node {
     #[serde(default)]
     updated_at: String,
     review_decision: Option<String>,
+    labels: Option<Labels>,
     my_reviews: Option<Reviews>,
     reviews: Option<Reviews>,
     latest_opinionated_reviews: Option<Opinions>,
     mergeable: Option<String>,
     commits: Option<HeadCommits>,
+}
+
+#[derive(Deserialize)]
+struct Labels {
+    nodes: Vec<Label>,
+}
+
+#[derive(Deserialize)]
+struct Label {
+    name: String,
 }
 
 #[derive(Deserialize)]
@@ -211,26 +233,34 @@ pub fn parse_inbox(body: &str, viewer: &str) -> Result<InboxSnapshot, GitHostErr
     };
     let mut not_shown = 0;
     let mut read = |search: Search| {
-        let nodes: Vec<InboxPr> = search
-            .nodes
-            .into_iter()
-            .flatten()
-            .filter_map(pull_request)
-            .collect();
-        not_shown += search
-            .issue_count
-            .saturating_sub(u32::try_from(nodes.len()).unwrap_or(u32::MAX));
+        let count = search.issue_count;
+        let nodes = pull_requests(search);
+        not_shown += count.saturating_sub(u32::try_from(nodes.len()).unwrap_or(u32::MAX));
         nodes
     };
     let (requested, reviewed, mine) = (read(data.requested), read(data.reviewed), read(data.mine));
+    // Closed ones beyond the page are old news; they are not reported as missing.
+    let closed_reviewed = pull_requests(data.closed_reviewed);
+    let closed_mine = pull_requests(data.closed_mine);
     Ok(InboxSnapshot {
         viewer: viewer.to_owned(),
         requested,
         reviewed,
         mine,
+        closed_reviewed,
+        closed_mine,
         not_shown,
         sso_hidden_orgs: 0,
     })
+}
+
+fn pull_requests(search: Search) -> Vec<InboxPr> {
+    search
+        .nodes
+        .into_iter()
+        .flatten()
+        .filter_map(pull_request)
+        .collect()
 }
 
 fn pull_request(node: Node) -> Option<InboxPr> {
@@ -249,12 +279,21 @@ fn pull_request(node: Node) -> Option<InboxPr> {
         title: node.title,
         url: node.url,
         author: node.author.map(|actor| actor.login).unwrap_or_default(),
+        state: match node.state.as_deref() {
+            Some("MERGED") => PrState::Merged,
+            Some("CLOSED") => PrState::Closed,
+            _ => PrState::Open,
+        },
         is_draft: node.is_draft,
         head_sha: Sha::new(node.head_ref_oid?),
         additions: node.additions,
         deletions: node.deletions,
         changed_files: node.changed_files,
         updated_at: node.updated_at,
+        labels: node
+            .labels
+            .map(|labels| labels.nodes.into_iter().map(|label| label.name).collect())
+            .unwrap_or_default(),
         decision: node.review_decision.as_deref().and_then(review_state),
         opinions: node
             .latest_opinionated_reviews
@@ -325,9 +364,16 @@ fn unreadable() -> GitHostError {
 mod tests {
     use super::*;
     use pr_zero_core::domain::inbox::{classify, InboxList, InboxOptions};
+    use pr_zero_core::domain::pr::Timestamp;
     use std::collections::BTreeMap;
 
     const RECORDED: &str = include_str!("fixtures/inbox.json");
+    const OPTIONS_ALL: InboxOptions = InboxOptions {
+        show_drafts: true,
+        show_approved_updates: true,
+        now: Timestamp(1_794_312_000_000),
+        stale_after_days: 2,
+    };
 
     #[test]
     fn counts_organizations_hidden_by_single_sign_on() {
@@ -353,6 +399,7 @@ mod tests {
             &InboxScope {
                 include_team_requests: false,
                 only: Vec::new(),
+                closed_since: "2026-11-25".into(),
             },
         );
         assert_eq!(
@@ -364,12 +411,21 @@ mod tests {
             "is:pr is:open archived:false reviewed-by:@me -author:@me"
         );
         assert_eq!(personal["mine"], "is:pr is:open archived:false author:@me");
+        assert_eq!(
+            personal["closedReviewed"],
+            "is:pr is:closed archived:false reviewed-by:@me -author:@me closed:>=2026-11-25"
+        );
+        assert_eq!(
+            personal["closedMine"],
+            "is:pr is:closed archived:false author:@me closed:>=2026-11-25"
+        );
         assert_eq!(personal["login"], "octocat");
         let with_teams = variables(
             "octocat",
             &InboxScope {
                 include_team_requests: true,
                 only: vec!["acme".into(), "octo/cat".into()],
+                closed_since: "2026-11-25".into(),
             },
         );
         assert_eq!(
@@ -379,6 +435,10 @@ mod tests {
         assert_eq!(
             with_teams["mine"],
             "is:pr is:open archived:false author:@me user:acme repo:octo/cat"
+        );
+        assert_eq!(
+            with_teams["closedMine"],
+            "is:pr is:closed archived:false author:@me closed:>=2026-11-25 user:acme repo:octo/cat"
         );
     }
 
@@ -412,6 +472,37 @@ mod tests {
         assert!(!thread_reply.has_body && thread_reply.state == ReviewState::Commented);
         assert_eq!(snapshot.mine[1].opinions, vec![ReviewState::Approved]);
         assert_eq!(snapshot.mine[1].recent_reviews.len(), 9);
+    }
+
+    #[test]
+    fn reads_recently_closed_pull_requests_with_their_state() {
+        let snapshot = parse_inbox(RECORDED, "octocat").expect("parsed");
+        let states = |prs: &[InboxPr]| -> Vec<(u32, PrState)> {
+            prs.iter().map(|pr| (pr.pr.number, pr.state)).collect()
+        };
+        assert_eq!(
+            states(&snapshot.closed_reviewed),
+            vec![(201, PrState::Merged), (202, PrState::Closed)]
+        );
+        assert_eq!(states(&snapshot.closed_mine), vec![(203, PrState::Merged)]);
+        assert_eq!(snapshot.closed_mine[0].labels, vec!["bug", "backend"]);
+        assert!(
+            snapshot.mine[0].labels.is_empty(),
+            "a node without labels reads as none"
+        );
+        assert!(snapshot.mine.iter().all(|pr| pr.state == PrState::Open));
+
+        let inbox = classify(&snapshot, &BTreeMap::new(), &[], OPTIONS_ALL);
+        let closed: Vec<_> = inbox
+            .items
+            .iter()
+            .filter(|item| item.pr.number > 200)
+            .map(|item| (item.pr.number, item.list, item.reviewable))
+            .collect();
+        assert_eq!(
+            closed,
+            vec![(203, None, false), (201, None, false), (202, None, false)]
+        );
     }
 
     #[test]
@@ -455,13 +546,13 @@ mod tests {
             &[],
             InboxOptions {
                 show_drafts: false,
-                show_approved_updates: true,
+                ..OPTIONS_ALL
             },
         );
         let view: Vec<_> = inbox
             .items
             .iter()
-            .map(|item| (item.pr.number, item.list))
+            .filter_map(|item| Some((item.pr.number, item.list?)))
             .collect();
         assert_eq!(
             view,
@@ -481,15 +572,20 @@ mod tests {
         let body = r#"{"data":{
             "requested":{"issueCount":140,"nodes":[{}, null]},
             "reviewed":{"issueCount":0,"nodes":[]},
-            "mine":{"issueCount":0,"nodes":[]}}}"#;
+            "mine":{"issueCount":0,"nodes":[]},
+            "closedReviewed":{"issueCount":300,"nodes":[{}]},
+            "closedMine":{"nodes":[]}}}"#;
         let snapshot = parse_inbox(body, "octocat").expect("parsed");
         assert!(snapshot.requested.is_empty());
-        assert_eq!(snapshot.not_shown, 140);
+        assert_eq!(
+            snapshot.not_shown, 140,
+            "closed ones beyond the page are not counted"
+        );
     }
 
     #[test]
     fn reports_single_sign_on_and_broken_answers() {
-        let saml = r#"{"data":{"requested":{"issueCount":0,"nodes":[]},"reviewed":{"issueCount":0,"nodes":[]},"mine":{"issueCount":0,"nodes":[]}},
+        let saml = r#"{"data":{"requested":{"issueCount":0,"nodes":[]},"reviewed":{"issueCount":0,"nodes":[]},"mine":{"issueCount":0,"nodes":[]},"closedReviewed":{"nodes":[]},"closedMine":{"nodes":[]}},
             "errors":[{"type":"FORBIDDEN","extensions":{"saml_failure":true},"message":"Resource protected by organization SAML enforcement."}]}"#;
         assert_eq!(
             parse_inbox(saml, "octocat"),

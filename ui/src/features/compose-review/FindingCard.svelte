@@ -110,8 +110,10 @@
 </article>
 
 <style>
+  /* A zero-minimum column keeps a wide diff line scrolling inside the card. */
   article {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 10px;
     border-left: 3px solid var(--border-strong);
   }
@@ -138,6 +140,7 @@
 
   h4 {
     margin: 0;
+    overflow-wrap: anywhere;
     font-size: 15px;
     font-weight: 600;
   }

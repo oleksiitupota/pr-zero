@@ -50,7 +50,11 @@ pub fn render(
         push_rules(&mut value, "allow", [STEP_NOTES_RULE.to_owned()]);
     }
     if let Some(ticket) = ticket {
-        push_rules(&mut value, "allow", [ticket.read_tool()]);
+        push_rules(
+            &mut value,
+            "allow",
+            [ticket.read_tool(), ticket.comments_tool()],
+        );
         push_rules(&mut value, "deny", ticket.denied_tools());
     }
     serde_json::to_string_pretty(&value).map_err(|_| TemplateError::NotJson)
@@ -208,7 +212,7 @@ mod tests {
     }
 
     #[test]
-    fn the_ticket_adds_one_read_tool_and_denies_the_servers_write_tools() {
+    fn the_ticket_adds_the_read_tools_and_denies_the_servers_write_tools() {
         use crate::domain::config::Config;
         use crate::domain::jira::{ticket_access, JiraSettings, WRITE_TOOLS};
         use crate::domain::related::ticket_key;
@@ -237,7 +241,8 @@ mod tests {
                 "Edit(/progress.json)",
                 "Edit(/DONE)",
                 "Edit(/steps/**)",
-                "mcp__atlassian__getJiraIssue"
+                "mcp__atlassian__getJiraIssue",
+                "mcp__atlassian__listJiraIssueComments"
             ])
         );
         let deny = permissions["deny"].as_array().expect("a list");

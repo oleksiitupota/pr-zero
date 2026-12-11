@@ -69,6 +69,7 @@ pub async fn start_review(deps: &Deps, input: StartReviewInput) -> Result<Run, S
     let pull_request = deps.git_host.pr(&input.pr).await?;
     let levels = settings.severity_levels.clone();
     let run = register(deps, &input, model, levels, &pull_request)?;
+    super::sync_inbox::unqueue_started(deps, &input.pr)?;
 
     match prepare(deps, &run, &pull_request, &settings, Path::new(&clone)).await {
         Ok(prepared) => Ok(runs::apply_event(
@@ -257,6 +258,7 @@ pub(crate) async fn plan(
                 outside: OutsideContext {
                     base_changes: outside.base_changes.is_some(),
                     siblings: !outside.siblings.is_empty(),
+                    discussion: outside.discussion.is_some(),
                     ticket: ticket.as_ref(),
                 },
             },
@@ -275,6 +277,7 @@ pub(crate) async fn plan(
             instructions,
             base_changes: outside.base_changes.as_deref(),
             siblings: &outside.siblings,
+            discussion: outside.discussion.as_deref(),
         },
         &deps.config,
     )
@@ -1028,6 +1031,38 @@ pub(crate) mod tests {
             files.contains_key("mcp.json"),
             "the ticket does not need the search"
         );
+    }
+
+    #[test]
+    fn the_pull_request_discussion_reaches_the_run_folder_when_there_is_one() {
+        use crate::domain::discussion::{Discussion, DiscussionComment};
+        let h = harness();
+        *h.git_host.discussion.lock().expect("lock") = Discussion {
+            threads: Vec::new(),
+            conversation: vec![DiscussionComment {
+                author: "author-dev".into(),
+                body: "Deleting is soft on purpose, see PROJ-12.".into(),
+            }],
+        };
+        let run = start(&h).expect("started");
+        let files = written_files(&h, &run);
+        assert!(files["context/discussion.md"].contains("**author-dev:** Deleting is soft"));
+        assert!(files["prompt.md"].contains("`context/discussion.md`"));
+
+        for fail in [false, true] {
+            let h = harness();
+            if fail {
+                h.git_host.fail_at.set("discussion");
+            }
+            let run = start(&h).expect("started");
+            assert_eq!(run.status, RunStatus::Running);
+            let files = written_files(&h, &run);
+            assert!(!files.contains_key("context/discussion.md"), "fail: {fail}");
+            assert!(
+                !files["prompt.md"].contains("# Context outside"),
+                "fail: {fail}"
+            );
+        }
     }
 
     #[test]

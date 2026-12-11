@@ -1,0 +1,43 @@
+{
+    "data": {
+        "repository": {
+            "pullRequest": {
+                "reviewThreads": {
+                    "nodes": [
+                        {
+                            "isResolved": false,
+                            "isOutdated": false,
+                            "path": "INSIGHTS.md",
+                            "line": 2,
+                            "originalLine": 2,
+                            "comments": {
+                                "nodes": [
+                                    {
+                                        "body": "Test comment for the re-review check: an earlier comment the agent should judge.",
+                                        "author": {
+                                            "login": "oleksiitupota"
+                                        }
+                                    }
+                                ]
+                            }
+                        }
+                    ]
+                },
+                "comments": {
+                    "nodes": []
+                },
+                "reviews": {
+                    "nodes": [
+                        {
+                            "createdAt": "2026-11-10T19:27:35Z",
+                            "body": "PR Zero re-review test. Posted by the app's end-to-end check on an older commit; can be ignored.",
+                            "author": {
+                                "login": "oleksiitupota"
+                            }
+                        }
+                    ]
+                }
+            }
+        }
+    }
+}

@@ -1,9 +1,10 @@
 <script lang="ts">
   import { commands } from '../../lib/bindings';
   import { formatElapsed, formatTime, shortSha } from '../../lib/format';
-  import { t, tn } from '../../lib/i18n';
+  import { t, tn, tv } from '../../lib/i18n';
   import type { MessageKey } from '../../lib/i18n/en';
   import { invalidKey, previousKey, rejectKey } from '../../lib/i18n/labels';
+  import { inbox } from '../../lib/stores/inbox.svelte';
   import { runs } from '../../lib/stores/runs.svelte';
   import type { AppError, ComposeChange, ReviewView, RunId, RunStatus } from '../../lib/types';
   import CopyLink from '../../shared/components/CopyLink.svelte';
@@ -177,6 +178,8 @@
     view ? `https://github.com/${view.run.pr.owner}/${view.run.pr.repo}/pull/${view.run.pr.number}` : '',
   );
   let postBar = $state<PostBar | null>(null);
+  // Offered, never started: the next review begins with my click on the usual dialog.
+  const queueNext = $derived(inbox.inbox?.queueNext ?? null);
 
   function openOnGitHub(url: string) {
     void commands.openInBrowser(url);
@@ -203,9 +206,9 @@
       <div class="heading">
         <h1 class="page-title">{run.title}</h1>
         <p class="hint">
-          {run.pr.owner}/{run.pr.repo} #{run.pr.number} · {t('reviewedCommit')}
-          <code>{shortSha(run.headSha)}</code> · {t('startedAt')}
-          {formatTime(run.startedAt)}
+          <span>{run.pr.owner}/{run.pr.repo} #{run.pr.number}</span> ·
+          <span>{t('reviewedCommit')} <code>{shortSha(run.headSha)}</code></span> ·
+          <span>{t('startedAt')} {formatTime(run.startedAt)}</span>
         </p>
       </div>
       <div class="links">
@@ -231,6 +234,17 @@
         </li>
       {/each}
     </ol>
+
+    {#if queueNext && !view.active}
+      {@const next = queueNext}
+      <div class="card queue">
+        <span class="pill accent" use:tip={t('queueHint')}>{tv('queueWaiting', String(next.waiting))}</span>
+        <span class="next">{t('queueNext')}: <strong>{next.title}</strong></span>
+        <button type="button" class="soft" data-stand="queue-next" onclick={() => onreview(next.url)}>
+          {t('rowReview')}
+        </button>
+      </div>
+    {/if}
 
     <div class="card now" class:attention={run.status === 'invalid'}>
       <div class="now-text">
@@ -373,8 +387,10 @@
 </section>
 
 <style>
+  /* A zero-minimum column: wide content scrolls in its own box, never the page. */
   section {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 14px;
     max-width: 1280px;
   }
@@ -390,17 +406,24 @@
     padding: 2px 6px;
   }
 
+  /* When the title and the buttons don't both fit, the buttons move under the title. */
   header {
     display: flex;
+    flex-wrap: wrap;
     justify-content: space-between;
     align-items: flex-start;
     gap: 12px;
   }
 
   .heading {
+    flex: 1 1 480px;
     min-width: 0;
     display: grid;
     gap: 2px;
+  }
+
+  .heading .hint > span {
+    white-space: nowrap;
   }
 
   code,
@@ -575,7 +598,9 @@
 
   .previous li {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 6px;
+    overflow-wrap: anywhere;
   }
 
   .previous-top {
@@ -594,10 +619,31 @@
   details ul {
     margin: 6px 0 0;
     padding-left: 18px;
+    overflow-wrap: anywhere;
   }
 
   summary {
     cursor: pointer;
     font-weight: 600;
+  }
+
+  .queue {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    padding: 10px 16px;
+  }
+
+  .queue .next {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .queue button {
+    flex: none;
   }
 </style>

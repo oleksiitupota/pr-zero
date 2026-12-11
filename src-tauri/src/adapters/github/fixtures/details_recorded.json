@@ -338,37 +338,98 @@
           "nodes": [
             {
               "commit": {
-                "oid": "277e35a69a89dcee2050c0f99eea72156cdf3b93"
+                "oid": "277e35a69a89dcee2050c0f99eea72156cdf3b93",
+                "additions": 381,
+                "deletions": 0,
+                "parents": {
+                  "totalCount": 1
+                }
               }
             },
             {
               "commit": {
-                "oid": "b8f17c66794de3de01e1041cb62ec1e70ba2b2bb"
+                "oid": "b8f17c66794de3de01e1041cb62ec1e70ba2b2bb",
+                "additions": 103,
+                "deletions": 0,
+                "parents": {
+                  "totalCount": 1
+                }
               }
             },
             {
               "commit": {
-                "oid": "40f73e33c5ed41659a3388ea48284336addd9ea0"
+                "oid": "40f73e33c5ed41659a3388ea48284336addd9ea0",
+                "additions": 22,
+                "deletions": 0,
+                "parents": {
+                  "totalCount": 1
+                }
               }
             },
             {
               "commit": {
-                "oid": "d4a865066b9f4d64cc6e5859222c1f2ea7a6a000"
+                "oid": "d4a865066b9f4d64cc6e5859222c1f2ea7a6a000",
+                "additions": 4314,
+                "deletions": 23,
+                "parents": {
+                  "totalCount": 1
+                }
               }
             },
             {
               "commit": {
-                "oid": "0ceafe91e7a124d0eed94fa18e8210c89150b071"
+                "oid": "0ceafe91e7a124d0eed94fa18e8210c89150b071",
+                "additions": 7,
+                "deletions": 0,
+                "parents": {
+                  "totalCount": 1
+                }
               }
             },
             {
               "commit": {
-                "oid": "3c8126a188ca8e0ed78764b0fbcb160146479b81"
+                "oid": "3c8126a188ca8e0ed78764b0fbcb160146479b81",
+                "additions": 1,
+                "deletions": 1,
+                "parents": {
+                  "totalCount": 1
+                }
               }
             },
             {
               "commit": {
-                "oid": "9907ffb6cdb2c8fe981257b6dc9212fa6c89c4e5"
+                "oid": "9907ffb6cdb2c8fe981257b6dc9212fa6c89c4e5",
+                "additions": 42,
+                "deletions": 3,
+                "parents": {
+                  "totalCount": 1
+                }
+              }
+            }
+          ]
+        },
+        "reviewThreads": {
+          "nodes": [
+            {
+              "isResolved": false,
+              "opening": {
+                "nodes": [
+                  {
+                    "author": {
+                      "login": "oleksiitupota"
+                    },
+                    "body": "Test comment for the re-review check: an earlier comment the agent should judge."
+                  }
+                ]
+              },
+              "latest": {
+                "nodes": [
+                  {
+                    "author": {
+                      "login": "oleksiitupota"
+                    }
+                  }
+                ]
               }
             }
           ]
@@ -738,22 +799,68 @@
           "nodes": [
             {
               "commit": {
-                "oid": "e1178ffd1941bead48d4eaefa195a1edf247859b"
+                "oid": "e1178ffd1941bead48d4eaefa195a1edf247859b",
+                "additions": 1336,
+                "deletions": 35,
+                "parents": {
+                  "totalCount": 1
+                }
               }
             },
             {
               "commit": {
-                "oid": "1b84787d61c933795f489c82bca90d24758af82d"
+                "oid": "1b84787d61c933795f489c82bca90d24758af82d",
+                "additions": 17,
+                "deletions": 4,
+                "parents": {
+                  "totalCount": 1
+                }
               }
             },
             {
               "commit": {
-                "oid": "fddb6c8cda743e5d746b4f3d7712fa294f1c3fe7"
+                "oid": "fddb6c8cda743e5d746b4f3d7712fa294f1c3fe7",
+                "additions": 822,
+                "deletions": 25,
+                "parents": {
+                  "totalCount": 1
+                }
               }
             },
             {
               "commit": {
-                "oid": "1c2d64c3e5be5a14a5836c3f9b09d9c6ac05441a"
+                "oid": "1c2d64c3e5be5a14a5836c3f9b09d9c6ac05441a",
+                "additions": 20,
+                "deletions": 0,
+                "parents": {
+                  "totalCount": 1
+                }
+              }
+            }
+          ]
+        },
+        "reviewThreads": {
+          "nodes": [
+            {
+              "isResolved": false,
+              "opening": {
+                "nodes": [
+                  {
+                    "author": {
+                      "login": "oleksiitupota"
+                    },
+                    "body": "**Suggestion: Test comment from PR Zero**\n\nChecks that an accepted finding lands on lines 4-5 as an inline comment.\n\n**Suggested fix**\n\nNo change needed."
+                  }
+                ]
+              },
+              "latest": {
+                "nodes": [
+                  {
+                    "author": {
+                      "login": "oleksiitupota"
+                    }
+                  }
+                ]
               }
             }
           ]
@@ -763,5 +870,21 @@
     "p2": {
       "pullRequest": null
     }
-  }
+  },
+  "errors": [
+    {
+      "type": "NOT_FOUND",
+      "path": [
+        "p2",
+        "pullRequest"
+      ],
+      "locations": [
+        {
+          "line": 4,
+          "column": 43
+        }
+      ],
+      "message": "Could not resolve to a PullRequest with the number of 999."
+    }
+  ]
 }

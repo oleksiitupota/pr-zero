@@ -21,7 +21,7 @@ use pr_zero_core::app::review_options::{review_options as review_options_use_cas
 use pr_zero_core::app::settings;
 use pr_zero_core::app::start_review::start_review as start_review_use_case;
 use pr_zero_core::app::sync_inbox::{
-    change_repo_list as change_repo_list_use_case, current_inbox, set_hidden,
+    change_repo_list as change_repo_list_use_case, current_inbox, set_hidden, set_queued,
     set_repo_shown as set_repo_shown_use_case, RepoListChange,
 };
 use pr_zero_core::app::trial_launch::{trial_launch, TrialLaunchError};
@@ -73,11 +73,17 @@ pub async fn review_options(
 #[tauri::command]
 #[specta::specta]
 pub async fn start_review(
+    app: tauri::AppHandle,
     state: State<'_, AppState>,
     request: StartReviewRequest,
 ) -> Result<Run, AppError> {
     let deps = state.deps().await?;
-    Ok(start_review_use_case(&deps, request.into()).await?)
+    let started = start_review_use_case(&deps, request.into()).await;
+    // The row now has a run and has left the queue, whether the launch worked or not.
+    if let Ok(Some(inbox)) = current_inbox(&deps) {
+        background::publish_inbox(&app, &inbox, &deps.config);
+    }
+    Ok(started?)
 }
 
 /// What Claude would be given for this review; nothing is written or started.
@@ -233,6 +239,21 @@ pub async fn set_pr_hidden(
 ) -> Result<Inbox, AppError> {
     let deps = state.deps().await?;
     let inbox = set_hidden(&deps, &pr_id, hidden)?;
+    background::publish_inbox(&app, &inbox, &deps.config);
+    Ok(inbox)
+}
+
+/// Puts a pull request into my review queue or takes it out; it only remembers the order.
+#[tauri::command]
+#[specta::specta]
+pub async fn set_pr_queued(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    pr_id: String,
+    queued: bool,
+) -> Result<Inbox, AppError> {
+    let deps = state.deps().await?;
+    let inbox = set_queued(&deps, &pr_id, queued)?;
     background::publish_inbox(&app, &inbox, &deps.config);
     Ok(inbox)
 }

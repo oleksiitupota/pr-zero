@@ -1,0 +1,41 @@
+query Discussion($owner: String!, $repo: String!, $number: Int!) {
+  repository(owner: $owner, name: $repo) {
+    pullRequest(number: $number) {
+      reviewThreads(first: 100) {
+        nodes {
+          isResolved
+          isOutdated
+          path
+          line
+          originalLine
+          comments(first: 50) {
+            nodes {
+              body
+              author {
+                login
+              }
+            }
+          }
+        }
+      }
+      comments(last: 100) {
+        nodes {
+          createdAt
+          body
+          author {
+            login
+          }
+        }
+      }
+      reviews(first: 100) {
+        nodes {
+          createdAt
+          body
+          author {
+            login
+          }
+        }
+      }
+    }
+  }
+}

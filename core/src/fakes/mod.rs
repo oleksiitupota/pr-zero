@@ -10,6 +10,7 @@ use async_trait::async_trait;
 use crate::app::Deps;
 use crate::domain::compose::OutgoingReview;
 use crate::domain::config::Config;
+use crate::domain::discussion::Discussion;
 use crate::domain::inbox::{InboxSnapshot, PrDetails, ReviewRecord};
 use crate::domain::notify_diff::Notification;
 use crate::domain::pr::{PrRef, PrState, PullRequest, RunId, Sha, Timestamp};
@@ -93,6 +94,8 @@ pub struct FakeGitHost {
     pub post_attempts: Mutex<Vec<OutgoingReview>>,
     pub fail_at: FailAt,
     inbox: Mutex<InboxSnapshot>,
+    /// The scope of each inbox request.
+    pub inbox_scopes: Mutex<Vec<InboxScope>>,
     /// My earlier reviews and review threads on the sample pull request.
     pub my_reviews: Mutex<Vec<ReviewRecord>>,
     pub threads: Mutex<Vec<PreviousThread>>,
@@ -104,6 +107,8 @@ pub struct FakeGitHost {
     pub searches: Mutex<Vec<String>>,
     /// Diffs by pull request page; one that is missing fails.
     pub diffs: Mutex<BTreeMap<String, String>>,
+    /// What the pull request's discussion holds; `fail_at` "discussion" makes reading it fail.
+    pub discussion: Mutex<Discussion>,
 }
 
 impl FakeGitHost {
@@ -130,7 +135,8 @@ impl GitHost for FakeGitHost {
         Ok("me".to_owned())
     }
 
-    async fn inbox(&self, _scope: &InboxScope) -> Result<InboxSnapshot, GitHostError> {
+    async fn inbox(&self, scope: &InboxScope) -> Result<InboxSnapshot, GitHostError> {
+        self.inbox_scopes.lock().expect("lock").push(scope.clone());
         if self.fail_at.hits("inbox") {
             return Err(GitHostError::Failed("offline".into()));
         }
@@ -226,6 +232,13 @@ impl GitHost for FakeGitHost {
         let page = format!("{}#{}", pr.slug(), pr.number);
         let diffs = self.diffs.lock().expect("lock");
         diffs.get(&page).cloned().ok_or(GitHostError::NotFound)
+    }
+
+    async fn discussion(&self, _pr: &PrRef) -> Result<Discussion, GitHostError> {
+        if self.fail_at.hits("discussion") {
+            return Err(GitHostError::Failed("discussion broke".into()));
+        }
+        Ok(self.discussion.lock().expect("lock").clone())
     }
 }
 
@@ -653,6 +666,7 @@ pub fn harness_at(start: i64) -> Harness {
         post_attempts: Mutex::default(),
         fail_at: FailAt::default(),
         inbox: Mutex::default(),
+        inbox_scopes: Mutex::default(),
         my_reviews: Mutex::default(),
         threads: Mutex::default(),
         details: Mutex::default(),
@@ -660,6 +674,7 @@ pub fn harness_at(start: i64) -> Harness {
         search_results: Mutex::default(),
         searches: Mutex::default(),
         diffs: Mutex::default(),
+        discussion: Mutex::default(),
     });
     let notifier = Arc::new(FakeNotifier::default());
     let vcs = Arc::new(FakeVcs::default());

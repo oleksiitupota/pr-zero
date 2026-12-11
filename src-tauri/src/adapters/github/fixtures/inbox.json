@@ -416,6 +416,84 @@
           }
         }
       ]
+    },
+    "closedReviewed": {
+      "nodes": [
+        {
+          "id": "PR_closed_201",
+          "number": 201,
+          "state": "MERGED",
+          "title": "Pull request 201",
+          "url": "https://github.com/acme/repo1/pull/201",
+          "isDraft": false,
+          "author": {
+            "login": "alice"
+          },
+          "repository": {
+            "nameWithOwner": "acme/repo1"
+          },
+          "headRefOid": "00000000000000000000000000000000000000c9",
+          "additions": 5,
+          "deletions": 1,
+          "changedFiles": 1,
+          "updatedAt": "2026-11-09T10:00:00Z",
+          "reviewDecision": null
+        },
+        {
+          "id": "PR_closed_202",
+          "number": 202,
+          "state": "CLOSED",
+          "title": "Pull request 202",
+          "url": "https://github.com/acme/repo1/pull/202",
+          "isDraft": false,
+          "author": {
+            "login": "bob"
+          },
+          "repository": {
+            "nameWithOwner": "acme/repo1"
+          },
+          "headRefOid": "00000000000000000000000000000000000000ca",
+          "additions": 5,
+          "deletions": 1,
+          "changedFiles": 1,
+          "updatedAt": "2026-11-08T10:00:00Z",
+          "reviewDecision": null
+        }
+      ]
+    },
+    "closedMine": {
+      "nodes": [
+        {
+          "id": "PR_closed_203",
+          "number": 203,
+          "state": "MERGED",
+          "title": "Pull request 203",
+          "url": "https://github.com/acme/repo1/pull/203",
+          "isDraft": false,
+          "author": {
+            "login": "octocat"
+          },
+          "repository": {
+            "nameWithOwner": "acme/repo1"
+          },
+          "headRefOid": "00000000000000000000000000000000000000cb",
+          "additions": 5,
+          "deletions": 1,
+          "changedFiles": 1,
+          "updatedAt": "2026-11-10T09:00:00Z",
+          "reviewDecision": null,
+          "labels": {
+            "nodes": [
+              {
+                "name": "bug"
+              },
+              {
+                "name": "backend"
+              }
+            ]
+          }
+        }
+      ]
     }
   }
 }

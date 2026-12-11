@@ -32,11 +32,14 @@
   }
 
   let drafts = $state<Draft[]>([]);
+  // Which levels show their fields; the rest are one line each.
+  let opened = $state<boolean[]>([]);
   // Saving another setting hands back the same levels; only a real change restarts the editing.
   const stored = $derived(JSON.stringify(levels.map(toDraft)));
   $effect(() => {
     void stored;
     drafts = untrack(() => levels.map(toDraft));
+    opened = [];
   });
   const changed = $derived(JSON.stringify(drafts) !== stored);
 
@@ -46,14 +49,20 @@
     if (moved !== undefined) {
       next.splice(index + step, 0, moved);
       drafts = next;
+      const open = drafts.map((_, other) => opened[other] ?? false);
+      const [movedOpen] = open.splice(index, 1);
+      open.splice(index + step, 0, movedOpen ?? false);
+      opened = open;
     }
   }
 
   function add() {
+    opened = [...drafts.map((_, other) => opened[other] ?? false), true];
     drafts = [...drafts, { id: '', name: '', description: '', blocksMerge: false, postedAs: 'thread', checked: true }];
   }
 
   function remove(index: number) {
+    opened = drafts.map((_, other) => opened[other] ?? false).filter((_, other) => other !== index);
     drafts = drafts.filter((_, other) => other !== index);
   }
 </script>
@@ -63,9 +72,17 @@
   <p class="hint">{t('levelsHint')}</p>
   <ol class="levels">
     {#each drafts as draft, index (index)}
-      <li class="level">
-        <div class="head">
+      <li>
+        <details
+          class="level"
+          open={opened[index] ?? false}
+          ontoggle={(event) => (opened[index] = event.currentTarget.open)}
+        >
+        <summary class="head">
           <strong>{levelName({ ...draft, name: draft.name.trim() || null }) || t('levelsNew')}</strong>
+          <span class="mono id">{draft.id}</span>
+          {#if draft.blocksMerge}<span class="pill warn">{t('levelsBlocksMerge')}</span>{/if}
+          {#if draft.checked}<span class="pill">{t('levelsChecked')}</span>{/if}
           <span class="moves">
             <button type="button" class="ghost" disabled={index === 0} onclick={() => move(index, -1)}>
               ↑ {t('levelsMoveUp')}
@@ -75,7 +92,8 @@
             </button>
             <button type="button" class="ghost" onclick={() => remove(index)}>{t('levelsRemove')}</button>
           </span>
-        </div>
+        </summary>
+        <div class="body">
         <div class="pair">
           <label class="field">
             <span>{t('levelsName')}</span>
@@ -109,6 +127,8 @@
             </select>
           </label>
         </div>
+        </div>
+        </details>
       </li>
     {/each}
   </ol>
@@ -135,14 +155,43 @@
     padding: 0;
     list-style: none;
     display: grid;
-    gap: 10px;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .level {
-    display: grid;
-    gap: 8px;
-    padding-top: 10px;
+    padding: 8px 0;
     border-top: 1px solid var(--border);
+  }
+
+  .body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+    padding: 8px 0 6px;
+  }
+
+  summary {
+    cursor: pointer;
+    list-style: none;
+  }
+
+  summary::-webkit-details-marker {
+    display: none;
+  }
+
+  summary::before {
+    content: '›';
+    width: 10px;
+    color: var(--muted);
+    transition: transform 0.12s;
+  }
+
+  .level[open] > summary::before {
+    transform: rotate(90deg);
+  }
+
+  .id {
+    color: var(--muted);
   }
 
   .head,

@@ -31,6 +31,10 @@ pub struct Config {
     pub run_timeout_mins: u32,
     /// Finished runs, with their folders and checkouts, are removed after this many days.
     pub retention_days: u32,
+    /// Merged and closed pull requests stay in the overview for this many days.
+    pub recently_closed_days: u32,
+    /// A pull request waiting for my review is stale after this many days without a change.
+    pub stale_after_days: u32,
     /// Pull requests whose details are asked for in one request.
     pub details_batch: usize,
     /// How deep below the chosen folder local clones are looked for, and how many folders at most.
@@ -64,6 +68,8 @@ pub struct Config {
     /// Pull requests of the same ticket given as context, and how much of each one's diff.
     pub max_sibling_prs: usize,
     pub max_sibling_patch_chars: usize,
+    /// How much of the pull request's discussion on the host the agent gets.
+    pub max_discussion_chars: usize,
     /// The longest MCP server name and address the Jira settings accept.
     pub max_mcp_server_name_chars: usize,
     pub max_mcp_server_url_chars: usize,
@@ -88,6 +94,8 @@ impl Default for Config {
             min_poll_interval_secs: 60,
             run_timeout_mins: 120,
             retention_days: 7,
+            recently_closed_days: 14,
+            stale_after_days: 2,
             details_batch: 20,
             clone_search_depth: 2,
             clone_search_max_dirs: 2000,
@@ -107,6 +115,7 @@ impl Default for Config {
             max_base_changes_chars: 30_000,
             max_sibling_prs: 3,
             max_sibling_patch_chars: 20_000,
+            max_discussion_chars: 30_000,
             max_mcp_server_name_chars: 64,
             max_mcp_server_url_chars: 2048,
         }

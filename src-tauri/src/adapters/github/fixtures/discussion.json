@@ -1,0 +1,48 @@
+{
+  "data": {
+    "repository": {
+      "pullRequest": {
+        "reviewThreads": {
+          "nodes": [
+            {
+              "isResolved": false,
+              "isOutdated": false,
+              "path": "src/pay.ts",
+              "line": 12,
+              "originalLine": 12,
+              "comments": {
+                "nodes": [
+                  { "body": "Why is there no retry on this call?", "author": { "login": "octocat" } },
+                  { "body": "The worker retries the whole job, see jobs/charge.ts:40.", "author": { "login": "author-dev" } }
+                ]
+              }
+            },
+            {
+              "isResolved": true,
+              "isOutdated": true,
+              "path": "src/round.ts",
+              "line": null,
+              "originalLine": 7,
+              "comments": {
+                "nodes": [
+                  { "body": "Rounding down here loses a cent.", "author": null }
+                ]
+              }
+            }
+          ]
+        },
+        "comments": {
+          "nodes": [
+            { "createdAt": "2026-11-20T10:00:00Z", "body": "Rounding mode is agreed with finance, see PROJ-12.", "author": { "login": "author-dev" } }
+          ]
+        },
+        "reviews": {
+          "nodes": [
+            { "createdAt": "2026-11-19T09:00:00Z", "body": "", "author": { "login": "octocat" } },
+            { "createdAt": "2026-11-19T09:30:00Z", "body": "Looks good apart from the retry question.", "author": { "login": "octocat" } }
+          ]
+        }
+      }
+    }
+  }
+}

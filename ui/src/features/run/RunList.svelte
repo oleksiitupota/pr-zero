@@ -58,17 +58,20 @@
               <button type="button" class="row" onclick={() => onopen(run.id)}>
                 <span class="main">
                   <span class="title">{run.title}</span>
-                  <span class="hint">
-                    {run.pr.owner}/{run.pr.repo} #{run.pr.number} · {t('startedAt')}
-                    {formatTime(run.startedAt)}
+                  <span class="hint meta">
+                    <span>{run.pr.owner}/{run.pr.repo} #{run.pr.number}</span>
+                    <span>·</span>
+                    <span>{t('startedAt')} {formatTime(run.startedAt)}</span>
                   </span>
                 </span>
                 <span class="state">
-                  <span class="pill {tone[run.status]}">{t(statusKey[run.status])}</span>
-                  {#if drift.kind !== 'current'}<span class="pill warn">{t('runPrChanged')}</span>{/if}
-                  <span class="hint">{t(next[run.status])}</span>
-                  <span class="chevron" aria-hidden="true">›</span>
+                  <span class="pills">
+                    <span class="pill {tone[run.status]}">{t(statusKey[run.status])}</span>
+                    {#if drift.kind !== 'current'}<span class="pill warn">{t('runPrChanged')}</span>{/if}
+                  </span>
+                  <span class="hint next">{t(next[run.status])}</span>
                 </span>
+                <span class="chevron" aria-hidden="true">›</span>
               </button>
             </li>
           {/each}
@@ -114,7 +117,7 @@
   .row {
     width: 100%;
     display: grid;
-    grid-template-columns: 1fr auto;
+    grid-template-columns: 1fr auto auto;
     gap: 14px;
     align-items: center;
     text-align: left;
@@ -148,11 +151,30 @@
     white-space: nowrap;
   }
 
+  .meta {
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: 5px;
+  }
+
+  /* A narrow row wraps between the details, never inside a date. */
+  .meta > span {
+    white-space: nowrap;
+  }
+
+  /* The state over its next step, in a column narrow enough to leave the title room. */
   .state {
+    display: grid;
+    gap: 3px;
+    justify-items: end;
+    max-width: 260px;
+    text-align: right;
+  }
+
+  .pills {
     display: flex;
     flex-wrap: wrap;
     gap: 6px;
-    align-items: center;
     justify-content: flex-end;
   }
 </style>

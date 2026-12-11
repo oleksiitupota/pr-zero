@@ -1,5 +1,5 @@
 //! The opt-in Jira ticket: the session may read the pull request's ticket through the user's own
-//! MCP server, with one read tool allowed and the server's write tools denied.
+//! MCP server, with its two read tools allowed and the server's write tools denied.
 
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -11,6 +11,8 @@ const DEFAULT_SERVER_NAME: &str = "atlassian";
 const DEFAULT_SERVER_URL: &str = "https://mcp.atlassian.com/v2/mcp";
 const HTTPS: &str = "https://";
 const READ_TOOL: &str = "getJiraIssue";
+/// The issue tool only counts the comments; they explain what the description leaves out.
+const COMMENTS_TOOL: &str = "listJiraIssueComments";
 /// The longest host name DNS allows.
 const MAX_HOST_CHARS: usize = 253;
 const MAX_LABEL_CHARS: usize = 63;
@@ -150,6 +152,10 @@ impl TicketAccess {
 
     pub fn read_tool(&self) -> String {
         tool_name(&self.server_name, READ_TOOL)
+    }
+
+    pub fn comments_tool(&self) -> String {
+        tool_name(&self.server_name, COMMENTS_TOOL)
     }
 
     pub fn denied_tools(&self) -> Vec<String> {
@@ -318,6 +324,11 @@ mod tests {
             .iter()
             .all(|tool| tool.starts_with("mcp__atlassian__")));
         assert!(!denied.contains(&access.read_tool()));
+        assert_eq!(
+            access.comments_tool(),
+            "mcp__atlassian__listJiraIssueComments"
+        );
+        assert!(!denied.contains(&access.comments_tool()));
     }
 
     #[test]

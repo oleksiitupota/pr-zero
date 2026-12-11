@@ -43,6 +43,13 @@
 </div>
 
 <style>
+  /* A zero-minimum column keeps a long code line from widening the page. */
+  .markdown {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    overflow-wrap: anywhere;
+  }
+
   .markdown :global(p),
   .markdown :global(ul),
   .markdown :global(ol),

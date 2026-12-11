@@ -1,14 +1,15 @@
-//! Files and recent commits of several pull requests in one request.
+//! Files, recent commits and review threads of several pull requests in one request.
 
-use pr_zero_core::domain::inbox::{ChangedFile, PrDetails};
+use pr_zero_core::domain::inbox::{ChangedFile, CommitLines, PrDetails, ThreadTail};
 use pr_zero_core::domain::pr::{PrRef, Sha};
 use pr_zero_core::ports::git_host::GitHostError;
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
-/// How many files and commits are read per pull request.
+/// How many files, commits and threads are read per pull request.
 const FILES: u32 = 100;
 const COMMITS: u32 = 50;
+const THREADS: u32 = 50;
 
 /// One aliased field per pull request; names and numbers travel as variables, never as query text.
 pub fn query(count: usize) -> String {
@@ -25,7 +26,10 @@ pub fn query(count: usize) -> String {
     format!(
         "query Details({}) {{\n{}\n}}\n\nfragment Details on PullRequest {{\n  headRefOid\n  changedFiles\n  \
          files(first: {FILES}) {{ nodes {{ path additions deletions }} }}\n  \
-         commits(last: {COMMITS}) {{ totalCount nodes {{ commit {{ oid }} }} }}\n}}\n",
+         commits(last: {COMMITS}) {{ totalCount nodes {{ commit {{ oid additions deletions parents {{ totalCount }} }} }} }}\n  \
+         reviewThreads(last: {THREADS}) {{ nodes {{ isResolved \
+         opening: comments(first: 1) {{ nodes {{ author {{ login }} body }} }} \
+         latest: comments(last: 1) {{ nodes {{ author {{ login }} }} }} }} }}\n}}\n",
         variables.join(", "),
         fields.join("\n"),
     )
@@ -54,6 +58,62 @@ struct Node {
     changed_files: u32,
     files: Option<Files>,
     commits: Commits,
+    review_threads: Option<Threads>,
+}
+
+#[derive(Deserialize)]
+struct Threads {
+    nodes: Vec<ThreadNode>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ThreadNode {
+    is_resolved: bool,
+    opening: Speakers,
+    latest: Speakers,
+}
+
+#[derive(Deserialize)]
+struct Speakers {
+    nodes: Vec<Speaker>,
+}
+
+/// A comment whose author is gone has no login.
+#[derive(Deserialize)]
+struct Speaker {
+    author: Option<Actor>,
+    #[serde(default)]
+    body: String,
+}
+
+#[derive(Deserialize)]
+struct Actor {
+    login: String,
+}
+
+impl Speakers {
+    fn login(self) -> String {
+        self.first().0
+    }
+
+    /// The author and the first line of the first comment; the rest of its text is dropped here.
+    fn first(self) -> (String, String) {
+        let Some(node) = self.nodes.into_iter().next() else {
+            return (String::new(), String::new());
+        };
+        let line = node.body.lines().next().unwrap_or_default().to_owned();
+        (
+            node.author.map(|actor| actor.login).unwrap_or_default(),
+            line,
+        )
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Parents {
+    total_count: u32,
 }
 
 #[derive(Deserialize)]
@@ -83,6 +143,11 @@ struct CommitNode {
 #[derive(Deserialize)]
 struct Commit {
     oid: String,
+    #[serde(default)]
+    additions: u32,
+    #[serde(default)]
+    deletions: u32,
+    parents: Option<Parents>,
 }
 
 /// Pull requests the host could not show (deleted, no access) are simply left out.
@@ -117,11 +182,40 @@ pub fn parse(body: &str, prs: &[PrRef]) -> Result<Vec<(PrRef, PrDetails)>, GitHo
             })
             .collect();
         let loaded = u32::try_from(files.len()).unwrap_or(u32::MAX);
+        let commit_lines: Vec<CommitLines> = node
+            .commits
+            .nodes
+            .iter()
+            .map(|node| CommitLines {
+                additions: node.commit.additions,
+                deletions: node.commit.deletions,
+                merge: node
+                    .commit
+                    .parents
+                    .as_ref()
+                    .is_some_and(|parents| parents.total_count > 1),
+            })
+            .collect();
         let commits: Vec<Sha> = node
             .commits
             .nodes
             .into_iter()
             .map(|node| Sha::new(node.commit.oid))
+            .collect();
+        let threads: Vec<ThreadTail> = node
+            .review_threads
+            .map(|threads| threads.nodes)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|thread| {
+                let (opened_by, opening_line) = thread.opening.first();
+                ThreadTail {
+                    resolved: thread.is_resolved,
+                    opened_by,
+                    last_by: thread.latest.login(),
+                    opening_line,
+                }
+            })
             .collect();
         found.push((
             pr.clone(),
@@ -132,6 +226,9 @@ pub fn parse(body: &str, prs: &[PrRef]) -> Result<Vec<(PrRef, PrDetails)>, GitHo
                     <= u32::try_from(commits.len()).unwrap_or(u32::MAX),
                 files,
                 commits,
+                commit_lines,
+                threads,
+                as_of: String::new(),
             },
         ));
     }
@@ -169,6 +266,11 @@ mod tests {
             "names never become part of the query text"
         );
         assert!(!query(2).contains("viewer"));
+        assert!(text.contains("commit { oid additions deletions parents { totalCount } }"));
+        assert!(text
+            .contains("reviewThreads(last: 50) { nodes { isResolved opening: comments(first: 1)"));
+        assert!(text.contains("opening: comments(first: 1) { nodes { author { login } body } }"));
+        assert!(text.contains("latest: comments(last: 1) { nodes { author { login } } }"));
     }
 
     #[test]
@@ -193,6 +295,57 @@ mod tests {
         assert!(!first.more_files);
         let (_, second) = &found[1];
         assert_eq!((second.commits.len(), second.files.len()), (4, 70));
+        assert_eq!(first.commit_lines.len(), first.commits.len());
+        let head = first.commit_lines.last().expect("a commit");
+        assert_eq!((head.additions, head.deletions, head.merge), (42, 3, false));
+        assert_eq!(first.threads.len(), 1);
+        let thread = &first.threads[0];
+        assert!(!thread.resolved && !thread.opened_by.is_empty());
+        assert_eq!(thread.opened_by, thread.last_by, "nobody answered it");
+        assert!(thread
+            .opening_line
+            .starts_with("Test comment for the re-review check"));
+        assert_eq!(
+            second.threads[0].opening_line, "**Suggestion: Test comment from PR Zero**",
+            "only the first line is kept"
+        );
+    }
+
+    #[test]
+    fn reads_merges_answered_threads_and_missing_authors() {
+        let body = r#"{"data":{"p0":{"pullRequest":{"headRefOid":"h2","changedFiles":0,"files":null,
+            "commits":{"totalCount":2,"nodes":[
+                {"commit":{"oid":"h1","additions":7,"deletions":1,"parents":{"totalCount":2}}},
+                {"commit":{"oid":"h2"}}]},
+            "reviewThreads":{"nodes":[
+                {"isResolved":true,"opening":{"nodes":[{"author":{"login":"me"},"body":"**Major: x**\n\nlong text"}]},"latest":{"nodes":[{"author":{"login":"alice"}}]}},
+                {"isResolved":false,"opening":{"nodes":[{"author":null}]},"latest":{"nodes":[]}}]}}}}}"#;
+        let found = parse(body, &[pr(1)]).expect("parsed");
+        let details = &found[0].1;
+        assert!(details.commit_lines[0].merge);
+        assert_eq!(
+            details.commit_lines[1],
+            CommitLines::default(),
+            "sizes are optional"
+        );
+        let speakers: Vec<_> = details
+            .threads
+            .iter()
+            .map(|thread| {
+                (
+                    thread.opened_by.as_str(),
+                    thread.last_by.as_str(),
+                    thread.resolved,
+                )
+            })
+            .collect();
+        assert_eq!(speakers, vec![("me", "alice", true), ("", "", false)]);
+        let lines: Vec<_> = details
+            .threads
+            .iter()
+            .map(|thread| thread.opening_line.as_str())
+            .collect();
+        assert_eq!(lines, vec!["**Major: x**", ""]);
     }
 
     #[test]

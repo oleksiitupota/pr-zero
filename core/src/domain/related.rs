@@ -213,7 +213,7 @@ fn fair_cut(patches: &[String], budget: usize) -> String {
 }
 
 /// Small items get all they need; what is left is split evenly among the larger ones.
-fn fair_shares(lengths: &[usize], budget: usize) -> Vec<usize> {
+pub(crate) fn fair_shares(lengths: &[usize], budget: usize) -> Vec<usize> {
     let mut order: Vec<usize> = (0..lengths.len()).collect();
     order.sort_by_key(|&index| lengths[index]);
     let mut shares = vec![0; lengths.len()];

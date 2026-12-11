@@ -1,6 +1,7 @@
 use async_trait::async_trait;
 
 use crate::domain::compose::OutgoingReview;
+use crate::domain::discussion::Discussion;
 use crate::domain::inbox::{InboxSnapshot, PrDetails, ReviewRecord};
 use crate::domain::pr::{PrRef, PullRequest, Sha};
 use crate::domain::related::{SiblingPr, TicketKey};
@@ -31,6 +32,8 @@ pub struct InboxScope {
     pub include_team_requests: bool,
     /// Only these owners or "owner/repo"; empty means everything.
     pub only: Vec<String>,
+    /// The UTC day from which merged and closed pull requests are still listed.
+    pub closed_since: String,
 }
 
 /// A review that exists on the host.
@@ -72,4 +75,6 @@ pub trait GitHost: Send + Sync {
     ) -> Result<Vec<SiblingPr>, GitHostError>;
     /// The raw unified diff of a pull request, as the host renders it.
     async fn pr_diff(&self, pr: &PrRef) -> Result<String, GitHostError>;
+    /// Every review thread with its replies, the comments on the pull request and the review texts.
+    async fn discussion(&self, pr: &PrRef) -> Result<Discussion, GitHostError>;
 }

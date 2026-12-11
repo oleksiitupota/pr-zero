@@ -32,6 +32,8 @@ export const commands = {
 	inboxStatus: () => __TAURI_INVOKE<InboxStatus_Serialize>("inbox_status"),
 	/**  Hides a pull request until it changes, or shows it again. */
 	setPrHidden: (prId: string, hidden: boolean) => typedError<Inbox_Serialize, AppError_Serialize>(__TAURI_INVOKE("set_pr_hidden", { prId, hidden })),
+	/**  Puts a pull request into my review queue or takes it out; it only remembers the order. */
+	setPrQueued: (prId: string, queued: boolean) => typedError<Inbox_Serialize, AppError_Serialize>(__TAURI_INVOKE("set_pr_queued", { prId, queued })),
 	/**  Shows a repository in the inbox, or puts it aside; the count everywhere follows. */
 	setRepoShown: (repo: string, shown: boolean) => typedError<Inbox_Serialize, AppError_Serialize>(__TAURI_INVOKE("set_repo_shown", { repo, shown })),
 	/**  Adds or removes a repository on the list of what is polled, then polls with the new list. */
@@ -336,7 +338,11 @@ export type InboxItem = InboxItem_Serialize | InboxItem_Deserialize;
 
 export type InboxItem_Deserialize = {
 	id: string,
-	list: InboxList,
+	/**  The list that asks something of me; none for a row that only shows in the overview. */
+	list?: InboxList | null,
+	side: PrSide,
+	stage: PrStage,
+	turn: Turn,
 	pr: PrRef,
 	title: string,
 	url: string,
@@ -346,16 +352,31 @@ export type InboxItem_Deserialize = {
 	deletions: number,
 	changedFiles: number,
 	updatedAt: string,
+	/**  Whole days since the pull request last changed. */
+	idleDays: number,
+	/**  It waits for my review and has not moved for too long. */
+	stale: boolean,
+	labels: string[],
 	/**  Review was requested again after I had already reviewed. */
 	reRequested: boolean,
 	myReview: MyReviewStatus_Deserialize,
 	/**  A run of the agent that is in progress or waiting for me. */
 	agentRun?: RunId | null,
 	hidden: boolean,
-	/**  Someone else's pull request: it can be reviewed, and hidden until it changes. */
+	/**  Someone else's open pull request: it can be reviewed. */
 	reviewable: boolean,
+	/**  It waits for my review, so it can be put aside until it changes. */
+	hideable: boolean,
+	/**  Its place in my review queue, from one. */
+	queued?: number | null,
 	/**  How much was pushed after my review; known once the details are loaded. */
 	commitsAfter?: CommitsAfter | null,
+	/**  The lines those commits changed; known when their number is exact. */
+	linesAfter?: LinesAfter | null,
+	/**  Threads I opened where someone answered and I have not; known once the details are loaded. */
+	repliesWaiting?: number | null,
+	/**  Reviewers' threads still open, by level; known once the details are loaded. */
+	openThreads?: OpenThreads | null,
 	/**  File classes of the change; known once the details are loaded. */
 	smartDiff?: SmartDiffSummary | null,
 	/**  Checks and conflicts of my own pull request; empty for the others. */
@@ -366,7 +387,11 @@ export type InboxItem_Deserialize = {
 
 export type InboxItem_Serialize = {
 	id: string,
-	list: InboxList,
+	/**  The list that asks something of me; none for a row that only shows in the overview. */
+	list: InboxList | null,
+	side: PrSide,
+	stage: PrStage,
+	turn: Turn,
 	pr: PrRef,
 	title: string,
 	url: string,
@@ -376,16 +401,31 @@ export type InboxItem_Serialize = {
 	deletions: number,
 	changedFiles: number,
 	updatedAt: string,
+	/**  Whole days since the pull request last changed. */
+	idleDays: number,
+	/**  It waits for my review and has not moved for too long. */
+	stale: boolean,
+	labels: string[],
 	/**  Review was requested again after I had already reviewed. */
 	reRequested: boolean,
 	myReview: MyReviewStatus_Serialize,
 	/**  A run of the agent that is in progress or waiting for me. */
 	agentRun: RunId | null,
 	hidden: boolean,
-	/**  Someone else's pull request: it can be reviewed, and hidden until it changes. */
+	/**  Someone else's open pull request: it can be reviewed. */
 	reviewable: boolean,
+	/**  It waits for my review, so it can be put aside until it changes. */
+	hideable: boolean,
+	/**  Its place in my review queue, from one. */
+	queued: number | null,
 	/**  How much was pushed after my review; known once the details are loaded. */
 	commitsAfter: CommitsAfter | null,
+	/**  The lines those commits changed; known when their number is exact. */
+	linesAfter: LinesAfter | null,
+	/**  Threads I opened where someone answered and I have not; known once the details are loaded. */
+	repliesWaiting: number | null,
+	/**  Reviewers' threads still open, by level; known once the details are loaded. */
+	openThreads: OpenThreads | null,
 	/**  File classes of the change; known once the details are loaded. */
 	smartDiff: SmartDiffSummary | null,
 	/**  Checks and conflicts of my own pull request; empty for the others. */
@@ -395,6 +435,18 @@ export type InboxItem_Serialize = {
 };
 
 export type InboxList = "needsMyReview" | "updatedAfterMyReview" | "changesRequested" | "readyToMerge";
+
+/**  The inbox in four numbers, without the rows I put aside. */
+export type InboxStats = {
+	/**  Pull requests waiting for my review. */
+	waiting: number,
+	/**  Those of them that have not moved for too long. */
+	stale: number,
+	/**  The longest any of them has gone without a change, in days. */
+	longestIdleDays: number,
+	/**  My own open pull requests where others have the next move. */
+	mineWaiting: number,
+};
 
 /**  How the background polling is doing; the window shows it next to the lists. */
 export type InboxStatus = InboxStatus_Serialize | InboxStatus_Deserialize;
@@ -426,6 +478,9 @@ export type Inbox_Deserialize = {
 	notShown: number,
 	/**  Organizations whose pull requests are missing until the token is authorized for them. */
 	ssoHiddenOrgs: number,
+	stats: InboxStats,
+	/**  The pull request I meant to review next; starting it is always my click. */
+	queueNext?: QueueNext | null,
 	/**  Every repository the poll saw, for choosing which ones to look at now. */
 	repos: RepoChoice[],
 	/**  A list of repositories is in force; otherwise everything the host returns is shown. */
@@ -440,6 +495,9 @@ export type Inbox_Serialize = {
 	notShown: number,
 	/**  Organizations whose pull requests are missing until the token is authorized for them. */
 	ssoHiddenOrgs: number,
+	stats: InboxStats,
+	/**  The pull request I meant to review next; starting it is always my click. */
+	queueNext: QueueNext | null,
 	/**  Every repository the poll saw, for choosing which ones to look at now. */
 	repos: RepoChoice[],
 	/**  A list of repositories is in force; otherwise everything the host returns is shown. */
@@ -473,6 +531,12 @@ export type LevelView_Serialize = {
 	count: number,
 };
 
+/**  Lines added and removed by the commits that came after my review, merges left out. */
+export type LinesAfter = {
+	additions: number,
+	deletions: number,
+};
+
 export type Mode = "quick" | "standard" | "deep" | "re-review";
 
 export type ModePreset = {
@@ -503,6 +567,13 @@ export type MyReviewStatus_Serialize = { kind: "notReviewed" } |
 { kind: "reviewed"; state: ReviewState; at: string | null } | 
 /**  Commits were added, or history was rewritten, after my review. */
 { kind: "reviewedThenUpdated"; state: ReviewState };
+
+/**  Review threads nobody closed yet, opened by someone other than the author. */
+export type OpenThreads = {
+	total: number,
+	/**  Only the levels that have threads, most severe first. */
+	levels: ThreadLevel[],
+};
 
 export type OutgoingComment = OutgoingComment_Serialize | OutgoingComment_Deserialize;
 
@@ -609,6 +680,12 @@ export type PrRef = {
 	number: number,
 };
 
+/**  Whose pull request a row is about: someone's that I review, or my own. */
+export type PrSide = "review" | "mine";
+
+/**  Where a pull request is in its life. */
+export type PrStage = "open" | "draft" | "merged" | "closed";
+
 export type PrState = "open" | "closed" | "merged";
 
 /**  A text file of the run folder as the agent would read it; untrusted where the PR is quoted. */
@@ -679,6 +756,14 @@ export type PullRequest = {
 	viewerIsAuthor: boolean,
 	/**  The viewer has an unsubmitted review draft; the host refuses a second review until it is gone. */
 	hasPendingReview: boolean,
+};
+
+/**  The head of my review queue and how many wait in it, the head included. */
+export type QueueNext = {
+	id: string,
+	url: string,
+	title: string,
+	waiting: number,
 };
 
 export type ReReviewOffer = {
@@ -1259,6 +1344,12 @@ export type StartReviewRequest_Serialize = {
 	preset: string | null,
 };
 
+export type ThreadLevel = {
+	label: string,
+	count: number,
+	blocksMerge: boolean,
+};
+
 /**  The numbers a modes file can set, as the settings screen edits them. */
 export type Thresholds = {
 	quickMaxCoreLines: number,
@@ -1304,6 +1395,11 @@ export type Translation_Serialize = {
 	body: string,
 	suggestedFix: string | null,
 };
+
+/**  Who has the next move on a pull request that is still open. */
+export type Turn = "mine" | "others" | 
+/**  Approved and waiting only to be merged. */
+"approved";
 
 export type Verdict = "APPROVE" | "COMMENT" | "REQUEST_CHANGES";
 

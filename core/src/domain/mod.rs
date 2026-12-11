@@ -4,6 +4,7 @@ pub mod compose;
 pub mod config;
 pub mod dedupe;
 pub mod diff_parser;
+pub mod discussion;
 pub mod glob;
 pub mod grounding;
 pub mod inbox;

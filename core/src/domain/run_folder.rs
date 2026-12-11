@@ -25,6 +25,7 @@ pub const INSTRUCTIONS_FILE: &str = "context/instructions.md";
 pub const PREVIOUS_FILE: &str = "previous.json";
 pub const BASE_CHANGES_FILE: &str = "context/base-changes.md";
 pub const SIBLINGS_DIR: &str = "context/siblings";
+pub const DISCUSSION_FILE: &str = "context/discussion.md";
 /// Only there when the session may read the ticket: the one MCP server it is started with.
 pub const MCP_FILE: &str = "mcp.json";
 
@@ -69,6 +70,8 @@ pub struct RunFolderInput<'a> {
     pub base_changes: Option<&'a str>,
     /// Rendered files of pull requests for the same ticket.
     pub siblings: &'a [String],
+    /// The pull request's discussion on the host, when anybody said anything.
+    pub discussion: Option<&'a str>,
 }
 
 pub fn plan(input: &RunFolderInput<'_>, config: &Config) -> Result<Vec<RunFile>, TemplateError> {
@@ -110,6 +113,9 @@ pub fn plan(input: &RunFolderInput<'_>, config: &Config) -> Result<Vec<RunFile>,
     }
     if let Some(base_changes) = input.base_changes {
         files.push(file(BASE_CHANGES_FILE, base_changes.to_owned()));
+    }
+    if let Some(discussion) = input.discussion {
+        files.push(file(DISCUSSION_FILE, discussion.to_owned()));
     }
     for (index, sibling) in input.siblings.iter().enumerate() {
         let path = format!("{SIBLINGS_DIR}/{:02}.md", index + 1);
@@ -261,6 +267,7 @@ mod tests {
             instructions: None,
             base_changes: None,
             siblings: &[],
+            discussion: None,
         };
         plan(&input, &Config::default()).expect("plan")
     }
@@ -367,6 +374,7 @@ mod tests {
             instructions: None,
             base_changes: None,
             siblings: &[],
+            discussion: None,
         };
         let files = plan(&input, &Config::default()).expect("plan");
         assert_eq!(
@@ -395,9 +403,11 @@ mod tests {
             instructions: None,
             base_changes: Some("base"),
             siblings: &siblings,
+            discussion: Some("talk"),
         };
         let files = plan(&input, &Config::default()).expect("plan");
         assert_eq!(content(&files, "context/base-changes.md"), "base");
+        assert_eq!(content(&files, "context/discussion.md"), "talk");
         assert_eq!(content(&files, "context/siblings/01.md"), "first");
         assert_eq!(content(&files, "context/siblings/02.md"), "second");
     }

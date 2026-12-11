@@ -34,6 +34,11 @@ class InboxStore {
     this.accept(await commands.setPrHidden(prId, hidden));
   }
 
+  /** Only remembers the order; a review still starts from a click. */
+  async setQueued(prId: string, queued: boolean): Promise<void> {
+    this.accept(await commands.setPrQueued(prId, queued));
+  }
+
   async setRepoShown(repo: string, shown: boolean): Promise<void> {
     this.accept(await commands.setRepoShown(repo, shown));
   }

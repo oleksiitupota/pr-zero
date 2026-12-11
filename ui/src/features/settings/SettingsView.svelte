@@ -37,6 +37,17 @@
   let editor = $state('');
   let finding = $state(false);
 
+  type Tab = 'general' | 'reviews' | 'roles' | 'levels' | 'computer';
+  type TabOption = { id: Tab; label: MessageKey };
+  const TABS: TabOption[] = [
+    { id: 'general', label: 'settingsTabGeneral' },
+    { id: 'reviews', label: 'settingsGroupReviews' },
+    { id: 'roles', label: 'settingsTabRoles' },
+    { id: 'levels', label: 'levelsTitle' },
+    { id: 'computer', label: 'settingsTabComputer' },
+  ];
+  let tab = $state<Tab>('general');
+
   type ThemeOption = { value: Theme; label: MessageKey };
   const THEMES: ThemeOption[] = [
     { value: 'system', label: 'themeSystem' },
@@ -115,6 +126,24 @@
   </div>
 
   {#if settings}
+    <div class="tabs" role="tablist">
+      {#each TABS as option (option.id)}
+        <button
+          type="button"
+          role="tab"
+          id="settings-tab-{option.id}"
+          aria-selected={tab === option.id}
+          aria-controls="settings-panel-{option.id}"
+          data-stand="settings-{option.id}"
+          onclick={() => (tab = option.id)}
+        >
+          {t(option.label)}
+        </button>
+      {/each}
+    </div>
+
+    <!-- Every panel stays mounted, so a half-typed role or level survives a look at another tab. -->
+    <div class="panel" role="tabpanel" id="settings-panel-general" aria-labelledby="settings-tab-general" hidden={tab !== 'general'}>
     <div class="card group">
       <p class="section-title">{t('settingsGroupLook')}</p>
       <div class="field">
@@ -206,7 +235,9 @@
         <span class="hint">{t('settingsRepoFilterHint')}</span>
       </label>
     </div>
+    </div>
 
+    <div class="panel" role="tabpanel" id="settings-panel-reviews" aria-labelledby="settings-tab-reviews" hidden={tab !== 'reviews'}>
     <div class="card group">
       <p class="section-title">{t('settingsGroupReviews')}</p>
       <div class="field">
@@ -246,22 +277,28 @@
       <p class="hint">{t('settingsTerminalHint')}</p>
     </div>
 
+    {#if settings.jira}
+      <JiraCard jira={settings.jira} onsave={(jira) => save({ jira })} />
+    {/if}
+    </div>
+
+    <div class="panel" role="tabpanel" id="settings-panel-roles" aria-labelledby="settings-tab-roles" hidden={tab !== 'roles'}>
     <RolesCard />
 
     <PresetsCard presets={settings.presets ?? []} onsave={(presets) => save({ presets })} />
 
     <ModesCard />
+    </div>
 
+    <div class="panel" role="tabpanel" id="settings-panel-levels" aria-labelledby="settings-tab-levels" hidden={tab !== 'levels'}>
     <SeverityLevelsCard
       levels={settings.severityLevels ?? []}
       onsave={(severityLevels) => save({ severityLevels })}
       onreset={() => save({ resetSeverityLevels: true })}
     />
+    </div>
 
-    {#if settings.jira}
-      <JiraCard jira={settings.jira} onsave={(jira) => save({ jira })} />
-    {/if}
-
+    <div class="panel" role="tabpanel" id="settings-panel-computer" aria-labelledby="settings-tab-computer" hidden={tab !== 'computer'}>
     <div class="card group">
       <p class="section-title">{t('settingsGroupCode')}</p>
       <p class="hint">{t('settingsCodeHint')}</p>
@@ -312,6 +349,7 @@
       </label>
       <button type="button" class="setup" onclick={onsetup}>{t('settingsSetup')}</button>
     </div>
+    </div>
   {/if}
 
   {#if error}
@@ -348,8 +386,46 @@
 
   section {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 14px;
     max-width: 720px;
+  }
+
+  .tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 4px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .tabs button {
+    border: none;
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+    margin-bottom: -1px;
+    padding: 6px 12px;
+    background: none;
+    color: var(--muted);
+  }
+
+  .tabs button:hover {
+    color: var(--fg);
+  }
+
+  .tabs button[aria-selected='true'] {
+    border-bottom-color: var(--accent);
+    color: var(--fg);
+    font-weight: 600;
+  }
+
+  .panel {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+
+  .panel[hidden] {
+    display: none;
   }
 
   .top {

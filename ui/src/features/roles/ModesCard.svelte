@@ -76,11 +76,24 @@
 </div>
 
 <style>
+  /* The usual value sits under the label, so every number field lines up. */
   .threshold {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto 90px;
-    gap: 12px;
+    grid-template-columns: minmax(0, 1fr) 96px;
+    column-gap: 12px;
     align-items: center;
+    padding: 4px 0;
+  }
+
+  .threshold input {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    width: 100%;
+    box-sizing: border-box;
+  }
+
+  .threshold .hint {
+    grid-column: 1;
   }
 
   .warn {

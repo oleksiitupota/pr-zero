@@ -5,6 +5,7 @@ use std::path::Path;
 use super::Deps;
 use crate::domain::config::Config;
 use crate::domain::diff_parser::{self, ParsedDiff};
+use crate::domain::discussion;
 use crate::domain::inbox::significant_review;
 use crate::domain::modes;
 use crate::domain::pr::{PrRef, PullRequest, Sha};
@@ -174,6 +175,7 @@ pub(crate) async fn gather(
 pub(crate) struct Outside {
     pub base_changes: Option<String>,
     pub siblings: Vec<String>,
+    pub discussion: Option<String>,
 }
 
 /// Read-only and best effort: whatever fails here is left out and never stops the review.
@@ -214,9 +216,14 @@ pub(crate) async fn gather_outside(
             ));
         }
     }
+    let discussion = match deps.git_host.discussion(own).await {
+        Ok(found) => discussion::discussion_file(&found, deps.config.max_discussion_chars),
+        Err(_) => None,
+    };
     Outside {
         base_changes,
         siblings,
+        discussion,
     }
 }
 

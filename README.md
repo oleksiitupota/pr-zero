@@ -58,6 +58,13 @@ Supported as best effort: it is built and tested in CI, but not yet tried on a r
 
 ## Installing a build
 
+Ready builds are on the repository's **Releases** page: `.dmg` for macOS, `.exe`/`.msi` for Windows,
+`.deb`/`.rpm`/`.AppImage` for Linux. To make one, push a tag (`git tag v0.1.0 && git push origin v0.1.0`);
+`.github/workflows/release.yml` builds all three systems into a draft release, which you then publish.
+
+> **Windows and Linux builds have not been tested on a real machine — expect bugs.** Only macOS is used daily.
+> Please open an issue with what broke.
+
 The builds are not signed with a paid certificate, so both systems warn on first start.
 
 - **macOS**: the bundle is ad-hoc signed. If it was downloaded (not built locally), macOS blocks it as coming

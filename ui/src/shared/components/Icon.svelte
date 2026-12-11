@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  export type IconName = 'pullRequest' | 'reviews' | 'settings' | 'refresh' | 'external' | 'eyeOff' | 'link' | 'check' | 'code';
+  export type IconName = 'pullRequest' | 'reviews' | 'settings' | 'refresh' | 'external' | 'eyeOff' | 'link' | 'check' | 'code' | 'queue';
 </script>
 
 <script lang="ts">
@@ -33,6 +33,8 @@
     <path d="M20 11a8 8 0 0 0-14.3-4.9L4 8M4 4v4h4M4 13a8 8 0 0 0 14.3 4.9L20 16M20 20v-4h-4" />
   {:else if name === 'external'}
     <path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />
+  {:else if name === 'queue'}
+    <path d="M4 6h11M4 12h11M4 18h7M19 15v6M16 18h6" />
   {:else if name === 'eyeOff'}
     <path d="M3 3l18 18M10.6 6.1A9.8 9.8 0 0 1 12 6c5 0 8.5 4.5 9.5 6a17 17 0 0 1-2.6 3.2M6.6 6.6A17 17 0 0 0 2.5 12c1 1.5 4.5 6 9.5 6a9.6 9.6 0 0 0 4.4-1" />
     <path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" />

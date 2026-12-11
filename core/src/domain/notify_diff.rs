@@ -34,7 +34,10 @@ pub fn events(snapshot: &InboxSnapshot, inbox: &Inbox) -> Vec<Notification> {
         let Some(pr) = all.clone().find(|pr| pr.id == item.id) else {
             continue;
         };
-        let (id, kind) = match item.list {
+        let Some(list) = item.list else {
+            continue;
+        };
+        let (id, kind) = match list {
             // A repeated request after my review is a new event: the review id changes the key.
             InboxList::NeedsMyReview => {
                 let last =
@@ -102,6 +105,8 @@ mod tests {
     const OPTIONS: InboxOptions = InboxOptions {
         show_drafts: false,
         show_approved_updates: true,
+        now: crate::domain::inbox::tests::NOON,
+        stale_after_days: 2,
     };
 
     fn snapshot() -> InboxSnapshot {
@@ -126,6 +131,8 @@ mod tests {
             requested: vec![pr("new", 1, "h1")],
             reviewed: vec![reviewed],
             mine: vec![mine],
+            closed_reviewed: Vec::new(),
+            closed_mine: Vec::new(),
             not_shown: 0,
             sso_hidden_orgs: 0,
         }

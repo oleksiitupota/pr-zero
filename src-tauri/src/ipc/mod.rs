@@ -26,6 +26,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             commands::refresh_inbox,
             commands::inbox_status,
             commands::set_pr_hidden,
+            commands::set_pr_queued,
             commands::set_repo_shown,
             commands::change_repo_list,
             commands::open_in_browser,
